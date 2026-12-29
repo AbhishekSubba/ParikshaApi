@@ -1,0 +1,386 @@
+using Pariksha.Domain.Assessment;
+using Pariksha.Domain.Content;
+
+namespace Pariksha.Domain.Tests;
+
+public class ExamPatternTests
+{
+    [Theory]
+    [InlineData("jee-main", 75, 300, 3)]
+    [InlineData("jee-advanced", 54, 198, 3)]
+    [InlineData("neet-ug", 180, 720, 4)]
+    [InlineData("upsc-prelims", 100, 200, 1)]
+    [InlineData("ssc-cgl", 100, 200, 4)]
+    [InlineData("bank-po", 100, 100, 3)]
+    public void Each_pattern_adds_up(string code, int questions, decimal marks, int sections)
+    {
+        var pattern = ExamPatterns.Find(code);
+
+        Assert.NotNull(pattern);
+        Assert.Equal(questions, pattern.TotalQuestions);
+        Assert.Equal(marks, pattern.TotalMarks);
+        Assert.Equal(sections, pattern.Sections.Count);
+        Assert.Equal(questions, pattern.Sections.Sum(section => section.QuestionCount));
+    }
+
+    [Fact]
+    public void There_are_six_patterns_and_unknown_codes_are_not_found()
+    {
+        Assert.Equal(6, ExamPatterns.All.Count);
+        Assert.Null(ExamPatterns.Find("gate-cs"));
+        Assert.Null(ExamPatterns.Find(null));
+        Assert.False(ExamPatterns.IsKnown("JEE-MAIN"));
+    }
+
+    [Fact]
+    public void Only_the_bank_paper_is_timed_by_section_and_every_section_has_its_time()
+    {
+        var timed = ExamPatterns.All.Where(pattern => pattern.TimingMode == TimingModes.Sectional).ToList();
+
+        Assert.Equal(new[] { "bank-po" }, timed.Select(pattern => pattern.Code).ToArray());
+        Assert.All(timed[0].Sections, section => Assert.Equal(20, section.DurationMinutes));
+        Assert.All(ExamPatterns.All.Where(pattern => pattern.TimingMode == TimingModes.Overall),
+            pattern => Assert.All(pattern.Sections, section => Assert.Null(section.DurationMinutes)));
+    }
+
+    [Theory]
+    [InlineData("General Intelligence and Reasoning", "Reasoning")]
+    [InlineData("Reasoning Ability", "Reasoning")]
+    [InlineData("General Awareness", "General awareness")]
+    [InlineData("Quantitative Aptitude", "Quantitative aptitude")]
+    [InlineData("English Comprehension", "English")]
+    [InlineData("English Language", "English")]
+    [InlineData("Physics", "Physics")]
+    [InlineData("  Botany ", "Botany")]
+    public void A_section_name_maps_to_the_bank_subject(string sectionName, string subject)
+    {
+        Assert.Equal(subject, ExamPatterns.BankSubjectFor(sectionName));
+    }
+
+    [Fact]
+    public void Section_subjects_follow_the_bank_names_and_upsc_takes_any_subject()
+    {
+        var ssc = ExamPatterns.Find("ssc-cgl")!;
+        Assert.Equal(new[] { "Reasoning", "General awareness", "Quantitative aptitude", "English" }, ssc.Sections.Select(section => section.Subject).ToArray());
+
+        var upsc = ExamPatterns.Find("upsc-prelims")!;
+        Assert.Equal(ExamPatterns.GeneralStudies, upsc.Sections[0].Subject);
+    }
+
+    [Theory]
+    [InlineData("Physics", "Physics", true)]
+    [InlineData("physics", "Physics", true)]
+    [InlineData("Physics", "Chemistry", false)]
+    [InlineData("General Studies", "History", true)]
+    [InlineData("General Studies", "Polity", true)]
+    public void A_section_takes_its_own_subject_and_general_studies_takes_all(string section, string question, bool accepted)
+    {
+        Assert.Equal(accepted, ExamPatterns.SectionAccepts(section, question));
+    }
+
+    [Theory]
+    [InlineData("jee-main", "single", 4, 1)]
+    [InlineData("jee-main", "numerical", 4, 0)]
+    [InlineData("jee-advanced", "single", 3, 1)]
+    [InlineData("jee-advanced", "multiple", 4, 2)]
+    [InlineData("jee-advanced", "numerical", 4, 0)]
+    [InlineData("neet-ug", "single", 4, 1)]
+    [InlineData("upsc-prelims", "single", 2, 0.67)]
+    [InlineData("ssc-cgl", "single", 2, 0.5)]
+    [InlineData("bank-po", "single", 1, 0.25)]
+    public void Marking_follows_the_pattern(string code, string type, double correct, double lost)
+    {
+        var marking = ExamPatterns.Find(code)!.MarkingFor(type);
+
+        Assert.Equal((decimal)correct, marking.Correct);
+        Assert.Equal((decimal)lost, marking.Lost);
+    }
+
+    [Fact]
+    public void A_passage_question_is_marked_like_a_single_one()
+    {
+        var pattern = ExamPatterns.Find("neet-ug")!;
+
+        Assert.Equal(pattern.MarkingFor(QuestionTypes.Single), pattern.MarkingFor(QuestionTypes.Passage));
+    }
+
+    [Fact]
+    public void A_type_the_paper_does_not_use_falls_back_to_the_family_default()
+    {
+        // NEET has no numerical questions in its pattern. The family default is +4 and no negative marking.
+        var marking = ExamPatterns.Find("neet-ug")!.MarkingFor(QuestionTypes.Numerical);
+
+        Assert.Equal(new MarkingPattern(4, 0), marking);
+    }
+
+    [Theory]
+    [InlineData("jee-main", 75, 300)]
+    [InlineData("jee-main", 25, 100)]
+    [InlineData("jee-main", 0, 0)]
+    [InlineData("neet-ug", 45, 180)]
+    [InlineData("upsc-prelims", 33, 66)]
+    [InlineData("jee-advanced", 18, 66)]
+    [InlineData("bank-po", 35, 35)]
+    public void Marks_for_a_part_of_the_paper_keep_the_papers_ratio(string code, int questions, decimal marks)
+    {
+        Assert.Equal(marks, ExamPatterns.Find(code)!.MarksForQuestions(questions));
+    }
+
+    [Fact]
+    public void Marks_are_rounded_to_two_decimals()
+    {
+        // 198 marks for 54 questions: 7 questions are 25.666..., which rounds to 25.67.
+        Assert.Equal(25.67m, ExamPatterns.Find("jee-advanced")!.MarksForQuestions(7));
+    }
+}
+
+public class TestKindClassifierTests
+{
+    private static readonly ExamPattern JeeMain = ExamPatterns.Find("jee-main")!;
+
+    private static SectionShape[] FullPaper() =>
+        [new("Physics", 25), new("Chemistry", 25), new("Mathematics", 25)];
+
+    [Fact]
+    public void Every_section_of_the_paper_is_a_full_test()
+    {
+        Assert.Equal(TestKinds.Full, TestKindClassifier.Classify(JeeMain, FullPaper()));
+    }
+
+    [Fact]
+    public void Section_names_are_matched_without_regard_to_case_or_spaces()
+    {
+        SectionShape[] sections = [new(" physics", 25), new("CHEMISTRY ", 25), new("Mathematics", 25)];
+
+        Assert.Equal(TestKinds.Full, TestKindClassifier.Classify(JeeMain, sections));
+    }
+
+    [Fact]
+    public void A_full_test_stays_full_when_the_counts_were_changed()
+    {
+        SectionShape[] sections = [new("Physics", 10), new("Chemistry", 10), new("Mathematics", 10)];
+
+        Assert.Equal(TestKinds.Full, TestKindClassifier.Classify(JeeMain, sections));
+    }
+
+    [Fact]
+    public void One_whole_section_is_a_sectional_test()
+    {
+        Assert.Equal(TestKinds.Sectional, TestKindClassifier.Classify(JeeMain, [new("Mathematics", 25)]));
+    }
+
+    [Fact]
+    public void One_short_section_is_a_chapter_test()
+    {
+        Assert.Equal(TestKinds.Chapter, TestKindClassifier.Classify(JeeMain, [new("Physics", 15)]));
+    }
+
+    [Fact]
+    public void A_section_the_paper_does_not_have_is_a_chapter_test()
+    {
+        Assert.Equal(TestKinds.Chapter, TestKindClassifier.Classify(JeeMain, [new("Organic Chemistry", 30)]));
+    }
+
+    [Fact]
+    public void Some_but_not_all_sections_is_a_sectional_test()
+    {
+        Assert.Equal(TestKinds.Sectional, TestKindClassifier.Classify(JeeMain, [new("Physics", 25), new("Mathematics", 25)]));
+    }
+
+    [Fact]
+    public void A_test_with_no_sections_yet_is_a_full_test()
+    {
+        Assert.Equal(TestKinds.Full, TestKindClassifier.Classify(JeeMain, []));
+    }
+
+    [Fact]
+    public void The_single_section_of_upsc_makes_a_full_test()
+    {
+        Assert.Equal(TestKinds.Full, TestKindClassifier.Classify(ExamPatterns.Find("upsc-prelims")!, [new("General Studies", 100)]));
+    }
+}
+
+public class TestReadinessTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 5, 10, 0, 0, TimeSpan.Zero);
+
+    private static ReadinessInput Ready() => new(
+        "JEE Main 2027 · Full Test 08",
+        Guid.NewGuid(),
+        Now.AddDays(3),
+        180,
+        2,
+        TimingModes.Overall,
+        [new SectionProgress("Physics", 25, 25, null), new SectionProgress("Chemistry", 25, 25, null)]);
+
+    [Fact]
+    public void A_complete_test_has_no_blockers()
+    {
+        Assert.Empty(TestReadiness.Blockers(Ready(), Now));
+        Assert.True(TestReadiness.IsReady(Ready(), Now));
+    }
+
+    [Fact]
+    public void Each_missing_basic_field_has_its_own_message()
+    {
+        var input = Ready() with { Name = "  ", SeriesId = null, OpensAt = null, DurationMinutes = 4, LanguageCount = 0 };
+
+        var blockers = TestReadiness.Blockers(input, Now);
+
+        Assert.Equal(
+            new[]
+            {
+                "Give the test a name.",
+                "Choose the test series this test belongs to.",
+                "Choose a date and time for the test to open.",
+                "Enter a duration of at least 5 minutes.",
+                "Choose at least one language.",
+            },
+            blockers.ToArray());
+    }
+
+    [Fact]
+    public void A_date_in_the_past_or_right_now_is_refused()
+    {
+        Assert.Equal(
+            new[] { "The opening time has already passed. Choose a later time." },
+            TestReadiness.Blockers(Ready() with { OpensAt = Now.AddMinutes(-1) }, Now).ToArray());
+        Assert.Single(TestReadiness.Blockers(Ready() with { OpensAt = Now }, Now));
+        Assert.Empty(TestReadiness.Blockers(Ready() with { OpensAt = Now.AddSeconds(1) }, Now));
+    }
+
+    [Fact]
+    public void Five_minutes_is_the_shortest_duration()
+    {
+        Assert.Empty(TestReadiness.Blockers(Ready() with { DurationMinutes = 5 }, Now));
+        Assert.Single(TestReadiness.Blockers(Ready() with { DurationMinutes = 4 }, Now));
+    }
+
+    [Fact]
+    public void Sectional_timing_needs_a_time_for_every_section()
+    {
+        var input = Ready() with
+        {
+            TimingMode = TimingModes.Sectional,
+            Sections =
+            [
+                new SectionProgress("English Language", 30, 30, 20),
+                new SectionProgress("Quantitative Aptitude", 35, 35, null),
+                new SectionProgress("Reasoning Ability", 35, 35, 0),
+            ],
+        };
+
+        Assert.Equal(
+            new[] { "Set a time limit for Quantitative Aptitude.", "Set a time limit for Reasoning Ability." },
+            TestReadiness.Blockers(input, Now).ToArray());
+    }
+
+    [Fact]
+    public void Overall_timing_does_not_look_at_section_times()
+    {
+        Assert.Empty(TestReadiness.Blockers(Ready(), Now));
+    }
+
+    [Fact]
+    public void One_short_section_names_the_section_and_counts_what_is_missing()
+    {
+        var input = Ready() with { Sections = [new SectionProgress("Physics", 25, 25, null), new SectionProgress("Mathematics", 25, 22, null)] };
+
+        Assert.Equal(new[] { "Add 3 more Mathematics questions to schedule this test." }, TestReadiness.Blockers(input, Now).ToArray());
+    }
+
+    [Fact]
+    public void One_missing_question_is_singular()
+    {
+        var input = Ready() with { Sections = [new SectionProgress("Physics", 25, 24, null)] };
+
+        Assert.Equal(new[] { "Add 1 more Physics question to schedule this test." }, TestReadiness.Blockers(input, Now).ToArray());
+    }
+
+    [Fact]
+    public void Several_short_sections_are_added_up_without_naming_one()
+    {
+        var input = Ready() with { Sections = [new SectionProgress("Physics", 25, 20, null), new SectionProgress("Chemistry", 25, 24, null)] };
+
+        Assert.Equal(new[] { "Add 6 more questions to schedule this test." }, TestReadiness.Blockers(input, Now).ToArray());
+    }
+
+    [Fact]
+    public void A_test_with_no_sections_has_nothing_missing_yet()
+    {
+        Assert.Empty(TestReadiness.Blockers(Ready() with { Sections = [] }, Now));
+    }
+}
+
+public class TestWindowTests
+{
+    private static readonly DateTimeOffset Opens = new(2026, 12, 10, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void The_window_lasts_as_long_as_one_attempt_by_default()
+    {
+        Assert.Equal(Opens.AddMinutes(180), TestWindow.ClosesAt(Opens, 180, null));
+    }
+
+    [Fact]
+    public void A_later_closing_time_leaves_the_test_open_longer()
+    {
+        Assert.Equal(Opens.AddDays(2), TestWindow.ClosesAt(Opens, 180, Opens.AddDays(2)));
+    }
+
+    [Fact]
+    public void A_closing_time_before_the_attempt_could_finish_is_ignored()
+    {
+        Assert.Equal(Opens.AddMinutes(180), TestWindow.ClosesAt(Opens, 180, Opens.AddMinutes(30)));
+    }
+
+    [Fact]
+    public void There_is_no_window_without_an_opening_time()
+    {
+        Assert.Null(TestWindow.ClosesAt(null, 180, Opens.AddDays(1)));
+    }
+
+    [Theory]
+    [InlineData("scheduled", 1, 4, "scheduled")]
+    [InlineData("scheduled", -1, 2, "live")]
+    [InlineData("scheduled", -4, -1, "closed")]
+    [InlineData("live", -4, -1, "closed")]
+    [InlineData("live", -1, 2, "live")]
+    [InlineData("draft", -4, -1, "draft")]
+    [InlineData("closed", -4, -1, "closed")]
+    public void The_status_follows_the_clock(string stored, int opensInHours, int closesInHours, string expected)
+    {
+        var now = new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(expected, TestWindow.EffectiveStatus(stored, now.AddHours(opensInHours), now.AddHours(closesInHours), now));
+    }
+
+    [Fact]
+    public void A_scheduled_test_with_no_dates_stays_scheduled()
+    {
+        Assert.Equal("scheduled", TestWindow.EffectiveStatus("scheduled", null, null, DateTimeOffset.UtcNow));
+    }
+
+    [Theory]
+    [InlineData("draft", "draft")]
+    [InlineData("scheduled", "scheduled")]
+    [InlineData("live", "live")]
+    [InlineData("closed", "ended")]
+    [InlineData("archived", "ended")]
+    public void The_client_sees_closed_and_archived_as_ended(string stored, string client)
+    {
+        Assert.Equal(client, TestStatuses.ToClient(stored));
+    }
+
+    [Theory]
+    [InlineData("draft", false)]
+    [InlineData("scheduled", false)]
+    [InlineData("live", true)]
+    [InlineData("closed", true)]
+    [InlineData("archived", true)]
+    [InlineData("ended", true)]
+    public void A_live_or_finished_test_is_locked(string status, bool locked)
+    {
+        Assert.Equal(locked, TestStatuses.IsLocked(status));
+    }
+}

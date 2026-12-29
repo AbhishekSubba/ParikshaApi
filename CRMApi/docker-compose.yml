@@ -1,0 +1,88 @@
+# Pariksha API with its database and cache.
+#   1. Copy .env.example to .env and fill it in (or run scripts/setup-dev.ps1, which does it for you).
+#   2. docker compose up -d --build
+#   3. The API is at http://localhost:5001  (health: /api/v1/health)
+name: pariksha
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: pariksha
+      PARIKSHA_MIGRATOR_PASSWORD: ${PARIKSHA_MIGRATOR_PASSWORD:?Set PARIKSHA_MIGRATOR_PASSWORD in .env}
+      PARIKSHA_APP_PASSWORD: ${PARIKSHA_APP_PASSWORD:?Set PARIKSHA_APP_PASSWORD in .env}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+      # The SQL files you run by hand on any PostgreSQL. On the first start of a new volume the init scripts run them.
+      - ./database:/database:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pariksha"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # The leaderboard cache and the SignalR backplane (Module 5). Not published beyond your PC: it has no password.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "5001:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${API_ENVIRONMENT:-Production}
+      ASPNETCORE_URLS: http://+:8080
+      Database__ConnectionString: Host=postgres;Port=5432;Database=pariksha;Username=pariksha_app;Password=${PARIKSHA_APP_PASSWORD}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env (at least 32 characters)}
+      Google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      Seed__SuperAdminEmail: ${SEED_SUPERADMIN_EMAIL:-}
+      Seed__DemoData: ${SEED_DEMO_DATA:-false}
+      Seed__DemoAdminEmail: ${SEED_DEMO_ADMIN_EMAIL:-}
+      Auth__EnableDevLogin: ${AUTH_ENABLE_DEV_LOGIN:-false}
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN:-http://localhost:5173}
+      Redis__Enabled: "true"
+      Redis__ConnectionString: redis:6379
+      # Online payments. The key encrypts the Razorpay secrets each institute saves: make one with  openssl rand -base64 32
+      # and keep a copy, because a lost key makes the saved secrets unreadable. Empty = online payments cannot be set up.
+      Payments__Keys__1: ${PAYMENTS_KEY_1:-}
+      Payments__Keys__2: ${PAYMENTS_KEY_2:-}
+      Payments__CurrentKeyVersion: ${PAYMENTS_CURRENT_KEY_VERSION:-1}
+      Payments__PublicApiUrl: ${PAYMENTS_PUBLIC_API_URL:-http://localhost:5001}
+      # WhatsApp. The built-in provider only logs messages. The secret signs the delivery reports a real provider would send.
+      WhatsApp__WebhookSecret: ${WHATSAPP_WEBHOOK_SECRET:-}
+      WhatsApp__Fake__ApprovalSeconds: ${WHATSAPP_FAKE_APPROVAL_SECONDS:-45}
+      # Rows of the audit log older than this many days are deleted every day. 0 keeps every row; otherwise at least 30.
+      Audit__RetentionDays: ${AUDIT_RETENTION_DAYS:-730}
+    # The aspnet image has no curl, so the check opens a plain socket with bash and asks for the health page.
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /api/v1/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && head -n 1 <&3 | grep -q 200'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  pgdata:

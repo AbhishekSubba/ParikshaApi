@@ -1,0 +1,62 @@
+### Try the API from Visual Studio or from VS Code (REST Client extension).
+### Start the API first:  dotnet run --project src/Pariksha.Api
+### The dev login only exists when scripts/setup-dev.ps1 has set Auth:EnableDevLogin=true.
+
+@host = http://localhost:5001
+@tenant = demo-institute
+
+### Is the API up?
+GET {{host}}/api/v1/health
+
+### Can it reach the database?
+GET {{host}}/api/v1/health/ready
+
+### Login page branding. No sign-in needed. X-Tenant names the institute.
+GET {{host}}/api/v1/institute/public
+X-Tenant: {{tenant}}
+
+### Sign in as the demo teacher (development only)
+# @name devLogin
+POST {{host}}/api/v1/auth/dev-login
+Content-Type: application/json
+
+{ "email": "demo.teacher@example.com" }
+
+###
+@accessToken = {{devLogin.response.body.$.accessToken}}
+@refreshToken = {{devLogin.response.body.$.refreshToken}}
+
+### Who am I?
+GET {{host}}/api/v1/auth/me
+Authorization: Bearer {{accessToken}}
+
+### Swap the refresh token for a new pair
+POST {{host}}/api/v1/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{refreshToken}}" }
+
+### Sign in as the demo admin to manage staff (development only)
+# @name adminLogin
+POST {{host}}/api/v1/auth/dev-login
+Content-Type: application/json
+
+{ "email": "demo.admin@example.com" }
+
+###
+@adminToken = {{adminLogin.response.body.$.accessToken}}
+
+### List staff
+GET {{host}}/api/v1/crm/staff
+Authorization: Bearer {{adminToken}}
+
+### Invite staff
+POST {{host}}/api/v1/crm/staff
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "name": "Anita Choudhury", "email": "anita.maths@gmail.com", "role": "teacher", "area": "Maths" }
+
+### The institute's own profile
+GET {{host}}/api/v1/institute
+Authorization: Bearer {{adminToken}}

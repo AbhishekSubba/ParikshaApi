@@ -1,0 +1,58 @@
+import type { PricingPlan } from '@/types';
+
+export const pricingPlans: PricingPlan[] = [
+  {
+    id: 'plan-single',
+    name: 'Single series',
+    tag: 'One exam',
+    summary: 'Everything for one exam, for one year.',
+    price: 2999,
+    priceNote: 'per series',
+    highlighted: false,
+    cta: 'Choose a series',
+    action: 'browse',
+    features: [
+      'All full tests and chapter tests',
+      'Rank, percentile and topic analysis',
+      'Solutions for every question',
+      'Bookmarks and practice sets',
+      'Valid for 12 months',
+    ],
+  },
+  {
+    id: 'plan-all-access',
+    name: 'All-access',
+    tag: 'Best value',
+    summary: 'Every test series on Pariksha for a full year.',
+    price: 7999,
+    priceNote: 'for 12 months',
+    highlighted: true,
+    cta: 'Get all-access',
+    action: 'buy',
+    features: [
+      'Every series, current and new',
+      'Everything in Single series',
+      'Live all-India ranking on every test',
+      'Priority doubt support on WhatsApp',
+      'Valid for 12 months',
+    ],
+  },
+  {
+    id: 'plan-crash',
+    name: 'Crash course',
+    tag: '60 days',
+    summary: 'High-yield tests for the last two months.',
+    price: 1499,
+    priceNote: 'for 60 days',
+    highlighted: false,
+    cta: 'Start crash course',
+    action: 'buy',
+    features: [
+      '12 full-length mock tests',
+      'Previous year question sets',
+      'Rank, percentile and topic analysis',
+      'Solutions for every question',
+      'Ends 60 days after you start',
+    ],
+  },
+];

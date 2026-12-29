@@ -1,0 +1,100 @@
+using FluentValidation;
+using Pariksha.Application.Dtos;
+using Pariksha.Domain.Attempts;
+using Pariksha.Domain.Results;
+
+namespace Pariksha.Application.Validators;
+
+public sealed class ReportIssueRequestValidator : AbstractValidator<ReportIssueRequest>
+{
+    public ReportIssueRequestValidator()
+    {
+        RuleFor(request => request.Category)
+            .Must(category => IssueCategories.IsValid(category))
+            .WithMessage("Use wrong-key, wrong-solution, unclear, typo or other.");
+
+        RuleFor(request => request.Note)
+            .Cascade(CascadeMode.Stop)
+            .NotNull().WithMessage("Please describe the problem in a few words.")
+            .Must(note => note.Trim().Length >= IssueCategories.NoteMinLength)
+            .WithMessage($"Write at least {IssueCategories.NoteMinLength} characters.")
+            .Must(note => note.Trim().Length <= IssueCategories.NoteMaxLength)
+            .WithMessage($"Keep it under {IssueCategories.NoteMaxLength} characters.");
+    }
+}
+
+public sealed class AddBookmarkRequestValidator : AbstractValidator<AddBookmarkRequest>
+{
+    public AddBookmarkRequestValidator()
+    {
+        RuleFor(request => request.AttemptId).NotEmpty().WithMessage("Send the attempt id.");
+        RuleFor(request => request.QuestionId).NotEmpty().WithMessage("Send the question id.");
+    }
+}
+
+public sealed class UpdatePreferencesRequestValidator : AbstractValidator<UpdatePreferencesRequest>
+{
+    public UpdatePreferencesRequestValidator()
+    {
+        RuleFor(request => request.QuestionLanguage)
+            .Must(language => AttemptLanguages.IsValid(language))
+            .WithMessage("Choose English (en) or Hindi (hi).")
+            .When(request => request.QuestionLanguage is not null);
+    }
+}
+
+public sealed class CorrectKeyRequestValidator : AbstractValidator<CorrectKeyRequest>
+{
+    public CorrectKeyRequestValidator()
+    {
+        RuleFor(request => request.Reason)
+            .Cascade(CascadeMode.Stop)
+            .NotNull().WithMessage("Say why the answer is being changed.")
+            .Must(reason => reason.Trim().Length >= ResultLimits.CorrectionReasonMinLength)
+            .WithMessage($"Write at least {ResultLimits.CorrectionReasonMinLength} characters.")
+            .Must(reason => reason.Trim().Length <= ResultLimits.CorrectionReasonMaxLength)
+            .WithMessage($"Keep it under {ResultLimits.CorrectionReasonMaxLength} characters.");
+
+        RuleFor(request => request)
+            .Must(request => HasKeys(request) != request.NumericAnswer.HasValue)
+            .OverridePropertyName("correctKeys")
+            .WithMessage("Send the new correct options, or the new numerical answer, not both and not neither.");
+
+        RuleFor(request => request.CorrectKeys)
+            .Must(keys => keys!.All(OptionKeys.IsValid)).WithMessage("Option keys run from A to F.")
+            .Must(keys => keys!.Distinct(StringComparer.Ordinal).Count() == keys!.Count).WithMessage("Each option can be named once.")
+            .When(request => HasKeys(request));
+
+        RuleFor(request => request.NumericAnswer)
+            .Must(value => double.IsFinite(value!.Value)).WithMessage("The answer must be a number.")
+            .When(request => request.NumericAnswer.HasValue);
+
+        RuleFor(request => request.NumericTolerance)
+            .Must(value => double.IsFinite(value!.Value) && value.Value >= 0).WithMessage("The tolerance must be zero or more.")
+            .When(request => request.NumericTolerance.HasValue);
+
+        RuleFor(request => request.NumericTolerance)
+            .Must(_ => false).WithMessage("A tolerance goes with a numerical answer.")
+            .When(request => request.NumericTolerance.HasValue && !request.NumericAnswer.HasValue);
+    }
+
+    private static bool HasKeys(CorrectKeyRequest request) => request.CorrectKeys is { Count: > 0 };
+}
+
+public sealed class QuestionIssueQueryValidator : AbstractValidator<QuestionIssueQuery>
+{
+    public QuestionIssueQueryValidator()
+    {
+        RuleFor(query => query.Status)
+            .Must(status => string.IsNullOrWhiteSpace(status) || status == "all" || IssueStatuses.IsValid(status))
+            .WithMessage("Use open or resolved.");
+
+        RuleFor(query => query.Page)
+            .GreaterThanOrEqualTo(1).WithMessage("The page starts at 1.")
+            .When(query => query.Page.HasValue);
+
+        RuleFor(query => query.PageSize)
+            .InclusiveBetween(1, ResultLimits.IssueMaxPageSize).WithMessage($"The page size is from 1 to {ResultLimits.IssueMaxPageSize}.")
+            .When(query => query.PageSize.HasValue);
+    }
+}

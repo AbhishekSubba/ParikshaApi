@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Pure rules and entities. No packages, no references. -->
+
+</Project>

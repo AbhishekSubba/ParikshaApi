@@ -1,0 +1,28 @@
+# Node (CRMUI)
+node_modules/
+dist/
+.env
+.env.local
+
+# .NET (CRMApi)
+bin/
+obj/
+.vs/
+*.user
+appsettings.Local.json
+
+# Editors and OS
+.idea/
+.DS_Store
+*.log
+
+# Secrets
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.p12
+*.key
+
+# Claude Code personal settings
+.claude/settings.local.json

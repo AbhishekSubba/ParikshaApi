@@ -1,0 +1,222 @@
+using System.Text.Json.Serialization;
+
+namespace Pariksha.Application.Dtos;
+
+/// <summary>How a test behaves for the student. The same shape as the React app's TestRules.</summary>
+public sealed record TestRulesDto
+{
+    public bool ShuffleQuestions { get; init; } = true;
+    public bool ShuffleOptions { get; init; } = true;
+
+    /// <summary>Warn the student when they leave the test page.</summary>
+    public bool WarnOnTabSwitch { get; init; } = true;
+
+    /// <summary>After this many warnings the test submits itself. 0 means never.</summary>
+    public int TabSwitchLimit { get; init; } = 3;
+
+    public bool ShowAnswersAfterTest { get; init; } = true;
+    public bool AllowPause { get; init; }
+}
+
+/// <summary>A section of a test in the builder. The same shape as the React app's BuilderSection.</summary>
+public sealed record BuilderSectionDto
+{
+    /// <summary>A new section may carry any text here. The server gives every saved section its own id.</summary>
+    public string Id { get; init; } = string.Empty;
+
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>The question bank subject the questions come from, or "General Studies" for any.</summary>
+    public string Subject { get; init; } = string.Empty;
+
+    /// <summary>How many questions the section needs.</summary>
+    public int QuestionCount { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DurationMinutes { get; init; }
+
+    public IReadOnlyList<Guid> QuestionIds { get; init; } = [];
+}
+
+/// <summary>
+/// A test as the builder edits it. The same shape as the React app's TestDraft. The fields under "Optional" are not in
+/// the React app yet: leave them out and each takes its default.
+/// </summary>
+public sealed record TestDraftDto
+{
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>The series, or an empty string while none is chosen.</summary>
+    public string SeriesId { get; init; } = string.Empty;
+
+    /// <summary>jee-main, jee-advanced, neet-ug, upsc-prelims, ssc-cgl or bank-po.</summary>
+    public string Exam { get; init; } = string.Empty;
+
+    public DateTimeOffset? OpensAt { get; init; }
+    public int DurationMinutes { get; init; }
+
+    /// <summary>en and hi.</summary>
+    public IReadOnlyList<string> Languages { get; init; } = [];
+
+    /// <summary>overall or sectional.</summary>
+    public string TimingMode { get; init; } = "overall";
+
+    public IReadOnlyList<BuilderSectionDto> Sections { get; init; } = [];
+    public TestRulesDto Rules { get; init; } = new();
+
+    // Optional.
+
+    /// <summary>full, chapter or sectional. Worked out from the sections when it is left out.</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The last moment a student may start. By default the window is as long as one attempt.</summary>
+    public DateTimeOffset? ClosesAt { get; init; }
+
+    /// <summary>When true an attempt ends when the window closes, even if its own time is not up.</summary>
+    public bool? EndAtWindowClose { get; init; }
+
+    /// <summary>free, series or batches. Default series.</summary>
+    public string? AccessMode { get; init; }
+
+    /// <summary>How many times a student may take the test. Default 1.</summary>
+    public int? MaxAttempts { get; init; }
+
+    /// <summary>immediate, after_window or manual. Default immediate.</summary>
+    public string? ResultsPolicy { get; init; }
+
+    /// <summary>The batches a "batches" test is open to.</summary>
+    public IReadOnlyList<Guid>? BatchIds { get; init; }
+}
+
+public sealed record SaveTestRequest
+{
+    public TestDraftDto Test { get; init; } = new();
+}
+
+public sealed record ScheduleTestRequest
+{
+    public TestDraftDto Test { get; init; } = new();
+}
+
+/// <summary>A test with its sections and questions, for the builder. The same shape as the React app's TestDetail.</summary>
+public sealed record TestDetailDto
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string SeriesId { get; init; } = string.Empty;
+    public string Exam { get; init; } = string.Empty;
+    public DateTimeOffset? OpensAt { get; init; }
+    public int DurationMinutes { get; init; }
+    public IReadOnlyList<string> Languages { get; init; } = [];
+    public string TimingMode { get; init; } = string.Empty;
+    public IReadOnlyList<BuilderSectionDto> Sections { get; init; } = [];
+    public TestRulesDto Rules { get; init; } = new();
+
+    /// <summary>draft, scheduled, live or ended.</summary>
+    public string Status { get; init; } = string.Empty;
+
+    public int Registered { get; init; }
+
+    /// <summary>Marks for the whole test, taken from the exam pattern.</summary>
+    public decimal TotalMarks { get; init; }
+
+    /// <summary>The questions in the sections, so the builder can show them without more calls.</summary>
+    public IReadOnlyList<QuestionListItemDto> Questions { get; init; } = [];
+
+    /// <summary>The marks for one question of each type, taken from the exam pattern.</summary>
+    public IReadOnlyDictionary<string, MarkingSchemeDto> Marking { get; init; } = new Dictionary<string, MarkingSchemeDto>();
+
+    public string Kind { get; init; } = string.Empty;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ClosesAt { get; init; }
+
+    public bool EndAtWindowClose { get; init; }
+    public string AccessMode { get; init; } = string.Empty;
+    public int MaxAttempts { get; init; }
+    public string ResultsPolicy { get; init; } = string.Empty;
+    public IReadOnlyList<Guid> BatchIds { get; init; } = [];
+}
+
+/// <summary>One row of the tests table. The same shape as the React app's AdminTestRow.</summary>
+public sealed record AdminTestRowDto
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string SeriesId { get; init; } = string.Empty;
+    public string SeriesName { get; init; } = string.Empty;
+    public string Exam { get; init; } = string.Empty;
+    public string Status { get; init; } = string.Empty;
+
+    /// <summary>Null while a draft has no date yet.</summary>
+    public DateTimeOffset? OpensAt { get; init; }
+
+    public int DurationMinutes { get; init; }
+
+    /// <summary>How many questions the pattern asks for.</summary>
+    public int TotalQuestions { get; init; }
+
+    /// <summary>How many are in the test now.</summary>
+    public int AddedQuestions { get; init; }
+
+    public int Registered { get; init; }
+    public string UpdatedBy { get; init; } = string.Empty;
+}
+
+/// <summary>GET /admin/tests. The query string of the React app's TestListQuery.</summary>
+public sealed class TestListQuery
+{
+    /// <summary>draft, scheduled, live or ended. Empty or "all" for every status.</summary>
+    public string? Status { get; set; }
+
+    public string? SeriesId { get; set; }
+    public string? Search { get; set; }
+    public int? Page { get; set; }
+    public int? PageSize { get; set; }
+}
+
+public sealed record AddQuestionsToTestRequest
+{
+    public IReadOnlyList<Guid> QuestionIds { get; init; } = [];
+}
+
+/// <summary>What happened to the questions that were sent. Every question is counted once.</summary>
+public sealed record AddQuestionsToTestResult
+{
+    public int Added { get; init; }
+
+    /// <summary>Not added because the test already has them.</summary>
+    public int AlreadyInTest { get; init; }
+
+    /// <summary>Not added because no section of the test takes that subject.</summary>
+    public int NoMatchingSection { get; init; }
+
+    /// <summary>Not added because the section that takes them already has every question it needs.</summary>
+    public int SectionFull { get; init; }
+
+    /// <summary>Not added because only published questions can go into a test.</summary>
+    public int NotPublished { get; init; }
+}
+
+/// <summary>Whether the signed-in student may start a test now, and how they get in.</summary>
+public sealed record TestAccessDto
+{
+    public Guid TestId { get; init; }
+    public bool CanStart { get; init; }
+
+    /// <summary>ok, not_found, not_open_yet, closed or not_entitled.</summary>
+    public string Reason { get; init; } = string.Empty;
+
+    /// <summary>free, subscription or batch. Set when the student may start.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Entitlement { get; init; }
+
+    public DateTimeOffset? OpensAt { get; init; }
+    public DateTimeOffset? ClosesAt { get; init; }
+    public int DurationMinutes { get; init; }
+    public int MaxAttempts { get; init; }
+
+    /// <summary>The series to buy when the reason is not_entitled.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SeriesId { get; init; }
+}

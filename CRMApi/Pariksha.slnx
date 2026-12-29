@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Pariksha.Domain/Pariksha.Domain.csproj" />
+    <Project Path="src/Pariksha.Application/Pariksha.Application.csproj" />
+    <Project Path="src/Pariksha.Infrastructure/Pariksha.Infrastructure.csproj" />
+    <Project Path="src/Pariksha.Api/Pariksha.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Pariksha.Domain.Tests/Pariksha.Domain.Tests.csproj" />
+    <Project Path="tests/Pariksha.Application.Tests/Pariksha.Application.Tests.csproj" />
+    <Project Path="tests/Pariksha.Infrastructure.Tests/Pariksha.Infrastructure.Tests.csproj" />
+  </Folder>
+</Solution>

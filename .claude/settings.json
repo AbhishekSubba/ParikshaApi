@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(//**/.env*)",
+      "Read(//**/appsettings.Local.json)",
+      "Read(//**/*.pem)",
+      "Read(//**/*.pfx)",
+      "Read(//**/*.p12)",
+      "Read(//**/*.key)",
+      "Read(~/.ssh/**)",
+      "Read(~/.azure/**)",
+      "Read(~/AppData/Roaming/Microsoft/UserSecrets/**)",
+      "Edit(//**/CRMApi/database/02_tables.sql)",
+      "Edit(//**/CRMApi/database/03_routines.sql)",
+      "Edit(//**/CRMApi/database/install_all.sql)",
+      "Bash(dotnet user-secrets list *)",
+      "Bash(az keyvault secret show *)",
+      "Bash(docker compose config *)",
+      "Bash(docker compose down *-v*)",
+      "Bash(docker volume rm *)",
+      "Bash(docker volume prune *)",
+      "Bash(psql *99_reset_dev*)",
+      "Bash(docker *99_reset_dev*)",
+      "PowerShell(dotnet user-secrets list *)",
+      "PowerShell(az keyvault secret show *)",
+      "PowerShell(docker compose config *)",
+      "PowerShell(docker compose down *-v*)",
+      "PowerShell(docker volume rm *)",
+      "PowerShell(docker volume prune *)",
+      "PowerShell(psql *99_reset_dev*)",
+      "PowerShell(docker *99_reset_dev*)",
+      "Bash(az group delete *)",
+      "Bash(az keyvault delete *)",
+      "Bash(az keyvault purge *)",
+      "PowerShell(az group delete *)",
+      "PowerShell(az keyvault delete *)",
+      "PowerShell(az keyvault purge *)"
+    ],
+    "ask": [
+      "Edit(//**/CRMApi/database/tables/**)",
+      "Bash(git push *)",
+      "Bash(az *)",
+      "Bash(ssh *)",
+      "Bash(scp *)",
+      "Bash(docker push *)",
+      "Bash(docker compose exec *)",
+      "Bash(psql *)",
+      "Bash(npm install *)",
+      "Bash(npm i *)",
+      "Bash(npm ci *)",
+      "Bash(npm uninstall *)",
+      "Bash(npm update *)",
+      "Bash(dotnet add *)",
+      "Bash(dotnet package add *)",
+      "Bash(dotnet tool install *)",
+      "Bash(dotnet user-secrets *)",
+      "Bash(*setup-dev.ps1*)",
+      "PowerShell(git push *)",
+      "PowerShell(az *)",
+      "PowerShell(ssh *)",
+      "PowerShell(scp *)",
+      "PowerShell(docker push *)",
+      "PowerShell(docker compose exec *)",
+      "PowerShell(psql *)",
+      "PowerShell(npm install *)",
+      "PowerShell(npm i *)",
+      "PowerShell(npm ci *)",
+      "PowerShell(npm uninstall *)",
+      "PowerShell(npm update *)",
+      "PowerShell(dotnet add *)",
+      "PowerShell(dotnet package add *)",
+      "PowerShell(dotnet tool install *)",
+      "PowerShell(dotnet user-secrets *)",
+      "PowerShell(*setup-dev.ps1*)"
+    ],
+    "allow": [
+      "Bash(dotnet build *)",
+      "Bash(dotnet test *)",
+      "Bash(npm run typecheck)",
+      "Bash(npm run build)",
+      "Bash(bash database/build.sh)",
+      "PowerShell(dotnet build *)",
+      "PowerShell(dotnet test *)",
+      "PowerShell(npm run typecheck)",
+      "PowerShell(npm run build)",
+      "PowerShell(powershell -ExecutionPolicy Bypass -File database\\build.ps1)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.js"],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/rebuild-sql.js"],
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/final-check.js"],
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
