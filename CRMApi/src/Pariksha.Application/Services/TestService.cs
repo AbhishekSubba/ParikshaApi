@@ -68,7 +68,8 @@ public sealed class TestService : ITestService
             Guid.TryParse(query.SeriesId, out var seriesId) ? seriesId : null,
             string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim(),
             (page - 1) * pageSize,
-            pageSize);
+            pageSize,
+            query.ExamYear);
 
         var found = await _tests.ListAsync(tenantId, filter, cancellationToken);
 
@@ -519,6 +520,7 @@ public sealed class TestService : ITestService
         TestRecord? existing = null;
         var existingSectionIds = new HashSet<Guid>();
         IReadOnlyList<Guid> existingBatchIds = [];
+        var savedLimits = new Dictionary<Guid, int>();
         ILookup<Guid, SectionRule> savedRules = Array.Empty<SectionRuleRecord>().ToLookup(rule => rule.SectionId, rule => rule.ToRule());
         if (id is { } existingId)
         {
@@ -546,10 +548,11 @@ public sealed class TestService : ITestService
             if (existing.ExamCode == pattern.Code)
             {
                 savedRules = (await _tests.GetSectionRulesAsync(tenantId, existingId, cancellationToken)).ToLookup(rule => rule.SectionId, rule => rule.ToRule());
+                savedLimits = existingSections.Where(section => section.MaxAttemptQuestions.HasValue).ToDictionary(section => section.Id, section => section.MaxAttemptQuestions!.Value);
             }
         }
 
-        var unknownMarks = MarkingProblems(draft, pattern, savedRules);
+        var unknownMarks = MarkingProblems(draft, pattern, savedRules, savedLimits.Values);
         if (unknownMarks.Count > 0)
         {
             return Errors.Validation(unknownMarks);
@@ -630,7 +633,11 @@ public sealed class TestService : ITestService
             var types = section.QuestionIds.Select(questionId => found[questionId].Type).ToList();
             var rules = SectionMarking.Rules(pattern, section.Marking?.Select(line => line.ToRule()).ToList(), savedRules[sectionId].ToList(), types);
 
-            totalMarks += SectionMarking.MarksFor(pattern, section.QuestionCount, types, rules);
+            // Like the marking, the limit stays when the request says nothing about either. It ends when the section shrinks to it.
+            var limit = section.MaxAttemptQuestions
+                ?? (section.Marking is null && savedLimits.TryGetValue(sectionId, out var savedLimit) && savedLimit < section.QuestionCount ? savedLimit : null);
+
+            totalMarks += SectionMarking.MarksFor(pattern, section.QuestionCount, types, rules, limit);
             sections.Add(new SectionWrite(
                 sectionId,
                 section.Name,
@@ -638,10 +645,18 @@ public sealed class TestService : ITestService
                 sections.Count + 1,
                 section.QuestionCount,
                 section.DurationMinutes,
-                null,
+                limit,
                 rules.Select(RuleToSave).ToList(),
                 section.QuestionIds));
         }
+
+        // Nothing said about the year keeps the year and the paper. 0 takes both away.
+        var (examYear, paperNo) = draft.ExamYear switch
+        {
+            null => (existing?.ExamYear, existing?.PaperNo),
+            0 => (null, null),
+            _ => (draft.ExamYear, draft.PaperNo),
+        };
 
         var write = new TestWrite(
             id ?? Guid.CreateVersion7(),
@@ -670,7 +685,9 @@ public sealed class TestService : ITestService
             draft.ResultsPolicy ?? existing?.ResultsPolicy ?? ResultsPolicies.Immediate,
             sections,
             batchIds,
-            review);
+            review,
+            examYear,
+            paperNo);
 
         var saved = await _tests.SaveAsync(tenantId, userId, write, cancellationToken);
         if (saved.IsFailure)
@@ -726,7 +743,7 @@ public sealed class TestService : ITestService
     /// Marks nobody chose by hand: a section is marked as the exam pattern says, as a paper of an earlier year did, or as it was
     /// saved before the pattern changed.
     /// </summary>
-    private static Dictionary<string, string[]> MarkingProblems(TestDraftDto draft, ExamPattern pattern, ILookup<Guid, SectionRule> savedRules)
+    private static Dictionary<string, string[]> MarkingProblems(TestDraftDto draft, ExamPattern pattern, ILookup<Guid, SectionRule> savedRules, IReadOnlyCollection<int> savedLimits)
     {
         var saved = savedRules.SelectMany(rules => rules).Select(rule => (rule.QuestionType, rule.Marking)).ToHashSet();
         var problems = new Dictionary<string, string[]>();
@@ -736,6 +753,11 @@ public sealed class TestService : ITestService
             if (rules.Any(rule => !saved.Contains((rule.QuestionType, rule.Marking)) && !SectionMarking.IsKnown(pattern, rule)))
             {
                 problems[$"sections[{index}].marking"] = ["Use the marks of the exam pattern or of a paper of an earlier year."];
+            }
+
+            if (draft.Sections[index].MaxAttemptQuestions is { } limit && !savedLimits.Contains(limit) && !PaperTemplates.HasLimit(pattern.Code, limit))
+            {
+                problems[$"sections[{index}].maxAttemptQuestions"] = ["No paper of this exam counted this many answers in a section."];
             }
         }
 

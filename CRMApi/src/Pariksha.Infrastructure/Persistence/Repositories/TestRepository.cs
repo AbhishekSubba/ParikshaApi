@@ -123,6 +123,8 @@ public sealed class TestRepository : ITestRepository
                     sections = SectionsJson(test.Sections),
                     batchIds = test.BatchIds.ToArray(),
                     reviewStatus = test.ReviewStatus,
+                    examYear = test.ExamYear,
+                    paperNo = test.PaperNo,
                 },
                 cancellationToken);
 
@@ -229,6 +231,7 @@ public sealed class TestRepository : ITestRepository
         search = filter.Search,
         offset,
         limit,
+        examYear = filter.ExamYear,
     };
 
     private static string SectionsJson(IReadOnlyList<SectionWrite> sections) =>

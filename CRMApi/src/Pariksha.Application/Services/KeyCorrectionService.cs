@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Pariksha.Application.Abstractions;
 using Pariksha.Application.Common;
 using Pariksha.Application.Dtos;
+using Pariksha.Application.Mapping;
 using Pariksha.Application.Validators;
 
 namespace Pariksha.Application.Services;
@@ -69,6 +70,8 @@ public sealed class KeyCorrectionService : IKeyCorrectionService
             keys,
             request.NumericAnswer,
             request.NumericTolerance,
+            request.AlternateAnswers.ToAlternates(),
+            request.MarksToAll,
             request.Reason.Trim(),
             _clock.UtcNow,
             cancellationToken);

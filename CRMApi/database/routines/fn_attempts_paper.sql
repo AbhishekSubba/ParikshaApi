@@ -2,7 +2,7 @@
 -- and marking. In the order the author set; the service shuffles it for each attempt.
 --
 -- THIS FUNCTION MUST NEVER RETURN THE ANSWER KEY. It does not read is_correct, solution_html or
--- numeric_answer, and the database tests check its columns and its option JSON for them.
+-- numeric_answer, alternate_answers or marks_to_all, and the database tests check its columns and its option JSON for them.
 -- Options are [{"key":"A","html":"..."}] in the author's order.
 select app_drop_routine('fn_attempts_paper');
 
@@ -24,7 +24,8 @@ returns table (
     options jsonb,
     marks_correct numeric,
     marks_negative numeric,
-    partial_per_option numeric)
+    partial_per_option numeric,
+    max_attempt_questions integer)
 language plpgsql
 stable
 as $$
@@ -50,7 +51,8 @@ begin
                      where o.question_id = q.id), '[]'::jsonb),
            m.marks_correct,
            m.marks_negative,
-           m.partial_per_option
+           m.partial_per_option,
+           ts.max_attempt_questions::integer
     from fn_attempts_marking(p_tenant_id, p_test_id) m
     join questions q on q.id = m.question_id
     join test_sections ts on ts.id = m.section_id

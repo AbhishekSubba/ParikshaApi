@@ -58,6 +58,7 @@ POST /attempts/{attemptId}/submit     submit with every answer
 - `reason` is the one field the React type does not have yet. When `canStart` is false it says why: `not_open_yet`, `closed`, `not_entitled`, `limit_reached` or `no_questions`. Show it instead of a generic "cannot start".
 - `canStart` is true when a new attempt may start **or** one is running and can be resumed. A running attempt resumes even after the window closed or the subscription ended: only its clock ends it.
 - `attemptId` is the running attempt, or else the latest finished one. `finished` is true when there is a finished attempt and none is running. A student with attempts left sees `finished: true` and `canStart: true`: show the result and offer another go.
+- A section with `maxAttemptQuestions` says "answer any N": only the first N answers count, in the order of this student's paper. It is left out when every answer counts. The sections of a running attempt carry it too.
 - `marking` has one line for each distinct way a type of question is marked in the test. A test that marks single-answer questions differently in two sections has two `single` lines, and each of them has `sections`: the names of the sections it is about. A type marked in one way has no `sections`.
 - `404 TEST_NOT_FOUND` for an unknown test or a draft.
 

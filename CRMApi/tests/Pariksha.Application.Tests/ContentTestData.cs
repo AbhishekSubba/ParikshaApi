@@ -44,7 +44,7 @@ internal static class ContentTestData
         "A block of mass $2$ kg is pulled with a force of $10$ N. Its acceleration is:",
         "2 m/s²", "5 m/s²", "8 m/s²", "12 m/s²", "B", "", "",
         "Acceleration is force divided by mass.",
-        "", "", "",
+        "", "", "", "", "",
     ];
 
     /// <summary>A sheet row that passes every check. Pass (column, value) pairs to change some cells.</summary>

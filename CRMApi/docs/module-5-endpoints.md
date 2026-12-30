@@ -67,7 +67,8 @@ Errors have the usual shape: `{ "code", "message", "details?", "traceId" }`.
 
 - Letters in `yourKeys` and `correctKeys` are the letters the student saw, and `options` are in the order the student saw them.
 - `outcome` is `correct`, `partial`, `wrong` or `skipped`. A question left out by an "answer any N" limit reads as `skipped` with 0 marks. `batchAverage` is the average of the section over everyone who took the test.
-- When the test hides answers, `correctKeys` is empty, `solution` is empty and `numericAnswer` is `null`.
+- `alternateAnswers` lists the other answers that were accepted, `{ "keys": ["D"] }` or `{ "numeric": { "value": 3.14, "tolerance": 0.01 } }`, and is left out when there are none. `marksToAll` is true for a question that was dropped: everyone got its marks. One left blank stays `skipped`, with its full marks. In a section with "answer any N" only those who answered it get them.
+- When the test hides answers, `correctKeys` is empty, `solution` is empty, `numericAnswer` is `null`, `alternateAnswers` is left out and `marksToAll` is false.
 - Beyond the React type today: `partial`, `submitReason` values other than `student`, and `bookmarkId`.
 
 ### `GET /tests/{testId}/leaderboard?scope=`
@@ -123,7 +124,7 @@ Connect to `/hubs/results` with the access token in the query string (`?access_t
 | `GET /admin/analytics/tests/{testId}?batchId=` | `publish-tests` | | `200` TestAnalytics |
 | `GET /admin/question-issues?status=&page=&pageSize=` | `edit-questions` | | `200` `{ items, total, page, pageSize }` |
 | `POST /admin/question-issues/{issueId}/resolve` | `edit-questions` | | `204` |
-| `POST /admin/questions/{questionId}/correct-key` | Admin | `{ correctKeys \| numericAnswer, numericTolerance?, reason }` | `200` `{ correctionId, attemptsToRescore, finished }` |
+| `POST /admin/questions/{questionId}/correct-key` | Admin | `{ correctKeys \| numericAnswer, numericTolerance?, alternateAnswers?, marksToAll?, reason }` | `200` `{ correctionId, attemptsToRescore, finished }` |
 | `POST /admin/tests/{testId}/rescore` | `publish-tests` | | `200` `{ rescored, queued }` |
 | `POST /admin/tests/{testId}/publish-results` | `publish-tests` | | `200` `{ testId }` |
 
@@ -151,7 +152,7 @@ Answers `409 TEST_NOT_FINISHED` for a test still running, and `404 BATCH_NOT_FOU
 { "correctKeys": ["C"], "reason": "The printed key was B but the question asks about kinetic friction." }
 ```
 
-or, for a numerical question, `{ "numericAnswer": 9.8, "numericTolerance": 0.05, "reason": "..." }`. Keys use the question's own letters. Only for a question students have already answered (`409 QUESTION_NOT_LOCKED` otherwise: use the question editor). The old answer, the new one, who changed it and why are kept in an audit row. The affected attempts are scored again by a background job (`finished: false`); when background jobs are off, or nothing could be queued, they are scored inside the request (`finished: true`).
+or, for a numerical question, `{ "numericAnswer": 9.8, "numericTolerance": 0.05, "reason": "..." }`. Keys use the question's own letters. `alternateAnswers` (at most five) replaces the other accepted answers, and an empty list removes them; `marksToAll: true` drops the question, so everyone gets its marks. Left out, they stay as they are. With one of them sent, the main answer may be left out and stays too. Only for a question students have already answered (`409 QUESTION_NOT_LOCKED` otherwise: use the question editor). The old answer, the new one, who changed it and why are kept in an audit row. The affected attempts are scored again by a background job (`finished: false`); when background jobs are off, or nothing could be queued, they are scored inside the request (`finished: true`).
 
 ## Background jobs
 

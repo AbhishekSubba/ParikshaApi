@@ -53,15 +53,19 @@ public static class SectionMarking
 
     /// <summary>
     /// Marks for a section: the questions in it at their own marks, and each place still open at the marks the section gives. When
-    /// the section marks its types differently, an open place counts at the exam's own ratio of marks to questions.
+    /// the section marks its types differently, an open place counts at the exam's own ratio of marks to questions. With "answer any N" (maxAttempt) it is the N largest marks, as the scorer counts them.
     /// </summary>
-    public static decimal MarksFor(ExamPattern pattern, int questionCount, IReadOnlyCollection<string> questionTypes, IReadOnlyList<SectionRule> rules)
+    public static decimal MarksFor(
+        ExamPattern pattern, int questionCount, IReadOnlyCollection<string> questionTypes, IReadOnlyList<SectionRule> rules, int? maxAttempt = null)
     {
-        var filled = questionTypes.Sum(type => rules.First(rule => rule.QuestionType == type).Marking.Correct);
+        var filled = questionTypes.Select(type => rules.First(rule => rule.QuestionType == type).Marking.Correct).ToList();
 
         var each = rules.Select(rule => rule.Marking.Correct).Distinct().ToList();
         var open = Math.Max(questionCount - questionTypes.Count, 0);
-        return filled + (open * (each.Count == 1 ? each[0] : pattern.TotalMarks / pattern.TotalQuestions));
+        var openMarks = each.Count == 1 ? each[0] : pattern.TotalMarks / pattern.TotalQuestions;
+        return maxAttempt is { } limit && limit < questionCount
+            ? filled.Concat(Enumerable.Repeat(openMarks, open)).OrderDescending().Take(limit).Sum()
+            : filled.Sum() + (open * openMarks);
     }
 
     /// <summary>Whether these marks are the exam pattern's own, or those of a paper of an earlier year.</summary>

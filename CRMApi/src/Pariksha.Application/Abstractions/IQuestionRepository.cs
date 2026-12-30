@@ -27,7 +27,9 @@ public sealed record QuestionWrite(
     string? FigureCaption,
     string Status,
     IReadOnlyList<OptionWrite> Options,
-    PassageWrite? Passage);
+    PassageWrite? Passage,
+    IReadOnlyList<AlternateAnswer>? Alternates = null,
+    bool MarksToAll = false);
 
 public sealed record QuestionFilter(
     string? Family,

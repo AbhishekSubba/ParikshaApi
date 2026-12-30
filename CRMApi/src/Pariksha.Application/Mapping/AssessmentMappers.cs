@@ -67,6 +67,8 @@ public static class AssessmentMappers
         Registered = row.Registered,
         UpdatedBy = row.UpdatedByName ?? string.Empty,
         ReviewStatus = row.ReviewStatus,
+        ExamYear = row.ExamYear,
+        PaperNo = row.PaperNo,
     };
 
     public static QuestionListItemDto ToListItem(this TestQuestionRecord question) => new()
@@ -115,6 +117,7 @@ public static class AssessmentMappers
                     QuestionCount = section.QuestionCount,
                     DurationMinutes = section.DurationMinutes,
                     Marking = MarkingOf(rules.Where(rule => rule.SectionId == section.Id).Select(rule => rule.ToRule()).ToList()),
+                    MaxAttemptQuestions = section.MaxAttemptQuestions,
                     QuestionIds = questions
                         .Where(question => question.SectionId == section.Id)
                         .OrderBy(question => question.DisplayOrder)
@@ -152,6 +155,8 @@ public static class AssessmentMappers
             ReviewedBy = test.ReviewedByName ?? string.Empty,
             SubmittedAt = test.SubmittedAt,
             CanEdit = canEdit,
+            ExamYear = test.ExamYear,
+            PaperNo = test.PaperNo,
         };
     }
 
@@ -264,6 +269,8 @@ public static class AssessmentMappers
                 ClosesAt = test.ClosesAt,
                 QuestionCount = test.QuestionCount,
                 DurationMinutes = test.DurationMinutes,
+                ExamYear = test.ExamYear,
+                PaperNo = test.PaperNo,
             })
             .ToList(),
     };

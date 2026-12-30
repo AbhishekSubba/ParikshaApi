@@ -93,6 +93,15 @@ public sealed class QuestionInputValidator : AbstractValidator<QuestionInputDto>
                 .WithMessage("The tolerance must be zero or more.");
         });
 
+        RuleFor(question => question.AlternateAnswers)
+            .Cascade(CascadeMode.Stop)
+            .Must(answers => answers!.Count <= AlternateAnswers.Max).WithMessage($"Add at most {AlternateAnswers.Max} other accepted answers.")
+            .Must((question, answers) => answers!.All(answer => AlternateAnswerRules.Fits(question.Type, answer, OptionKeys.Standard)))
+            .WithMessage("Another accepted answer needs letters from A to D (one letter unless several options are right), or a number for a numerical question.")
+            .Must((question, answers) => !AlternateAnswerRules.RepeatsMain(answers!, question.CorrectKeys, question.NumericAnswer))
+            .WithMessage("This is already the correct answer. Another accepted answer has to be a different one.")
+            .When(question => question.AlternateAnswers is { Count: > 0 } && QuestionTypes.IsValid(question.Type));
+
         When(question => question.Figure is not null, () =>
         {
             RuleFor(question => question.Figure!.Src)
@@ -123,6 +132,33 @@ public sealed class QuestionInputValidator : AbstractValidator<QuestionInputDto>
 
     private static bool IsHttpsUrl(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host.Length > 0;
+}
+
+/// <summary>What another accepted answer may look like. The question editor and the key correction use the same rules.</summary>
+public static class AlternateAnswerRules
+{
+    public static bool Fits(string type, AlternateAnswerDto answer, IReadOnlyCollection<string> allowed) =>
+        type == QuestionTypes.Numerical ? answer.Keys is null or { Count: 0 } && IsNumber(answer.Numeric) : HasLetters(answer, allowed) && (type == QuestionTypes.Multiple || answer.Keys!.Count == 1);
+
+    /// <summary>Either letters or a number, whatever the question is.</summary>
+    public static bool IsWellFormed(AlternateAnswerDto? answer, IReadOnlyCollection<string> allowed) =>
+        answer is not null && (answer.Numeric is null ? HasLetters(answer, allowed) : answer.Keys is null or { Count: 0 } && IsNumber(answer.Numeric));
+
+    public static bool RepeatsMain(IReadOnlyList<AlternateAnswerDto> answers, IReadOnlyList<string> correctKeys, NumericAnswerDto? numeric) =>
+        answers.Any(answer => answer.Numeric is { } other
+            ? numeric is not null && numeric.Value == other.Value && numeric.Tolerance == other.Tolerance
+            : correctKeys.Count > 0 && correctKeys.ToHashSet(StringComparer.Ordinal).SetEquals(answer.Keys ?? []));
+
+    private static bool HasLetters(AlternateAnswerDto answer, IReadOnlyCollection<string> allowed) =>
+        answer.Numeric is null
+        && answer.Keys is { Count: > 0 } keys
+        && keys.All(key => allowed.Contains(key))
+        && keys.Distinct(StringComparer.Ordinal).Count() == keys.Count;
+
+    private static bool IsNumber(NumericAnswerDto? answer) =>
+        answer is not null
+        && double.IsFinite(answer.Value) && Math.Abs(answer.Value) < 1e300
+        && double.IsFinite(answer.Tolerance) && answer.Tolerance >= 0 && answer.Tolerance < 1e300;
 }
 
 public sealed class BulkQuestionRequestValidator : AbstractValidator<BulkQuestionRequest>

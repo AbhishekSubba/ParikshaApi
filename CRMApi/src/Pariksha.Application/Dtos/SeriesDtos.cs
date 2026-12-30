@@ -113,6 +113,13 @@ public sealed record SeriesTestPreviewDto
 
     public int QuestionCount { get; init; }
     public int DurationMinutes { get; init; }
+
+    /// <summary>The year and paper of the earlier exam it was made from, if it was.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExamYear { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PaperNo { get; init; }
 }
 
 public sealed record TestSeriesDetailDto : TestSeriesDto

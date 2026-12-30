@@ -1,6 +1,7 @@
 -- A student's saved questions, newest first, with what the card shows. A bookmark whose result is no longer released
 -- (or whose test hides its answers) is left out, so a saved question never gives the answer away early.
 -- correct_options is [{"key":"B","html":"..."}] in the author's order; numeric_answer is for a numerical question.
+-- alternate_answers are the other accepted answers: [{"html":["...","..."]}] for options, [{"answer":3.1,"tolerance":0}] for numbers.
 select app_drop_routine('fn_bookmarks_list');
 
 create function fn_bookmarks_list(p_tenant_id uuid, p_student_id uuid)
@@ -16,7 +17,8 @@ returns table (
     question_number integer,
     outcome text,
     numeric_answer double precision,
-    correct_options jsonb)
+    correct_options jsonb,
+    alternate_answers jsonb)
 language plpgsql
 stable
 as $$
@@ -37,7 +39,15 @@ begin
            coalesce((select jsonb_agg(jsonb_build_object('key', o.option_key, 'html', o.body_html)
                                       order by o.display_order, o.option_key)
                      from question_options o
-                     where o.question_id = q.id and o.is_correct), '[]'::jsonb)
+                     where o.question_id = q.id and o.is_correct), '[]'::jsonb),
+           coalesce((select jsonb_agg(case when alt.item ? 'keys'
+                                           then jsonb_build_object('html', (select jsonb_agg(o.body_html order by o.display_order, o.option_key)
+                                                                            from question_options o
+                                                                            where o.question_id = q.id
+                                                                              and (alt.item -> 'keys') ? o.option_key::text))
+                                           else alt.item end
+                                      order by alt.ord)
+                     from jsonb_array_elements(q.alternate_answers) with ordinality as alt(item, ord)), '[]'::jsonb)
     from bookmarks b
     join attempts a on a.id = b.attempt_id
     join tests t on t.id = a.test_id

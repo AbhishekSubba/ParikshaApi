@@ -69,6 +69,8 @@ public static class ContentMappers
             Passage = record.Type == QuestionTypes.Passage
                 ? new PassageDraftDto { Title = record.PassageTitle ?? string.Empty, Body = new RichTextDto { Html = record.PassageBodyHtml ?? string.Empty } }
                 : null,
+            AlternateAnswers = AlternateAnswers.Parse(record.AlternateAnswers).Select(answer => answer.ToDto()).ToList(),
+            MarksToAll = record.MarksToAll,
             Status = record.Status,
             UsedInTests = record.UsedInTests,
             UpdatedAt = record.UpdatedOn,
@@ -88,7 +90,9 @@ public static class ContentMappers
             record.NumericAnswer,
             record.NumericAnswer is null ? null : record.NumericTolerance ?? 0,
             options.Select(option => option.Key).ToList(),
-            options.Where(option => option.Correct).Select(option => option.Key).ToList());
+            options.Where(option => option.Correct).Select(option => option.Key).ToList(),
+            AlternateAnswers.Parse(record.AlternateAnswers),
+            record.MarksToAll);
     }
 
     /// <summary>The answer key a question would have if this were saved.</summary>
@@ -100,7 +104,24 @@ public static class ContentMappers
             write.NumericAnswer,
             write.NumericAnswer is null ? null : write.NumericTolerance ?? 0,
             write.Options.Select(option => option.Key).ToList(),
-            write.Options.Where(option => option.Correct).Select(option => option.Key).ToList());
+            write.Options.Where(option => option.Correct).Select(option => option.Key).ToList(),
+            write.Alternates,
+            write.MarksToAll);
+
+    public static AlternateAnswerDto ToDto(this AlternateAnswer answer) => answer.Value is { } value
+        ? new AlternateAnswerDto { Numeric = new NumericAnswerDto { Value = value, Tolerance = answer.Tolerance } }
+        : new AlternateAnswerDto { Keys = answer.Keys };
+
+    /// <summary>The answers as they are stored: letters in order, the same answer once, and always in the same
+    /// order, because the key lock compares what is stored as it is.</summary>
+    public static IReadOnlyList<AlternateAnswer>? ToAlternates(this IReadOnlyList<AlternateAnswerDto>? answers) =>
+        answers?
+            .Select(answer => answer.Numeric is { } numeric
+                ? new AlternateAnswer([], numeric.Value, numeric.Tolerance)
+                : new AlternateAnswer((answer.Keys ?? []).Order(StringComparer.Ordinal).ToList()))
+            .DistinctBy(answer => answer.Canonical)
+            .OrderBy(answer => answer.Canonical, StringComparer.Ordinal)
+            .ToList();
 
     public static ImportRowErrorDto ToDto(this ImportErrorRecord error)
     {
@@ -145,6 +166,7 @@ public static class ContentMappers
                     Alt = (input.Figure.Alt ?? string.Empty).Trim(),
                     Caption = string.IsNullOrWhiteSpace(input.Figure.Caption) ? null : input.Figure.Caption.Trim(),
                 },
+            AlternateAnswers = input.AlternateAnswers?.Where(answer => answer is not null).ToList(),
             Passage = input.Passage is null
                 ? null
                 : new PassageDraftDto { Title = (input.Passage.Title ?? string.Empty).Trim(), Body = RichOf(input.Passage.Body) },

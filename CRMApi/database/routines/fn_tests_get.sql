@@ -37,7 +37,9 @@ returns table (
     review_status text,
     review_note text,
     reviewed_by_name text,
-    submitted_at timestamptz)
+    submitted_at timestamptz,
+    exam_year integer,
+    paper_no integer)
 language plpgsql
 stable
 as $$
@@ -77,7 +79,9 @@ begin
            t.review_status,
            t.review_note,
            coalesce(rv.full_name, ''),
-           t.submitted_at
+           t.submitted_at,
+           t.exam_year::integer,
+           t.paper_no::integer
     from tests t
     join exams e on e.id = t.exam_id
     left join test_series s on s.id = t.series_id

@@ -73,7 +73,7 @@ done
 run_file "$MIGRATOR_USER" "$MIGRATOR_PASSWORD" "$DB" "$HERE/support/two_institutes.sql" > /dev/null
 
 # The tests build on each other: the first one creates the two institutes the others use.
-for test in 01_content.sql 02_imports.sql 03_exam_change.sql 05_series_tests.sql 06_attempts.sql 07_results.sql 08_crm.sql 09_messaging.sql 10_audit.sql 11_seed_demo.sql 12_routine_catalog.sql 13_single_platform.sql; do
+for test in 01_content.sql 02_imports.sql 03_exam_change.sql 05_series_tests.sql 06_attempts.sql 07_results.sql 08_crm.sql 09_messaging.sql 10_audit.sql 11_seed_demo.sql 12_routine_catalog.sql 13_single_platform.sql 14_past_paper_keys.sql; do
   echo "== $test"
   run_file "$APP_USER" "$APP_PASSWORD" "$DB" "$HERE/$test"
 done

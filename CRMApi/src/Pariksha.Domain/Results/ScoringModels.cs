@@ -1,11 +1,13 @@
 using System.Text.Json;
+using Pariksha.Domain.Content;
 
 namespace Pariksha.Domain.Results;
 
 /// <summary>
 /// One question of a test as the scorer needs it: where it sits, how it is marked and what the answer is. Built
 /// from <see cref="ResultKeyRow"/>. OptionKeys are the question's own letters in the author's order (the order
-/// PaperShuffle shuffles); CorrectKeys is the subset that is right.
+/// PaperShuffle shuffles); CorrectKeys is the subset that is right. Alternates are the other answers
+/// the key accepts. MarksToAll is a dropped question: everyone gets its marks.
 /// </summary>
 public sealed record ScoringQuestion(
     Guid QuestionId,
@@ -26,7 +28,9 @@ public sealed record ScoringQuestion(
     string Difficulty,
     Guid? PassageId,
     IReadOnlyList<string> OptionKeys,
-    IReadOnlySet<string> CorrectKeys)
+    IReadOnlySet<string> CorrectKeys,
+    IReadOnlyList<AlternateAnswer>? Alternates = null,
+    bool MarksToAll = false)
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
@@ -53,7 +57,9 @@ public sealed record ScoringQuestion(
             row.Difficulty,
             row.PassageId,
             options.Select(option => option.Key).ToList(),
-            options.Where(option => option.Correct).Select(option => option.Key).ToHashSet(StringComparer.Ordinal));
+            options.Where(option => option.Correct).Select(option => option.Key).ToHashSet(StringComparer.Ordinal),
+            AlternateAnswers.Parse(row.AlternateAnswers),
+            row.MarksToAll);
     }
 
     internal sealed record KeyOption(string Key, bool Correct);

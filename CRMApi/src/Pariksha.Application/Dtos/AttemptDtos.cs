@@ -9,6 +9,10 @@ public sealed record BriefSectionDto
     public Guid Id { get; init; }
     public string Name { get; init; } = string.Empty;
     public int QuestionCount { get; init; }
+
+    /// <summary>For "answer any 5 of 10": how many answers count, the first ones in the order of the paper. Left out when all of them do.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxAttemptQuestions { get; init; }
 }
 
 /// <summary>One line of "Marking and timing". Wrong is zero or negative.</summary>
@@ -169,6 +173,10 @@ public sealed record AttemptSectionDto
     public Guid Id { get; init; }
     public string Name { get; init; } = string.Empty;
     public IReadOnlyList<Guid> QuestionIds { get; init; } = [];
+
+    /// <summary>For "answer any 5 of 10": how many answers count, the first ones in the order of the paper. Left out when all of them do.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxAttemptQuestions { get; init; }
 }
 
 public sealed record AttemptPassageDto

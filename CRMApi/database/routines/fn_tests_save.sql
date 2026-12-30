@@ -6,6 +6,7 @@
 --     question_ids: [uuid, ...] }
 -- p_review_status is where the test stands in the checking (see fn_tests_review). Null means draft for a new test and no change for an
 -- existing one. The table refuses a scheduled test that is not approved.
+-- p_exam_year and p_paper_no say which earlier paper the test was made from. They are saved as given: null means none.
 -- Returns false for an unknown test. Raises PK020 when the test has opened.
 select app_drop_routine('fn_tests_save');
 
@@ -38,7 +39,9 @@ create function fn_tests_save(
     p_results_policy text,
     p_sections jsonb,
     p_batch_ids uuid[],
-    p_review_status text default null)
+    p_review_status text default null,
+    p_exam_year integer default null,
+    p_paper_no integer default null)
 returns boolean
 language plpgsql
 as $$
@@ -57,12 +60,12 @@ begin
                            status, opens_at, closes_at, end_at_window_close, access_mode, languages, timing_mode,
                            shuffle_questions, shuffle_options, warn_on_tab_switch, tab_switch_limit,
                            show_answers_after_test, allow_pause, max_attempts, results_policy, review_status,
-                           published_at, created_by, updated_by)
+                           published_at, created_by, updated_by, exam_year, paper_no)
         values (p_id, p_tenant_id, p_series_id, v_exam_id, btrim(p_name), p_kind, p_duration_minutes, p_question_count, p_total_marks,
                 p_status, p_opens_at, p_closes_at, p_end_at_window_close, p_access_mode, p_languages, p_timing_mode,
                 p_shuffle_questions, p_shuffle_options, p_warn_on_tab_switch, p_tab_switch_limit,
                 p_show_answers_after_test, p_allow_pause, p_max_attempts, p_results_policy, coalesce(p_review_status, 'draft'),
-                case when p_status = 'scheduled' then now() end, p_user_id, p_user_id);
+                case when p_status = 'scheduled' then now() end, p_user_id, p_user_id, p_exam_year::smallint, p_paper_no::smallint);
     else
         perform 1 from tests t where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null for update;
         if not found then
@@ -97,6 +100,8 @@ begin
             max_attempts = p_max_attempts,
             results_policy = p_results_policy,
             review_status = coalesce(p_review_status, t.review_status),
+            exam_year = p_exam_year::smallint,
+            paper_no = p_paper_no::smallint,
             published_at = case when p_status = 'scheduled' then coalesce(t.published_at, now()) else t.published_at end,
             updated_by = p_user_id
         where t.id = p_id;

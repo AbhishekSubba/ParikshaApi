@@ -66,6 +66,15 @@ public sealed class TestDraftValidator : AbstractValidator<TestDraftDto>
         RuleFor(draft => draft.BatchIds)
             .Must(ids => ids!.Count <= TestLimits.MaxBatchIds).WithMessage($"Choose at most {TestLimits.MaxBatchIds} batches.")
             .When(draft => draft.BatchIds is not null);
+
+        RuleFor(draft => draft.ExamYear)
+            .Must(year => year is 0 or (>= TestLimits.MinExamYear and <= TestLimits.MaxExamYear)).WithMessage("Enter the year of the paper, such as 2018.")
+            .When(draft => draft.ExamYear.HasValue);
+
+        RuleFor(draft => draft.PaperNo)
+            .InclusiveBetween(1, TestLimits.MaxPaperNo).WithMessage($"Choose a paper number from 1 to {TestLimits.MaxPaperNo}.")
+            .Must((draft, _) => draft.ExamYear is > 0).WithMessage("A paper number goes with a year.")
+            .When(draft => draft.PaperNo.HasValue);
     }
 
     private static bool NoQuestionTwice(IReadOnlyList<BuilderSectionDto> sections)
@@ -105,6 +114,11 @@ public sealed class BuilderSectionValidator : AbstractValidator<BuilderSectionDt
             .SetValidator(new SectionMarkingValidator())
             .When(section => section.Marking is not null);
 
+        RuleFor(section => section.MaxAttemptQuestions)
+            .Must((section, limit) => limit >= 1 && limit < section.QuestionCount)
+            .WithMessage("The number of answers that count has to be smaller than the number of questions.")
+            .When(section => section.MaxAttemptQuestions.HasValue);
+
         RuleFor(section => section.QuestionIds)
             .Must(ids => ids.Distinct().Count() == ids.Count).WithMessage("A question can be in a section only once.")
             .Must((section, ids) => ids.Count <= section.QuestionCount).WithMessage("This section has more questions than it needs.");
@@ -143,6 +157,10 @@ public sealed class TestListQueryValidator : AbstractValidator<TestListQuery>
         RuleFor(query => query.SeriesId)
             .Must(id => string.IsNullOrWhiteSpace(id) || id == "all" || Guid.TryParse(id, out _))
             .WithMessage("Choose a series from the list.");
+
+        RuleFor(query => query.ExamYear)
+            .InclusiveBetween(TestLimits.MinExamYear, TestLimits.MaxExamYear).WithMessage("Enter a year such as 2018.")
+            .When(query => query.ExamYear.HasValue);
 
         RuleFor(query => query.Search)
             .MaximumLength(200).WithMessage("The search is too long.");

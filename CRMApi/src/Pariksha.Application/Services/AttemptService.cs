@@ -87,7 +87,7 @@ public sealed class AttemptService : IAttemptService
             TotalMarks = brief.TotalMarks,
             TimingMode = brief.TimingMode,
             Sections = sections
-                .Select(section => new BriefSectionDto { Id = section.Id, Name = section.Name, QuestionCount = section.QuestionCount })
+                .Select(section => new BriefSectionDto { Id = section.Id, Name = section.Name, QuestionCount = section.QuestionCount, MaxAttemptQuestions = BriefBuilder.LimitOf(section.MaxAttemptQuestions, section.QuestionCount) })
                 .ToList(),
             Marking = BriefBuilder.MarkingLines(marking, sections),
             WarnOnTabSwitch = brief.WarnOnTabSwitch,

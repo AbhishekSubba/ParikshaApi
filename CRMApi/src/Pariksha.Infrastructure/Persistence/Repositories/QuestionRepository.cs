@@ -108,6 +108,8 @@ public sealed class QuestionRepository : IQuestionRepository
                     passageBodyHtml = question.Passage?.BodyHtml,
                     copiedFromId,
                     supersedesId,
+                    alternateAnswers = AlternateAnswers.ToJson(question.Alternates ?? []),
+                    marksToAll = question.MarksToAll,
                 },
                 cancellationToken);
 
@@ -162,6 +164,8 @@ public sealed class QuestionRepository : IQuestionRepository
                     passageTitle = question.Passage?.Title,
                     passageBodyHtml = question.Passage?.BodyHtml,
                     family = question.Family,
+                    alternateAnswers = AlternateAnswers.ToJson(question.Alternates ?? []),
+                    marksToAll = question.MarksToAll,
                 },
                 cancellationToken);
 

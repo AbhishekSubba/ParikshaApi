@@ -37,6 +37,8 @@ public class PaperTemplateTests
     [InlineData("jee-advanced-2026-1", 48, 180, "12 16 16 16")]
     [InlineData("jee-advanced-2026-2", 54, 180, "12 20 20 8")]
     [InlineData("jee-main-2019", 90, 360, "120")]
+    [InlineData("jee-main-2021", 90, 300, "80 20")]
+    [InlineData("jee-main-2024", 90, 300, "80 20")]
     public void Each_paper_adds_up_to_what_is_printed_on_it(string code, int questions, decimal marks, string sectionMarks)
     {
         var paper = Paper(code);
@@ -45,14 +47,14 @@ public class PaperTemplateTests
         Assert.Equal(marks, paper.TotalMarks);
         foreach (var subject in paper.Sections.GroupBy(section => section.Subject))
         {
-            Assert.Equal(sectionMarks, string.Join(' ', subject.Select(section => (int)(section.QuestionCount * section.Marking.Correct))));
+            Assert.Equal(sectionMarks, string.Join(' ', subject.Select(section => (int)((section.MaxAttempt ?? section.QuestionCount) * section.Marking.Correct))));
         }
     }
 
     [Fact]
     public void Every_paper_fits_in_a_test_and_covers_the_subjects_of_its_exam()
     {
-        Assert.Equal(23, PaperTemplates.All.Count);
+        Assert.Equal(25, PaperTemplates.All.Count);
         Assert.Equal(PaperTemplates.All.Count, PaperTemplates.All.Select(paper => paper.Code).Distinct().Count());
         Assert.All(PaperTemplates.All, paper =>
         {
@@ -62,6 +64,20 @@ public class PaperTemplateTests
                 ExamPatterns.Find(paper.ExamCode)!.Sections.Select(section => section.Subject).Order(),
                 paper.Sections.Select(section => section.Subject).Distinct().Order());
         });
+    }
+
+    [Theory]
+    [InlineData("jee-main-2021", 0)]
+    [InlineData("jee-main-2024", 1)]
+    public void JEE_Main_counted_any_five_of_ten_numerical_answers(string code, int lost)
+    {
+        var numerical = Paper(code).Sections.Where(section => section.QuestionType == QuestionTypes.Numerical).ToList();
+
+        Assert.Equal(3, numerical.Count);
+        Assert.All(numerical, section => Assert.Equal((10, 5, new MarkingPattern(4, lost)), (section.QuestionCount, section.MaxAttempt, section.Marking)));
+        Assert.True(PaperTemplates.HasLimit("jee-main", 5));
+        Assert.False(PaperTemplates.HasLimit("jee-main", 6));
+        Assert.False(PaperTemplates.HasLimit("jee-advanced", 5));
     }
 
     [Theory]

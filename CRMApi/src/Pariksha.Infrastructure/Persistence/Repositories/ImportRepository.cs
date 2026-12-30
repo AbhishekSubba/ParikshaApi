@@ -105,6 +105,8 @@ public sealed class ImportRepository : IImportRepository
             figure_url = row.Question.FigureUrl,
             figure_alt = row.Question.FigureAlt,
             options = row.Question.Options.Select(option => new { key = option.Key, html = option.Html, correct = option.Correct, ord = option.Order }),
+            alternate_answers = AlternateAnswers.ToElement(row.Question.Alternates ?? []),
+            marks_to_all = row.Question.MarksToAll,
         }));
 
         return _db.ScalarAsync<int>(

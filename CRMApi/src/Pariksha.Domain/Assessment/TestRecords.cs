@@ -17,6 +17,10 @@ public sealed class TestRow
     public string? UpdatedByName { get; init; }
     public string ReviewStatus { get; init; } = ReviewStatuses.Draft;
     public long TotalCount { get; init; }
+
+    /// <summary>The year and paper of the earlier exam this test was made from, if it was.</summary>
+    public int? ExamYear { get; init; }
+    public int? PaperNo { get; init; }
 }
 
 /// <summary>A test's own fields. From fn_tests_get. Status is what it is now, StoredStatus is what the database holds.</summary>
@@ -56,6 +60,10 @@ public sealed class TestRecord
     public string? ReviewNote { get; init; }
     public string? ReviewedByName { get; init; }
     public DateTimeOffset? SubmittedAt { get; init; }
+
+    /// <summary>The year and paper of the earlier exam this test was made from, if it was.</summary>
+    public int? ExamYear { get; init; }
+    public int? PaperNo { get; init; }
 }
 
 /// <summary>A section of a test. From fn_tests_sections.</summary>

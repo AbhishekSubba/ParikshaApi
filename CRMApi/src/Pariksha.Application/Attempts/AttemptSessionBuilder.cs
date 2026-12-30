@@ -42,6 +42,7 @@ public static class AttemptSessionBuilder
                 Id = group.Key,
                 Name = rows[group.First().Id].SectionName,
                 QuestionIds = group.Select(question => question.Id).ToList(),
+                MaxAttemptQuestions = BriefBuilder.LimitOf(rows[group.First().Id].MaxAttemptQuestions, group.Count()),
             })
             .ToList();
 

@@ -26,7 +26,9 @@ returns table (
     marks_correct numeric,
     marks_negative numeric,
     partial_per_option numeric,
-    options jsonb)
+    options jsonb,
+    alternate_answers jsonb,
+    marks_to_all boolean)
 language plpgsql
 stable
 as $$
@@ -57,7 +59,9 @@ begin
            coalesce((select jsonb_agg(jsonb_build_object('key', o.option_key, 'html', o.body_html, 'correct', o.is_correct)
                                       order by o.display_order, o.option_key)
                      from question_options o
-                     where o.question_id = q.id), '[]'::jsonb)
+                     where o.question_id = q.id), '[]'::jsonb),
+           q.alternate_answers,
+           q.marks_to_all
     from fn_attempts_marking(p_tenant_id, p_test_id) m
     join questions q on q.id = m.question_id
     join subjects su on su.id = q.subject_id

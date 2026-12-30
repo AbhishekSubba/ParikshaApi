@@ -35,6 +35,12 @@ public sealed class ResultKeyRow
 
     /// <summary>A json array of { key, correct } in the author's order.</summary>
     public string Options { get; init; } = "[]";
+
+    /// <summary>The other accepted answers, as json. See AlternateAnswers.</summary>
+    public string AlternateAnswers { get; init; } = "[]";
+
+    /// <summary>The exam dropped this question: everyone gets its full marks.</summary>
+    public bool MarksToAll { get; init; }
 }
 
 /// <summary>One question of a test for the review, with the text and the solution. From fn_results_review.</summary>
@@ -64,6 +70,12 @@ public sealed class ResultReviewRow
 
     /// <summary>A json array of { key, html, correct } in the author's order.</summary>
     public string Options { get; init; } = "[]";
+
+    /// <summary>The other accepted answers, as json. See AlternateAnswers.</summary>
+    public string AlternateAnswers { get; init; } = "[]";
+
+    /// <summary>The exam dropped this question: everyone gets its full marks.</summary>
+    public bool MarksToAll { get; init; }
 }
 
 /// <summary>The answer of fn_results_save.</summary>
@@ -280,6 +292,9 @@ public sealed class StudentBookmarkRecord
 
     /// <summary>A json array of { key, html } of the correct options, in the author's order.</summary>
     public string CorrectOptions { get; init; } = "[]";
+
+    /// <summary>The other accepted answers, as json: { html: [...] } for options, { answer, tolerance } for a number.</summary>
+    public string AlternateAnswers { get; init; } = "[]";
 }
 
 /// <summary>The answer of fn_bookmarks_add.</summary>

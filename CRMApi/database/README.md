@@ -30,7 +30,7 @@ Prefer to run it in three steps? Run `01_roles_and_schema.sql` (edit its two pas
 | `03_routines.sql` | all 237 stored functions (`fn_*`) and procedures (`sp_*`). Each one is dropped and created again, no table or row is touched. | whenever a routine changes. Safe to run again. |
 | `install_all.sql` | `01` + `02` + `03` in one file | once |
 | `99_reset_dev.sql` | **development only.** Deletes everything so you can start again. It refuses to run until you edit one word in it. | when you want a clean database |
-| `tables/*.sql` | the source of `02_tables.sql`: `0001_foundation.sql` ... `0018_teacher_applications.sql` | |
+| `tables/*.sql` | the source of `02_tables.sql`: `0001_foundation.sql` ... `0019_past_paper_keys.sql` | |
 | `routines/*.sql` | the source of `03_routines.sql`: one file per function or procedure | |
 | `build.sh` / `build.ps1` | builds `02_tables.sql`, `03_routines.sql` and `install_all.sql` from `tables/` and `routines/` | after you edit a source file |
 
@@ -42,15 +42,16 @@ Prefer to run it in three steps? Run `01_roles_and_schema.sql` (edit its two pas
 
 ## Updating a database made before the single-platform change
 
-Your data stays. Stop the API, back the database up, then run three files as `pariksha_migrator`, in this order. `-1` runs a file in one transaction and `ON_ERROR_STOP` ends it at the first problem, so a file that fails changes nothing. Use both:
+Your data stays. Stop the API, back the database up, then run these files as `pariksha_migrator`, in this order. `-1` runs a file in one transaction and `ON_ERROR_STOP` ends it at the first problem, so a file that fails changes nothing. Use both:
 
 ```powershell
 psql -h localhost -U pariksha_migrator -d pariksha -1 -v ON_ERROR_STOP=1 -f database\tables\0017_single_platform.sql
 psql -h localhost -U pariksha_migrator -d pariksha -1 -v ON_ERROR_STOP=1 -f database\tables\0018_teacher_applications.sql
+psql -h localhost -U pariksha_migrator -d pariksha -1 -v ON_ERROR_STOP=1 -f database\tables\0019_past_paper_keys.sql
 psql -h localhost -U pariksha_migrator -d pariksha -v ON_ERROR_STOP=1 -f database\03_routines.sql
 ```
 
-Run the first two once only. `0017` stops when the database holds more than one institute. It also renames `demo-institute` to `pariksha`: if you registered a Razorpay or WhatsApp webhook, change the last part of its address.
+Run the table files once only. A database that already has `0017` and `0018` needs only `0019` and the last file. `0017` stops when the database holds more than one institute. It also renames `demo-institute` to `pariksha`: if you registered a Razorpay or WhatsApp webhook, change the last part of its address.
 
 ## Rules the scripts follow
 

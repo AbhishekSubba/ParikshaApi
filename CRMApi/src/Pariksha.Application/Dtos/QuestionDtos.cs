@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Pariksha.Application.Dtos;
 
 /// <summary>Rich text as HTML. The same shape as the React app's RichText.</summary>
@@ -26,6 +28,16 @@ public sealed record NumericAnswerDto
 
     /// <summary>Absolute tolerance. 0 means an exact match.</summary>
     public double Tolerance { get; init; }
+}
+
+/// <summary>One more accepted answer: Keys for a question with options, Numeric for a numerical one.</summary>
+public sealed record AlternateAnswerDto
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Keys { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NumericAnswerDto? Numeric { get; init; }
 }
 
 public sealed record QuestionFigureDto
@@ -66,6 +78,14 @@ public sealed record QuestionInputDto
 
     /// <summary>Only for passage questions.</summary>
     public PassageDraftDto? Passage { get; init; }
+
+    /// <summary>
+    /// Other answers the key accepts, as some official keys do ("A or B"), at most five. Left out on an edit: it stays as it is.
+    /// </summary>
+    public IReadOnlyList<AlternateAnswerDto>? AlternateAnswers { get; init; }
+
+    /// <summary>The exam dropped this question: everyone gets its full marks. Left out on an edit: it stays as it is.</summary>
+    public bool? MarksToAll { get; init; }
 }
 
 /// <summary>POST /admin/questions and PUT /admin/questions/{id}</summary>
@@ -97,6 +117,13 @@ public sealed record QuestionDetailDto
     public MarkingSchemeDto Marking { get; init; } = new();
     public QuestionFigureDto? Figure { get; init; }
     public PassageDraftDto? Passage { get; init; }
+
+    /// <summary>Other answers the key accepts. Empty for most questions.</summary>
+    public IReadOnlyList<AlternateAnswerDto> AlternateAnswers { get; init; } = [];
+
+    /// <summary>The exam dropped this question: everyone gets its full marks.</summary>
+    public bool MarksToAll { get; init; }
+
     public string Status { get; init; } = string.Empty;
     public int UsedInTests { get; init; }
     public DateOnly UpdatedAt { get; init; }

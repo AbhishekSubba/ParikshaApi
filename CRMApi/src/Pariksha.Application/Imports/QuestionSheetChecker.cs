@@ -42,6 +42,8 @@ public sealed partial class QuestionSheetChecker
         new("marks", "Marks", ["marks", "correctmarks"], false),
         new("negative", "Negative marks", ["negativemarks", "negative"], false),
         new("image", "Image URL", ["imageurl", "image", "figure"], false),
+        new("also", "Also accept", ["alsoaccept", "alternateanswers", "alternateanswer"], false),
+        new("toall", "Marks to all", ["markstoall", "dropped"], false),
     ];
 
     private static readonly string[] OptionColumnKeys = ["a", "b", "c", "d"];
@@ -361,6 +363,27 @@ public sealed partial class QuestionSheetChecker
             }
         }
 
+        // What else the key accepts: "A,C | A,B,C", or "3.14 | 0.5" for a number, with the tolerance of the row.
+        var alternates = new List<AlternateAnswer>();
+        var alsoText = Get("also");
+        if (alsoText.Length > 0 && (correctKeys.Count > 0 || numericValue is not null))
+        {
+            var problem = ReadAlternates(alsoText, type!, correctKeys, numericValue, numericTolerance ?? 0, alternates);
+            if (problem is not null)
+            {
+                Fail("Also accept", problem, type == QuestionTypes.Numerical
+                    ? "Enter numbers with | between them, for example 3.14 | 0.5."
+                    : type == QuestionTypes.Multiple ? "Put | between two answers, for example A,C | A,B,C." : "Enter one letter, or letters with | between them, for example B | D.");
+            }
+        }
+
+        var toAllText = Get("toall");
+        var marksToAll = SheetVocabulary.Normal(toAllText) is "yes" or "y" or "true" or "1";
+        if (!marksToAll && toAllText.Length > 0 && SheetVocabulary.Normal(toAllText) is not ("no" or "n" or "false" or "0"))
+        {
+            Fail("Marks to all", $"The value \"{toAllText}\" is not Yes or No.", "Write Yes for a question the exam dropped. Otherwise leave it empty.");
+        }
+
         // Marks
         var (defaultMarks, defaultLost) = family is not null && type is not null
             ? MarkingDefaults.For(family, type)
@@ -439,9 +462,70 @@ public sealed partial class QuestionSheetChecker
             type == QuestionTypes.Numerical
                 ? []
                 : options.Select((option, position) => new OptionWrite(option.Key, option.Html, correctKeys.Contains(option.Key), position + 1)).ToList(),
-            null);
+            null,
+            alternates,
+            marksToAll);
 
         return new RowOutcome(errors, write);
+    }
+
+    /// <summary>Fills answers and returns null, or returns what is wrong.</summary>
+    private static string? ReadAlternates(
+        string text, string type, List<string> correctKeys, double? numeric, double tolerance, List<AlternateAnswer> answers)
+    {
+        foreach (var part in text.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            AlternateAnswer answer;
+            if (type == QuestionTypes.Numerical)
+            {
+                // A number may bring its own tolerance: "3.14 ± 0.01".
+                var pieces = part.Split('±', 3);
+                var own = tolerance;
+                if (pieces.Length > 2 || !TryNumber(pieces[0], out var value) || (pieces.Length == 2 && (!TryNumber(pieces[1], out own) || own < 0)))
+                {
+                    return "One of the values is not a number.";
+                }
+
+                answer = new AlternateAnswer([], value, own);
+                if (value == numeric && own == tolerance)
+                {
+                    return $"\"{part}\" is already the correct answer.";
+                }
+            }
+            else
+            {
+                var letters = AnswerSeparator().Split(part.ToUpperInvariant()).Where(letter => letter.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+                if (letters.Count == 0 || letters.Exists(letter => !OptionKeys.Standard.Contains(letter)))
+                {
+                    return $"\"{part}\" is not a valid answer. Use A, B, C or D.";
+                }
+
+                if (type != QuestionTypes.Multiple && letters.Count > 1)
+                {
+                    return "A single-correct question takes one letter in each accepted answer.";
+                }
+
+                answer = new AlternateAnswer(letters);
+                if (letters.ToHashSet(StringComparer.Ordinal).SetEquals(correctKeys))
+                {
+                    return $"\"{part}\" is already the correct answer.";
+                }
+            }
+
+            if (answers.TrueForAll(other => other.Canonical != answer.Canonical))
+            {
+                answers.Add(answer);
+
+                // Stop at once: a cell can hold any number of values, and each is compared with the ones before it.
+                if (answers.Count > AlternateAnswers.Max)
+                {
+                    return $"There are more than {AlternateAnswers.Max} other answers.";
+                }
+            }
+        }
+
+        answers.Sort((left, right) => string.CompareOrdinal(left.Canonical, right.Canonical));
+        return null;
     }
 
     private static string Inv(decimal value) => value.ToString(CultureInfo.InvariantCulture);
@@ -449,8 +533,9 @@ public sealed partial class QuestionSheetChecker
     private static string CleanNumber(string text) =>
         text.Replace('−', '-').Replace('–', '-').Replace(",", string.Empty, StringComparison.Ordinal).Trim();
 
+    /// <summary>The database refuses 1e300 and above, so a sheet with such a number has to fail here and not while it is saved.</summary>
     private static bool TryNumber(string text, out double value) =>
-        double.TryParse(CleanNumber(text), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+        double.TryParse(CleanNumber(text), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value) && Math.Abs(value) < 1e300;
 
     /// <summary>A number with at most two decimals, because marks are stored with two.</summary>
     private static bool TryAmount(string text, out decimal value) =>

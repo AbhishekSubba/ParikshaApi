@@ -164,7 +164,19 @@ public sealed class QuestionService : IQuestionService
             return Errors.QuestionInCheckedTest;
         }
 
+        // An edit that says nothing about the other accepted answers keeps them, unless the question changed its type.
         var write = prepared.Value.Write;
+        var input = request.Question!;
+        if (input.AlternateAnswers is null && existing.Type == write.Type)
+        {
+            write = write with { Alternates = AlternateAnswers.Parse(existing.AlternateAnswers) };
+        }
+
+        if (input.MarksToAll is null)
+        {
+            write = write with { MarksToAll = existing.MarksToAll };
+        }
+
         var usage = await _questions.GetUsageAsync(tenantId, id, cancellationToken);
         var keyChanged = !existing.ToAnswerKey().SameAs(write.ToAnswerKey());
 
@@ -330,7 +342,9 @@ public sealed class QuestionService : IQuestionService
             input.Figure?.Caption,
             request.Status,
             options,
-            passage);
+            passage,
+            input.AlternateAnswers.ToAlternates() ?? [],
+            input.MarksToAll ?? false);
 
         return new Prepared(write, resolved.SubjectId);
     }

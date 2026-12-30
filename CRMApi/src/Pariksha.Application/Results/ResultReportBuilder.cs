@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Pariksha.Application.Dtos;
+using Pariksha.Application.Mapping;
 using Pariksha.Domain.Attempts;
 using Pariksha.Domain.Results;
+using AlternateAnswers = Pariksha.Domain.Content.AlternateAnswers;
 
 namespace Pariksha.Application.Results;
 
@@ -172,6 +174,14 @@ public static class ResultReportBuilder
             ? ReviewLetters.ToShown(summary.PaperSeed, row.QuestionId, ownKeys, summary.ShuffleOptions, own.Where(option => option.Correct).Select(option => option.Key))
             : Array.Empty<string>();
 
+        var alternates = showAnswers
+            ? AlternateAnswers.Parse(row.AlternateAnswers)
+                .Select(answer => answer.Value is null
+                    ? new AlternateAnswerDto { Keys = ReviewLetters.ToShown(summary.PaperSeed, row.QuestionId, ownKeys, summary.ShuffleOptions, answer.Keys) }
+                    : answer.ToDto())
+                .ToList()
+            : [];
+
         return new ReviewQuestionDto
         {
             Id = row.QuestionId,
@@ -198,6 +208,8 @@ public static class ResultReportBuilder
             NumericAnswer = showAnswers && isNumerical && row.NumericAnswer is { } answer
                 ? new NumericAnswerDto { Value = answer, Tolerance = row.NumericTolerance ?? 0 }
                 : null,
+            AlternateAnswers = alternates.Count == 0 ? null : alternates,
+            MarksToAll = showAnswers && row.MarksToAll,
             Solution = new RichTextDto { Html = showAnswers ? row.SolutionHtml : string.Empty },
             YourKeys = result is null || isNumerical
                 ? Array.Empty<string>()

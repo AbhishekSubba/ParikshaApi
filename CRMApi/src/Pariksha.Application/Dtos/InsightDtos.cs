@@ -147,7 +147,8 @@ public sealed class QuestionIssueQuery
 
 /// <summary>
 /// POST /admin/questions/{id}/correct-key. Give the new correct letters for a choice question, or the new answer (and
-/// optionally the tolerance) for a numerical one. The reason is kept with the correction.
+/// optionally the tolerance) for a numerical one. To change only the other accepted answers, or to drop the question, leave the main
+/// answer out: it stays as it is. The reason is kept with the correction.
 /// </summary>
 public sealed record CorrectKeyRequest
 {
@@ -158,6 +159,12 @@ public sealed record CorrectKeyRequest
 
     /// <summary>Left out: the tolerance stays as it is.</summary>
     public double? NumericTolerance { get; init; }
+
+    /// <summary>The other answers to accept, replacing the ones there are. An empty list removes them. Left out: they stay.</summary>
+    public IReadOnlyList<AlternateAnswerDto>? AlternateAnswers { get; init; }
+
+    /// <summary>True drops the question: everyone gets its full marks. Left out: it stays as it is.</summary>
+    public bool? MarksToAll { get; init; }
 
     /// <summary>10 to 500 characters.</summary>
     public string Reason { get; init; } = string.Empty;

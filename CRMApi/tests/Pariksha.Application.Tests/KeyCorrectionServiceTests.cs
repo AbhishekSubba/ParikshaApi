@@ -7,6 +7,7 @@ using Pariksha.Application.Dtos;
 using Pariksha.Application.Services;
 using Pariksha.Application.Validators;
 using Pariksha.Domain.Assessment;
+using Pariksha.Domain.Content;
 using Pariksha.Domain.Results;
 using static Pariksha.Application.Tests.AssessmentTestData;
 using static Pariksha.Application.Tests.ResultsTestData;
@@ -56,7 +57,7 @@ public sealed class KeyCorrectionServiceTests
 
     private void TheDatabaseSays(string code, int attempts = 0, Guid? correctionId = null) =>
         _results.CorrectKeyAsync(
-                TestData.TenantId, QuestionOne, TestData.AdminId, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<double?>(), Arg.Any<double?>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+                TestData.TenantId, QuestionOne, TestData.AdminId, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<double?>(), Arg.Any<double?>(), Arg.Any<IReadOnlyList<AlternateAnswer>?>(), Arg.Any<bool?>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new CorrectKeyRow { Code = code, CorrectionId = correctionId, AttemptsToRescore = attempts }));
 
     // ------------------------------------------------------------------ Correct the key
@@ -68,7 +69,7 @@ public sealed class KeyCorrectionServiceTests
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorType.Validation, result.Error.Type);
-        await _results.DidNotReceiveWithAnyArgs().CorrectKeyAsync(default, default, default, default, default, default, default!, default, default);
+        await _results.DidNotReceiveWithAnyArgs().CorrectKeyAsync(default, default, default, default, default, default, default, default, default!, default, default);
     }
 
     [Fact]
@@ -167,9 +168,28 @@ public sealed class KeyCorrectionServiceTests
             Arg.Is<IReadOnlyList<string>?>(keys => keys != null && keys.SequenceEqual(new[] { "A", "C" })),
             Arg.Any<double?>(),
             Arg.Any<double?>(),
+            null,
+            null,
             "The printed key was wrong",
             Arg.Any<DateTimeOffset>(),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Dropping_a_question_leaves_its_answer_alone_and_scores_again()
+    {
+        TheDatabaseSays("ok", attempts: 0, correctionId: CorrectionId);
+
+        var result = await _service.CorrectKeyAsync(
+            QuestionOne,
+            Request() with { MarksToAll = true, AlternateAnswers = [new AlternateAnswerDto { Keys = ["D", "A"] }] },
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        await _results.Received(1).CorrectKeyAsync(
+            TestData.TenantId, QuestionOne, TestData.AdminId, null, null, null,
+            Arg.Is<IReadOnlyList<AlternateAnswer>?>(answers => answers!.Single().Canonical == "A,D"),
+            true, Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

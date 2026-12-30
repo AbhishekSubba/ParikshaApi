@@ -94,16 +94,28 @@ public static class StudentHomeBuilder
         Solution = PlainText.FromHtml(bookmark.SolutionHtml),
     };
 
-    /// <summary>The right answer as plain text: the numerical answer, or the text of each right option.</summary>
+    /// <summary>The right answer as plain text: the numerical answer, or the text of each right option. Other accepted answers follow after "or".</summary>
     public static string CorrectAnswerText(StudentBookmarkRecord bookmark)
+    {
+        var others = JsonSerializer.Deserialize<List<BookmarkAlternate>>(bookmark.AlternateAnswers, Json) ?? new List<BookmarkAlternate>();
+        return string.Join(" or ", others.Select(TextOf).Prepend(MainAnswerText(bookmark)).Where(text => text.Length > 0));
+    }
+
+    private static string TextOf(BookmarkAlternate other) => other.Answer is { } number ? NumberText(number) : TextOf(other.Html ?? []);
+
+    private static string TextOf(IEnumerable<string> options) => string.Join("; ", options.Select(PlainText.FromHtml).Where(text => text.Length > 0));
+
+    private static string NumberText(double number) => number.ToString("0.################", CultureInfo.InvariantCulture);
+
+    private static string MainAnswerText(StudentBookmarkRecord bookmark)
     {
         if (bookmark.NumericAnswer is { } numeric)
         {
-            return numeric.ToString("0.################", CultureInfo.InvariantCulture);
+            return NumberText(numeric);
         }
 
         var options = JsonSerializer.Deserialize<List<BookmarkOption>>(bookmark.CorrectOptions, Json) ?? new List<BookmarkOption>();
-        return string.Join("; ", options.Select(option => PlainText.FromHtml(option.Html)).Where(text => text.Length > 0));
+        return TextOf(options.Select(option => option.Html));
     }
 
     public static StudentProfileDto ToDto(StudentProfileRecord profile) => new()
@@ -126,6 +138,8 @@ public static class StudentHomeBuilder
     };
 
     internal sealed record BookmarkOption(string Key, string Html);
+
+    internal sealed record BookmarkAlternate(List<string>? Html, double? Answer);
 }
 
 /// <summary>The four words the React app uses for where a test stands for a student.</summary>

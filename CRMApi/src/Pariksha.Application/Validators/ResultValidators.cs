@@ -2,6 +2,7 @@ using FluentValidation;
 using Pariksha.Application.Dtos;
 using Pariksha.Domain.Attempts;
 using Pariksha.Domain.Results;
+using AlternateAnswers = Pariksha.Domain.Content.AlternateAnswers;
 
 namespace Pariksha.Application.Validators;
 
@@ -45,6 +46,8 @@ public sealed class UpdatePreferencesRequestValidator : AbstractValidator<Update
 
 public sealed class CorrectKeyRequestValidator : AbstractValidator<CorrectKeyRequest>
 {
+    private static readonly string[] OptionLetters = Enumerable.Range(0, OptionKeys.MaxOptions).Select(OptionKeys.ForPosition).ToArray();
+
     public CorrectKeyRequestValidator()
     {
         RuleFor(request => request.Reason)
@@ -56,9 +59,22 @@ public sealed class CorrectKeyRequestValidator : AbstractValidator<CorrectKeyReq
             .WithMessage($"Keep it under {ResultLimits.CorrectionReasonMaxLength} characters.");
 
         RuleFor(request => request)
-            .Must(request => HasKeys(request) != request.NumericAnswer.HasValue)
+            .Must(request => HasKeys(request) != request.NumericAnswer.HasValue
+                || (!HasKeys(request) && (request.AlternateAnswers is not null || request.MarksToAll.HasValue)))
             .OverridePropertyName("correctKeys")
             .WithMessage("Send the new correct options, or the new numerical answer, not both and not neither.");
+
+        RuleFor(request => request.AlternateAnswers)
+            .Cascade(CascadeMode.Stop)
+            .Must(answers => answers!.Count <= AlternateAnswers.Max).WithMessage($"Add at most {AlternateAnswers.Max} other accepted answers.")
+            .Must(answers => answers!.All(answer => AlternateAnswerRules.IsWellFormed(answer, OptionLetters)))
+            .WithMessage("Each other accepted answer is a set of option letters from A to F, or a number.")
+            .Must((request, answers) => !AlternateAnswerRules.RepeatsMain(
+                answers!,
+                request.CorrectKeys ?? [],
+                request.NumericAnswer is { } value ? new NumericAnswerDto { Value = value, Tolerance = request.NumericTolerance ?? 0 } : null))
+            .WithMessage("This is already the correct answer. Another accepted answer has to be a different one.")
+            .When(request => request.AlternateAnswers is { Count: > 0 });
 
         RuleFor(request => request.CorrectKeys)
             .Must(keys => keys!.All(OptionKeys.IsValid)).WithMessage("Option keys run from A to F.")

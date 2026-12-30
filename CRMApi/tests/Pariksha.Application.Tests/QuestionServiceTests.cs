@@ -430,6 +430,51 @@ public sealed class QuestionServiceTests
         Assert.Null(result.Value.Replaces);
     }
 
+    private Guid SavedWithOtherAnswers()
+    {
+        var id = Guid.CreateVersion7();
+        _questions.GetAsync(Arg.Any<Guid>(), id, Arg.Any<CancellationToken>()).Returns(Task.FromResult<QuestionRecord?>(new QuestionRecord
+        {
+            Id = id, Family = "jee", SubjectName = "Physics", TopicName = "Laws of Motion", Type = "single", Difficulty = "medium", MarksCorrect = 4, MarksLost = 1,
+            Status = "published", Options = SavedSingle().Options, AlternateAnswers = """[{"keys":["D"]}]""", MarksToAll = true,
+        }));
+        return id;
+    }
+
+    [Fact]
+    public async Task An_edit_that_does_not_mention_the_other_accepted_answers_keeps_them()
+    {
+        var id = SavedWithOtherAnswers();
+
+        await _service.UpdateAsync(id, Save(), CancellationToken.None);
+        await _service.UpdateAsync(id, Save(ValidSingle() with { AlternateAnswers = [], MarksToAll = false }), CancellationToken.None);
+
+        Assert.Equal("D", Assert.Single(_updates[0].Write.Alternates!).Canonical);
+        Assert.True(_updates[0].Write.MarksToAll);
+        Assert.Empty(_updates[1].Write.Alternates!);
+        Assert.False(_updates[1].Write.MarksToAll);
+    }
+
+    [Fact]
+    public async Task The_editor_gets_the_other_accepted_answers()
+    {
+        var detail = (await _service.GetAsync(SavedWithOtherAnswers(), CancellationToken.None)).Value;
+
+        Assert.Equal(new[] { "D" }, Assert.Single(detail.AlternateAnswers).Keys);
+        Assert.True(detail.MarksToAll);
+    }
+
+    [Fact]
+    public async Task Another_accepted_answer_on_an_attempted_question_makes_a_new_question()
+    {
+        UsedByAttempts();
+
+        await _service.UpdateAsync(Guid.CreateVersion7(), Save(ValidSingle() with { AlternateAnswers = [new AlternateAnswerDto { Keys = ["C"] }] }), CancellationToken.None);
+
+        Assert.Equal("C", Assert.Single(Assert.Single(_creates).Write.Alternates!).Canonical);
+        Assert.Empty(_updates);
+    }
+
     [Fact]
     public async Task Changing_the_answer_of_a_question_students_have_attempted_makes_a_new_question()
     {

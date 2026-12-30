@@ -91,6 +91,12 @@ public sealed class QuestionRecord
 
     /// <summary>A json array of {key, html, correct}, in display order.</summary>
     public string Options { get; init; } = "[]";
+
+    /// <summary>The other accepted answers, as json. See AlternateAnswers.</summary>
+    public string AlternateAnswers { get; init; } = "[]";
+
+    /// <summary>The exam dropped this question: everyone gets its full marks.</summary>
+    public bool MarksToAll { get; init; }
 }
 
 /// <summary>How a question is used. From fn_question_usage.</summary>

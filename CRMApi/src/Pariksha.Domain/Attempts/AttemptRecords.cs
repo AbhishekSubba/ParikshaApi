@@ -63,6 +63,9 @@ public sealed class BriefSectionRecord
     public string Name { get; init; } = string.Empty;
     public int DisplayOrder { get; init; }
     public int QuestionCount { get; init; }
+
+    /// <summary>For "answer any 5 of 10": how many answers count. Null when all of them do.</summary>
+    public int? MaxAttemptQuestions { get; init; }
 }
 
 /// <summary>
@@ -107,6 +110,9 @@ public sealed class PaperRow
     public decimal MarksCorrect { get; init; }
     public decimal MarksNegative { get; init; }
     public decimal? PartialPerOption { get; init; }
+
+    /// <summary>For "answer any 5 of 10" in its section: how many answers count. Null when all of them do.</summary>
+    public int? MaxAttemptQuestions { get; init; }
 }
 
 /// <summary>One saved answer of an attempt. From fn_attempts_answers.</summary>

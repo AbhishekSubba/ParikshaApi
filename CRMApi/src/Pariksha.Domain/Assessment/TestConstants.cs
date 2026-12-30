@@ -111,6 +111,11 @@ public static class TestLimits
     public const int MaxQuestionsPerSection = 300;
     public const int MaxSectionNameLength = 80;
     public const int MaxTabSwitchLimit = 20;
+
+    /// <summary>The years and papers the database accepts for a test made from an earlier exam.</summary>
+    public const int MinExamYear = 1950;
+    public const int MaxExamYear = 2100;
+    public const int MaxPaperNo = 9;
     public const int MaxAttempts = 10;
     public const int MaxBatchIds = 50;
     public const int MaxReviewNoteLength = 1000;

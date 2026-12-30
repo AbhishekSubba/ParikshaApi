@@ -42,6 +42,13 @@ public sealed record BuilderSectionDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<SectionMarkingDto>? Marking { get; init; }
 
+    /// <summary>
+    /// For "answer any 5 of 10", as in some earlier papers: only the first 5 answers count. It goes with the marking: when both are left
+    /// out, a section keeps the limit it was saved with. The number has to be one a paper of that exam had.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxAttemptQuestions { get; init; }
+
     public IReadOnlyList<Guid> QuestionIds { get; init; } = [];
 }
 
@@ -107,6 +114,12 @@ public sealed record TestDraftDto
 
     /// <summary>The batches a "batches" test is open to.</summary>
     public IReadOnlyList<Guid>? BatchIds { get; init; }
+
+    /// <summary>The year of the earlier exam the test is made from. 0 for none. Left out: the year and the paper stay as they are.</summary>
+    public int? ExamYear { get; init; }
+
+    /// <summary>Its paper number, when that exam had several. Only read together with ExamYear.</summary>
+    public int? PaperNo { get; init; }
 }
 
 public sealed record SaveTestRequest
@@ -196,6 +209,13 @@ public sealed record TestDetailDto
 
     /// <summary>Whether the signed-in person may work on this test. False for a teacher of another subject.</summary>
     public bool CanEdit { get; init; }
+
+    /// <summary>The year and paper of the earlier exam it was made from, if it was.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExamYear { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PaperNo { get; init; }
 }
 
 /// <summary>One row of the tests table. The same shape as the React app's AdminTestRow.</summary>
@@ -224,6 +244,13 @@ public sealed record AdminTestRowDto
 
     /// <summary>draft, submitted, changes-requested or approved.</summary>
     public string ReviewStatus { get; init; } = string.Empty;
+
+    /// <summary>The year and paper of the earlier exam it was made from, if it was.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExamYear { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PaperNo { get; init; }
 }
 
 /// <summary>GET /admin/tests. The query string of the React app's TestListQuery.</summary>
@@ -233,6 +260,10 @@ public sealed class TestListQuery
     public string? Status { get; set; }
 
     public string? SeriesId { get; set; }
+
+    /// <summary>Only tests made from the papers of this year.</summary>
+    public int? ExamYear { get; set; }
+
     public string? Search { get; set; }
     public int? Page { get; set; }
     public int? PageSize { get; set; }

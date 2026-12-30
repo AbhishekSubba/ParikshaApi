@@ -5,8 +5,11 @@
 -- points at it, so changing it here changes it for the others too.
 -- p_family is the exam group the question moves to. Leave it null to keep the current one. The subject and
 -- topic must belong to that group, which the database checks.
+-- p_alternate_answers and p_marks_to_all are part of the key (see 0019). Null keeps what is saved, except that a question that
+-- changes its type loses its other accepted answers.
 -- Raises PK010 (question_locked) when the answer key of a locked question would change.
--- Raises PK011 (question_incomplete) when a published question has the wrong number of correct options.
+-- Raises PK011 (question_incomplete) when a published question has the wrong number of correct options, or when another
+-- accepted answer does not fit the question.
 select app_drop_routine('fn_question_update');
 
 create function fn_question_update(
@@ -33,7 +36,9 @@ create function fn_question_update(
     p_new_passage_id uuid,
     p_passage_title text,
     p_passage_body_html text,
-    p_family text default null)
+    p_family text default null,
+    p_alternate_answers jsonb default null,
+    p_marks_to_all boolean default null)
 returns boolean
 language plpgsql
 as $$
@@ -83,6 +88,8 @@ begin
         figure_alt = p_figure_alt,
         figure_caption = p_figure_caption,
         status = p_status,
+        alternate_answers = coalesce(p_alternate_answers, case when q.type = p_type then q.alternate_answers else '[]'::jsonb end),
+        marks_to_all = coalesce(p_marks_to_all, q.marks_to_all),
         updated_by = p_user_id
     where q.id = p_id;
 
@@ -108,6 +115,11 @@ begin
     from jsonb_to_recordset(coalesce(p_options, '[]'::jsonb)) as x(key text, html text, correct boolean, ord integer)
     where p_type <> 'numerical'
       and not exists (select 1 from question_options o where o.question_id = p_id and o.option_key = x.key);
+
+    if not fn_question_alternates_valid(p_type, (select q.alternate_answers from questions q where q.id = p_id),
+           (select array_agg(o.option_key::text) from question_options o where o.question_id = p_id)) then
+        raise exception 'question_incomplete' using errcode = 'PK011';
+    end if;
 
     if p_status = 'published' then
         select count(*) into v_correct from question_options o where o.question_id = p_id and o.is_correct;

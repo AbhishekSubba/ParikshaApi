@@ -86,6 +86,7 @@ public sealed class PastPaperMarkingTests
                     Name = section.Name,
                     Subject = section.Subject,
                     QuestionCount = section.QuestionCount,
+                    MaxAttemptQuestions = section.MaxAttempt,
                     Marking = [Line(section.QuestionType, section.Marking.Correct, -section.Marking.Lost, section.Marking.PartialPerOption)],
                     QuestionIds = Enumerable.Range(0, section.QuestionCount).Select(_ => InBank(section.Subject, section.QuestionType)).ToList(),
                 })
@@ -157,6 +158,81 @@ public sealed class PastPaperMarkingTests
         };
 
         Assert.Equal(marks, Scorer.Score([question], [answer], 1, false, false).Score);
+    }
+
+    [Fact]
+    public async Task Answer_any_five_of_ten_is_saved_with_the_section()
+    {
+        await CreateAsync(DraftOf("jee-main-2024"));
+
+        Assert.Equal(new int?[] { null, 5, null, 5, null, 5 }, _saved!.Sections.Select(section => section.MaxAttemptQuestions));
+        Assert.Equal(300m, _saved.TotalMarks);
+        Assert.Equal(90, _saved.QuestionCount);
+    }
+
+    [Fact]
+    public async Task A_limit_no_paper_had_is_refused()
+    {
+        var draft = DraftOf("jee-main-2024");
+        var sections = draft.Sections.ToList();
+        sections[1] = sections[1] with { MaxAttemptQuestions = 7 };
+
+        var result = await CreateAsync(draft with { Sections = sections });
+
+        Assert.Contains("sections[1].maxAttemptQuestions", result.Error.Details!.Keys);
+        Assert.Null(_saved);
+    }
+
+    [Theory]
+    [InlineData(10, 5)]
+    [InlineData(5, null)]
+    public async Task A_saved_limit_stays_for_an_app_that_does_not_know_it_until_the_section_shrinks(int questions, int? limit)
+    {
+        _savedSections = [new TestSectionRecord { Id = PhysicsSectionId, Name = "Physics", SubjectName = "Physics", DisplayOrder = 1, QuestionCount = 10, MaxAttemptQuestions = 5 }];
+        var draft = DraftOf("jee-main-2019") with
+        {
+            Sections = [new BuilderSectionDto { Id = PhysicsSectionId.ToString(), Name = "Physics", Subject = "Physics", QuestionCount = questions }],
+        };
+
+        var result = await _service.UpdateAsync(TestId, new SaveTestRequest { Test = draft }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(limit, Assert.Single(_saved!.Sections).MaxAttemptQuestions);
+        Assert.Equal(20m, _saved.TotalMarks);
+    }
+
+    [Fact]
+    public async Task The_year_and_the_paper_are_saved_kept_and_taken_away()
+    {
+        async Task<(int?, int?)> Save(int? year, int? paper)
+        {
+            var draft = DraftOf("jee-main-2019") with { ExamYear = year, PaperNo = paper };
+            Assert.True((await _service.UpdateAsync(TestId, new SaveTestRequest { Test = draft }, CancellationToken.None)).IsSuccess);
+            return (_saved!.ExamYear, _saved.PaperNo);
+        }
+
+        _stored = new TestRecord { Id = TestId, ExamCode = "jee-main", Family = "jee", Status = "draft", StoredStatus = "draft", ExamYear = 2018, PaperNo = 2 };
+
+        Assert.Equal((2019, 1), await Save(2019, 1));
+        Assert.Equal((2019, null), await Save(2019, null));
+        Assert.Equal((2018, 2), await Save(null, null));
+        Assert.Equal((null, null), await Save(0, null));
+    }
+
+    [Theory]
+    [InlineData(2018, 1, true)]
+    [InlineData(2018, null, true)]
+    [InlineData(0, null, true)]
+    [InlineData(null, null, true)]
+    [InlineData(18, null, false)]
+    [InlineData(2018, 0, false)]
+    [InlineData(null, 1, false)]
+    [InlineData(0, 1, false)]
+    public void A_paper_number_goes_with_a_real_year(int? year, int? paper, bool valid)
+    {
+        var draft = new TestDraftDto { Name = "A paper", Exam = "jee-main", DurationMinutes = 180, ExamYear = year, PaperNo = paper };
+
+        Assert.Equal(valid, new TestDraftValidator().Validate(draft).IsValid);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using Pariksha.Domain.Attempts;
+using Pariksha.Domain.Content;
 using Pariksha.Domain.Results;
 
 namespace Pariksha.Application.Abstractions;
@@ -63,6 +64,7 @@ public interface IResultRepository
 
     // ------------------------------------------------------------------ Corrections
 
+    /// <summary>Alternates and marksToAll: null leaves them as they are. With one of them given, the main answer may be null and stays.</summary>
     Task<CorrectKeyRow> CorrectKeyAsync(
         Guid tenantId,
         Guid questionId,
@@ -70,6 +72,8 @@ public interface IResultRepository
         IReadOnlyList<string>? correctKeys,
         double? numericAnswer,
         double? numericTolerance,
+        IReadOnlyList<AlternateAnswer>? alternates,
+        bool? marksToAll,
         string reason,
         DateTimeOffset now,
         CancellationToken cancellationToken);

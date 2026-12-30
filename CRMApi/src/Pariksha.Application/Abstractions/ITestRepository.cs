@@ -3,7 +3,7 @@ using Pariksha.Domain.Assessment;
 
 namespace Pariksha.Application.Abstractions;
 
-public sealed record TestFilter(string? Status, Guid? SeriesId, string? Search, int Offset, int Limit);
+public sealed record TestFilter(string? Status, Guid? SeriesId, string? Search, int Offset, int Limit, int? ExamYear = null);
 
 public sealed record TestPageResult(IReadOnlyList<TestRow> Items, long Total);
 
@@ -55,7 +55,9 @@ public sealed record TestWrite(
     string ResultsPolicy,
     IReadOnlyList<SectionWrite> Sections,
     IReadOnlyList<Guid> BatchIds,
-    string ReviewStatus);
+    string ReviewStatus,
+    int? ExamYear = null,
+    int? PaperNo = null);
 
 public interface ITestRepository
 {

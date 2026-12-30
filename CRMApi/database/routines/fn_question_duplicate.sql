@@ -18,12 +18,12 @@ begin
                            stem_html, stem_text, stem_hash, solution_html,
                            default_marks, default_negative, numeric_answer, numeric_tolerance,
                            passage_id, figure_url, figure_alt, figure_caption,
-                           status, copied_from_id, created_by, updated_by)
+                           status, copied_from_id, created_by, updated_by, alternate_answers, marks_to_all)
     select m.new_id, q.tenant_id, q.family, q.subject_id, q.topic_id, q.type, q.difficulty,
            q.stem_html, q.stem_text, q.stem_hash, q.solution_html,
            q.default_marks, q.default_negative, q.numeric_answer, q.numeric_tolerance,
            q.passage_id, q.figure_url, q.figure_alt, q.figure_caption,
-           'draft', q.id, p_user_id, p_user_id
+           'draft', q.id, p_user_id, p_user_id, q.alternate_answers, q.marks_to_all
     from unnest(p_ids, p_new_ids) as m(old_id, new_id)
     join questions q on q.id = m.old_id and q.tenant_id = p_tenant_id and q.deleted_at is null;
 

@@ -626,11 +626,12 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_attempts_brief_sections.sql
 -- ---------------------------------------------------------------------------
--- The sections of a test with how many questions each really holds, for the brief.
+-- The sections of a test with how many questions each really holds, for the brief. max_attempt_questions is set for
+-- "answer any 5 of 10": only that many answers count.
 do $$ begin perform app_drop_routine('fn_attempts_brief_sections'); end $$;
 
 create function fn_attempts_brief_sections(p_tenant_id uuid, p_test_id uuid)
-returns table (id uuid, name text, display_order integer, question_count integer)
+returns table (id uuid, name text, display_order integer, question_count integer, max_attempt_questions integer)
 language plpgsql
 stable
 as $$
@@ -638,7 +639,8 @@ as $$
 begin
     return query
     select s.id, s.name, s.display_order::integer,
-           (select count(*)::integer from test_questions tq where tq.section_id = s.id)
+           (select count(*)::integer from test_questions tq where tq.section_id = s.id),
+           s.max_attempt_questions::integer
     from test_sections s
     where s.tenant_id = p_tenant_id
       and s.test_id = p_test_id
@@ -791,7 +793,7 @@ $$;
 -- and marking. In the order the author set; the service shuffles it for each attempt.
 --
 -- THIS FUNCTION MUST NEVER RETURN THE ANSWER KEY. It does not read is_correct, solution_html or
--- numeric_answer, and the database tests check its columns and its option JSON for them.
+-- numeric_answer, alternate_answers or marks_to_all, and the database tests check its columns and its option JSON for them.
 -- Options are [{"key":"A","html":"..."}] in the author's order.
 do $$ begin perform app_drop_routine('fn_attempts_paper'); end $$;
 
@@ -813,7 +815,8 @@ returns table (
     options jsonb,
     marks_correct numeric,
     marks_negative numeric,
-    partial_per_option numeric)
+    partial_per_option numeric,
+    max_attempt_questions integer)
 language plpgsql
 stable
 as $$
@@ -839,7 +842,8 @@ begin
                      where o.question_id = q.id), '[]'::jsonb),
            m.marks_correct,
            m.marks_negative,
-           m.partial_per_option
+           m.partial_per_option,
+           ts.max_attempt_questions::integer
     from fn_attempts_marking(p_tenant_id, p_test_id) m
     join questions q on q.id = m.question_id
     join test_sections ts on ts.id = m.section_id
@@ -1905,6 +1909,7 @@ $$;
 -- A student's saved questions, newest first, with what the card shows. A bookmark whose result is no longer released
 -- (or whose test hides its answers) is left out, so a saved question never gives the answer away early.
 -- correct_options is [{"key":"B","html":"..."}] in the author's order; numeric_answer is for a numerical question.
+-- alternate_answers are the other accepted answers: [{"html":["...","..."]}] for options, [{"answer":3.1,"tolerance":0}] for numbers.
 do $$ begin perform app_drop_routine('fn_bookmarks_list'); end $$;
 
 create function fn_bookmarks_list(p_tenant_id uuid, p_student_id uuid)
@@ -1920,7 +1925,8 @@ returns table (
     question_number integer,
     outcome text,
     numeric_answer double precision,
-    correct_options jsonb)
+    correct_options jsonb,
+    alternate_answers jsonb)
 language plpgsql
 stable
 as $$
@@ -1941,7 +1947,15 @@ begin
            coalesce((select jsonb_agg(jsonb_build_object('key', o.option_key, 'html', o.body_html)
                                       order by o.display_order, o.option_key)
                      from question_options o
-                     where o.question_id = q.id and o.is_correct), '[]'::jsonb)
+                     where o.question_id = q.id and o.is_correct), '[]'::jsonb),
+           coalesce((select jsonb_agg(case when alt.item ? 'keys'
+                                           then jsonb_build_object('html', (select jsonb_agg(o.body_html order by o.display_order, o.option_key)
+                                                                            from question_options o
+                                                                            where o.question_id = q.id
+                                                                              and (alt.item -> 'keys') ? o.option_key::text))
+                                           else alt.item end
+                                      order by alt.ord)
+                     from jsonb_array_elements(q.alternate_answers) with ordinality as alt(item, ord)), '[]'::jsonb)
     from bookmarks b
     join attempts a on a.id = b.attempt_id
     join tests t on t.id = a.test_id
@@ -2888,7 +2902,8 @@ $$;
 -- every row is saved or none is. p_rows is a json array of questions:
 --   {id, family, subject_id, topic_id, type, difficulty, stem_html, stem_text, stem_hash, solution_html,
 --    marks, negative, numeric_answer, numeric_tolerance, figure_url, figure_alt,
---    options: [{key, html, correct, ord}]}
+--    options: [{key, html, correct, ord}], alternate_answers, marks_to_all}
+-- Raises PK011 when another accepted answer does not fit its question.
 -- Returns how many questions were saved.
 do $$ begin perform app_drop_routine('fn_import_questions_commit'); end $$;
 
@@ -2902,16 +2917,17 @@ begin
     insert into questions (id, tenant_id, family, subject_id, topic_id, type, difficulty,
                            stem_html, stem_text, stem_hash, solution_html,
                            default_marks, default_negative, numeric_answer, numeric_tolerance,
-                           figure_url, figure_alt, status, created_by, updated_by)
+                           figure_url, figure_alt, status, created_by, updated_by, alternate_answers, marks_to_all)
     select r.id, p_tenant_id, r.family, r.subject_id, r.topic_id, r.type, r.difficulty,
            r.stem_html, r.stem_text, r.stem_hash, coalesce(r.solution_html, ''),
            r.marks, coalesce(r.negative, 0), r.numeric_answer, r.numeric_tolerance,
-           r.figure_url, r.figure_alt, 'draft', p_user_id, p_user_id
+           r.figure_url, r.figure_alt, 'draft', p_user_id, p_user_id,
+           coalesce(r.alternate_answers, '[]'::jsonb), coalesce(r.marks_to_all, false)
     from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(
         id uuid, family text, subject_id uuid, topic_id uuid, type text, difficulty text,
         stem_html text, stem_text text, stem_hash text, solution_html text,
         marks numeric, negative numeric, numeric_answer double precision, numeric_tolerance double precision,
-        figure_url text, figure_alt text);
+        figure_url text, figure_alt text, alternate_answers jsonb, marks_to_all boolean);
 
     get diagnostics v_count = row_count;
 
@@ -2920,6 +2936,14 @@ begin
     from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, type text, options jsonb)
     cross join lateral jsonb_to_recordset(coalesce(r.options, '[]'::jsonb)) as o(key text, html text, correct boolean, ord integer)
     where r.type <> 'numerical';
+
+    if exists (select 1
+               from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid)
+               join questions q on q.id = r.id and q.tenant_id = p_tenant_id
+               where not fn_question_alternates_valid(q.type, q.alternate_answers,
+                         (select array_agg(o.option_key::text) from question_options o where o.question_id = q.id))) then
+        raise exception 'question_incomplete' using errcode = 'PK011';
+    end if;
 
     update import_jobs j
     set status = 'completed', imported_rows = v_count, file_content = null, completed_at = now()
@@ -4819,6 +4843,57 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- routines/fn_question_alternates_valid.sql
+-- ---------------------------------------------------------------------------
+-- Whether the other accepted answers of a question fit it: {"answer","tolerance"} entries for a numerical question, {"keys"} entries for
+-- one with options, using letters it has (p_keys) and exactly one letter unless it is a multiple-answer question.
+do $$ begin perform app_drop_routine('fn_question_alternates_valid'); end $$;
+
+create function fn_question_alternates_valid(p_type text, p_alternates jsonb, p_keys text[])
+returns boolean
+language plpgsql
+immutable
+as $$
+declare
+    v_item jsonb;
+    v_keys text[];
+begin
+    if p_alternates is null or jsonb_typeof(p_alternates) <> 'array' or jsonb_array_length(p_alternates) > 5 then
+        return false;
+    end if;
+
+    for v_item in select e.value from jsonb_array_elements(p_alternates) as e(value) loop
+        if p_type = 'numerical' then
+            if coalesce(jsonb_typeof(v_item -> 'answer'), '') <> 'number'
+               or coalesce(jsonb_typeof(v_item -> 'tolerance'), '') <> 'number' then
+                return false;
+            end if;
+
+            if abs((v_item ->> 'answer')::numeric) >= 1e300::numeric
+               or (v_item ->> 'tolerance')::numeric < 0
+               or (v_item ->> 'tolerance')::numeric >= 1e300::numeric then
+                return false;
+            end if;
+        else
+            if coalesce(jsonb_typeof(v_item -> 'keys'), '') <> 'array' then
+                return false;
+            end if;
+
+            select coalesce(array_agg(k.value), '{}') into v_keys from jsonb_array_elements_text(v_item -> 'keys') as k(value);
+            if cardinality(v_keys) = 0
+               or cardinality(v_keys) <> (select count(distinct k) from unnest(v_keys) as k)
+               or (p_type <> 'multiple' and cardinality(v_keys) <> 1)
+               or not (v_keys <@ coalesce(p_keys, '{}')) then
+                return false;
+            end if;
+        end if;
+    end loop;
+
+    return true;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- routines/fn_question_archive.sql
 -- ---------------------------------------------------------------------------
 -- Archives questions. An archived question cannot be added to a new test, but tests that already have
@@ -4901,7 +4976,9 @@ $$;
 -- Saves a new question with its options and, for a passage question, its passage. When p_supersedes is
 -- given, that question is archived in the same transaction: this is how a locked question is replaced.
 -- p_options is a json array of {key, html, correct, ord}.
--- Raises PK011 (question_incomplete) when a published question has the wrong number of correct options.
+-- p_alternate_answers holds the answers accepted besides the main one and p_marks_to_all is for a dropped question (see 0019).
+-- Raises PK011 (question_incomplete) when a published question has the wrong number of correct options, or when another
+-- accepted answer does not fit the question.
 -- Returns the new id.
 do $$ begin perform app_drop_routine('fn_question_create'); end $$;
 
@@ -4931,7 +5008,9 @@ create function fn_question_create(
     p_passage_title text,
     p_passage_body_html text,
     p_copied_from_id uuid,
-    p_supersedes_id uuid)
+    p_supersedes_id uuid,
+    p_alternate_answers jsonb default null,
+    p_marks_to_all boolean default false)
 returns uuid
 language plpgsql
 as $$
@@ -4947,17 +5026,23 @@ begin
                            stem_html, stem_text, stem_hash, solution_html,
                            default_marks, default_negative, numeric_answer, numeric_tolerance,
                            passage_id, figure_url, figure_alt, figure_caption,
-                           status, copied_from_id, created_by, updated_by)
+                           status, copied_from_id, created_by, updated_by, alternate_answers, marks_to_all)
     values (p_id, p_tenant_id, p_family, p_subject_id, p_topic_id, p_type, p_difficulty,
             coalesce(p_stem_html, ''), coalesce(p_stem_text, ''), coalesce(p_stem_hash, ''), coalesce(p_solution_html, ''),
             p_marks, coalesce(p_negative, 0), p_numeric_answer, p_numeric_tolerance,
             case when p_type = 'passage' then p_passage_id end, p_figure_url, p_figure_alt, p_figure_caption,
-            p_status, p_copied_from_id, p_user_id, p_user_id);
+            p_status, p_copied_from_id, p_user_id, p_user_id,
+            coalesce(p_alternate_answers, '[]'::jsonb), coalesce(p_marks_to_all, false));
 
     insert into question_options (tenant_id, question_id, option_key, body_html, is_correct, display_order)
     select p_tenant_id, p_id, o.key, coalesce(o.html, ''), coalesce(o.correct, false), o.ord::smallint
     from jsonb_to_recordset(coalesce(p_options, '[]'::jsonb)) as o(key text, html text, correct boolean, ord integer)
     where p_type <> 'numerical';
+
+    if not fn_question_alternates_valid(p_type, coalesce(p_alternate_answers, '[]'::jsonb),
+           (select array_agg(o.option_key::text) from question_options o where o.question_id = p_id)) then
+        raise exception 'question_incomplete' using errcode = 'PK011';
+    end if;
 
     if p_status = 'published' then
         select count(*) into v_correct from question_options o where o.question_id = p_id and o.is_correct;
@@ -5003,12 +5088,12 @@ begin
                            stem_html, stem_text, stem_hash, solution_html,
                            default_marks, default_negative, numeric_answer, numeric_tolerance,
                            passage_id, figure_url, figure_alt, figure_caption,
-                           status, copied_from_id, created_by, updated_by)
+                           status, copied_from_id, created_by, updated_by, alternate_answers, marks_to_all)
     select m.new_id, q.tenant_id, q.family, q.subject_id, q.topic_id, q.type, q.difficulty,
            q.stem_html, q.stem_text, q.stem_hash, q.solution_html,
            q.default_marks, q.default_negative, q.numeric_answer, q.numeric_tolerance,
            q.passage_id, q.figure_url, q.figure_alt, q.figure_caption,
-           'draft', q.id, p_user_id, p_user_id
+           'draft', q.id, p_user_id, p_user_id, q.alternate_answers, q.marks_to_all
     from unnest(p_ids, p_new_ids) as m(old_id, new_id)
     join questions q on q.id = m.old_id and q.tenant_id = p_tenant_id and q.deleted_at is null;
 
@@ -5078,7 +5163,9 @@ returns table (
     used_in_tests integer,
     updated_on date,
     created_by_name text,
-    options jsonb)
+    options jsonb,
+    alternate_answers jsonb,
+    marks_to_all boolean)
 language plpgsql
 stable
 as $$
@@ -5110,7 +5197,9 @@ begin
            (select coalesce(jsonb_agg(jsonb_build_object('key', o.option_key, 'html', o.body_html, 'correct', o.is_correct)
                                       order by o.display_order), '[]'::jsonb)
             from question_options o
-            where o.question_id = q.id)
+            where o.question_id = q.id),
+           q.alternate_answers,
+           q.marks_to_all
     from questions q
     join subjects s on s.id = q.subject_id
     join topics t on t.id = q.topic_id
@@ -5309,8 +5398,11 @@ $$;
 -- points at it, so changing it here changes it for the others too.
 -- p_family is the exam group the question moves to. Leave it null to keep the current one. The subject and
 -- topic must belong to that group, which the database checks.
+-- p_alternate_answers and p_marks_to_all are part of the key (see 0019). Null keeps what is saved, except that a question that
+-- changes its type loses its other accepted answers.
 -- Raises PK010 (question_locked) when the answer key of a locked question would change.
--- Raises PK011 (question_incomplete) when a published question has the wrong number of correct options.
+-- Raises PK011 (question_incomplete) when a published question has the wrong number of correct options, or when another
+-- accepted answer does not fit the question.
 do $$ begin perform app_drop_routine('fn_question_update'); end $$;
 
 create function fn_question_update(
@@ -5337,7 +5429,9 @@ create function fn_question_update(
     p_new_passage_id uuid,
     p_passage_title text,
     p_passage_body_html text,
-    p_family text default null)
+    p_family text default null,
+    p_alternate_answers jsonb default null,
+    p_marks_to_all boolean default null)
 returns boolean
 language plpgsql
 as $$
@@ -5387,6 +5481,8 @@ begin
         figure_alt = p_figure_alt,
         figure_caption = p_figure_caption,
         status = p_status,
+        alternate_answers = coalesce(p_alternate_answers, case when q.type = p_type then q.alternate_answers else '[]'::jsonb end),
+        marks_to_all = coalesce(p_marks_to_all, q.marks_to_all),
         updated_by = p_user_id
     where q.id = p_id;
 
@@ -5412,6 +5508,11 @@ begin
     from jsonb_to_recordset(coalesce(p_options, '[]'::jsonb)) as x(key text, html text, correct boolean, ord integer)
     where p_type <> 'numerical'
       and not exists (select 1 from question_options o where o.question_id = p_id and o.option_key = x.key);
+
+    if not fn_question_alternates_valid(p_type, (select q.alternate_answers from questions q where q.id = p_id),
+           (select array_agg(o.option_key::text) from question_options o where o.question_id = p_id)) then
+        raise exception 'question_incomplete' using errcode = 'PK011';
+    end if;
 
     if p_status = 'published' then
         select count(*) into v_correct from question_options o where o.question_id = p_id and o.is_correct;
@@ -5479,6 +5580,8 @@ $$;
 -- The key of such a question is locked (PK010), because changing it changes results. This routine is the one way
 -- through: it switches the lock off for its own transaction only, changes the correct options (or the numeric
 -- answer and tolerance), and writes a row to question_key_corrections with the old and the new key and the reason.
+-- p_alternate_answers (the other accepted answers) and p_marks_to_all (a dropped question: everyone gets the marks) change too when they
+-- are given; null keeps them. With one of them given, the main answer may be left out and stays as it is.
 -- It changes nothing else: not the type, not the marks, not the wording. The caller then scores the affected
 -- attempts again (fn_results_rescore_targets lists them).
 --
@@ -5498,7 +5601,9 @@ create function fn_questions_correct_key(
     p_numeric_answer double precision,
     p_numeric_tolerance double precision,
     p_reason text,
-    p_now timestamptz)
+    p_now timestamptz,
+    p_alternate_answers jsonb default null,
+    p_marks_to_all boolean default null)
 returns table (code text, correction_id uuid, attempts_to_rescore integer)
 language plpgsql
 as $$
@@ -5511,11 +5616,17 @@ declare
     v_all_keys text[];
     v_new_keys text[];
     v_new_tolerance double precision;
+    v_new_numeric double precision;
+    v_old_alternates jsonb;
+    v_new_alternates jsonb;
+    v_old_to_all boolean;
+    v_new_to_all boolean;
+    v_keep_main boolean;
     v_id uuid;
     v_count integer;
 begin
-    select q.type, q.numeric_answer, q.numeric_tolerance
-    into v_type, v_old_numeric, v_old_tolerance
+    select q.type, q.numeric_answer, q.numeric_tolerance, q.alternate_answers, q.marks_to_all
+    into v_type, v_old_numeric, v_old_tolerance, v_old_alternates, v_old_to_all
     from questions q
     where q.id = p_question_id and q.tenant_id = p_tenant_id and q.deleted_at is null
     for update;
@@ -5536,45 +5647,59 @@ begin
     from question_options o
     where o.question_id = p_question_id;
 
+    v_new_alternates := coalesce(p_alternate_answers, v_old_alternates);
+    v_new_to_all := coalesce(p_marks_to_all, v_old_to_all);
+    v_keep_main := (p_alternate_answers is not null or p_marks_to_all is not null)
+                   and p_numeric_answer is null
+                   and p_numeric_tolerance is null
+                   and coalesce(cardinality(p_correct_keys), 0) = 0;
+
     if v_type = 'numerical' then
         v_new_keys := '{}';
+        v_new_numeric := case when v_keep_main then v_old_numeric else p_numeric_answer end;
         v_new_tolerance := coalesce(p_numeric_tolerance, v_old_tolerance);
-        if p_numeric_answer is null
-           or abs(p_numeric_answer) >= 1e300
+        if v_new_numeric is null
+           or abs(v_new_numeric) >= 1e300
            or (v_new_tolerance is not null and (v_new_tolerance < 0 or v_new_tolerance >= 1e300)) then
             return query select 'invalid_keys'::text, null::uuid, 0;
-            return;
-        end if;
-
-        if p_numeric_answer is not distinct from v_old_numeric and v_new_tolerance is not distinct from v_old_tolerance then
-            return query select 'no_change'::text, null::uuid, 0;
             return;
         end if;
     else
         select coalesce(array_agg(distinct k order by k), '{}')
         into v_new_keys
-        from unnest(coalesce(p_correct_keys, '{}')) as k;
+        from unnest(case when v_keep_main then v_old_keys else coalesce(p_correct_keys, '{}') end) as k;
 
         if cardinality(v_new_keys) = 0
-           or cardinality(v_new_keys) <> cardinality(coalesce(p_correct_keys, '{}'))
+           or (not v_keep_main and cardinality(v_new_keys) <> cardinality(coalesce(p_correct_keys, '{}')))
            or (v_type <> 'multiple' and cardinality(v_new_keys) <> 1)
            or not (v_new_keys <@ v_all_keys) then
             return query select 'invalid_keys'::text, null::uuid, 0;
             return;
         end if;
+    end if;
 
-        if v_new_keys = v_old_keys then
-            return query select 'no_change'::text, null::uuid, 0;
-            return;
-        end if;
+    if not fn_question_alternates_valid(v_type, v_new_alternates, v_all_keys) then
+        return query select 'invalid_keys'::text, null::uuid, 0;
+        return;
+    end if;
+
+    if v_new_keys = v_old_keys
+       and (v_type <> 'numerical'
+            or (v_new_numeric is not distinct from v_old_numeric and v_new_tolerance is not distinct from v_old_tolerance))
+       and v_new_alternates = v_old_alternates
+       and v_new_to_all = v_old_to_all then
+        return query select 'no_change'::text, null::uuid, 0;
+        return;
     end if;
 
     perform set_config('app.key_correction', 'on', true);
 
     if v_type = 'numerical' then
         update questions
-        set numeric_answer = p_numeric_answer,
+        set numeric_answer = v_new_numeric,
             numeric_tolerance = v_new_tolerance,
+            alternate_answers = v_new_alternates,
+            marks_to_all = v_new_to_all,
             updated_by = p_user_id
         where id = p_question_id;
     else
@@ -5583,7 +5708,11 @@ begin
         where o.question_id = p_question_id
           and o.is_correct is distinct from (o.option_key = any (v_new_keys));
 
-        update questions set updated_by = p_user_id where id = p_question_id;
+        update questions
+        set alternate_answers = v_new_alternates,
+            marks_to_all = v_new_to_all,
+            updated_by = p_user_id
+        where id = p_question_id;
     end if;
 
     perform set_config('app.key_correction', 'off', true);
@@ -5597,10 +5726,12 @@ begin
 
     insert into question_key_corrections (tenant_id, question_id, corrected_by, reason, old_correct_keys, new_correct_keys,
                                           old_numeric_answer, new_numeric_answer, old_numeric_tolerance,
-                                          new_numeric_tolerance, attempts_to_rescore, created_at)
+                                          new_numeric_tolerance, attempts_to_rescore, created_at,
+                                          old_alternate_answers, new_alternate_answers, old_marks_to_all, new_marks_to_all)
     values (p_tenant_id, p_question_id, p_user_id, btrim(p_reason), v_old_keys, v_new_keys,
-            v_old_numeric, case when v_type = 'numerical' then p_numeric_answer end, v_old_tolerance,
-            case when v_type = 'numerical' then v_new_tolerance end, v_count, p_now)
+            v_old_numeric, case when v_type = 'numerical' then v_new_numeric end, v_old_tolerance,
+            case when v_type = 'numerical' then v_new_tolerance end, v_count, p_now,
+            v_old_alternates, v_new_alternates, v_old_to_all, v_new_to_all)
     returning id into v_id;
 
     return query select 'ok'::text, v_id, v_count;
@@ -6128,7 +6259,9 @@ returns table (
     topic text,
     difficulty text,
     passage_id uuid,
-    options jsonb)
+    options jsonb,
+    alternate_answers jsonb,
+    marks_to_all boolean)
 language plpgsql
 stable
 as $$
@@ -6155,7 +6288,9 @@ begin
            coalesce((select jsonb_agg(jsonb_build_object('key', o.option_key, 'correct', o.is_correct)
                                       order by o.display_order, o.option_key)
                      from question_options o
-                     where o.question_id = q.id), '[]'::jsonb)
+                     where o.question_id = q.id), '[]'::jsonb),
+           q.alternate_answers,
+           q.marks_to_all
     from fn_attempts_marking(p_tenant_id, p_test_id) m
     join questions q on q.id = m.question_id
     join test_sections ts on ts.id = m.section_id
@@ -6284,7 +6419,9 @@ returns table (
     marks_correct numeric,
     marks_negative numeric,
     partial_per_option numeric,
-    options jsonb)
+    options jsonb,
+    alternate_answers jsonb,
+    marks_to_all boolean)
 language plpgsql
 stable
 as $$
@@ -6315,7 +6452,9 @@ begin
            coalesce((select jsonb_agg(jsonb_build_object('key', o.option_key, 'html', o.body_html, 'correct', o.is_correct)
                                       order by o.display_order, o.option_key)
                      from question_options o
-                     where o.question_id = q.id), '[]'::jsonb)
+                     where o.question_id = q.id), '[]'::jsonb),
+           q.alternate_answers,
+           q.marks_to_all
     from fn_attempts_marking(p_tenant_id, p_test_id) m
     join questions q on q.id = m.question_id
     join subjects su on su.id = q.subject_id
@@ -7168,14 +7307,17 @@ returns table (
     opens_at timestamptz,
     question_count integer,
     duration_minutes integer,
-    closes_at timestamptz)
+    closes_at timestamptz,
+    exam_year integer,
+    paper_no integer)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select t.id, t.name, t.kind, t.opens_at, t.question_count::integer, t.duration_minutes::integer, t.closes_at
+    select t.id, t.name, t.kind, t.opens_at, t.question_count::integer, t.duration_minutes::integer, t.closes_at,
+           t.exam_year::integer, t.paper_no::integer
     from tests t
     where t.tenant_id = p_tenant_id
       and t.series_id = p_series_id
@@ -8573,7 +8715,9 @@ returns table (
     review_status text,
     review_note text,
     reviewed_by_name text,
-    submitted_at timestamptz)
+    submitted_at timestamptz,
+    exam_year integer,
+    paper_no integer)
 language plpgsql
 stable
 as $$
@@ -8613,7 +8757,9 @@ begin
            t.review_status,
            t.review_note,
            coalesce(rv.full_name, ''),
-           t.submitted_at
+           t.submitted_at,
+           t.exam_year::integer,
+           t.paper_no::integer
     from tests t
     join exams e on e.id = t.exam_id
     left join test_series s on s.id = t.series_id
@@ -8630,7 +8776,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- One page of tests. Live tests come first, then what is coming up (by date, undated drafts last), then
 -- finished tests with the newest first. p_status 'ended' means closed or archived, 'to-check' a draft waiting for an Admin and
--- 'approved' a draft that may go live. total_count is the
+-- 'approved' a draft that may go live. p_exam_year keeps the tests made from the papers of that year. total_count is the
 -- number of tests that match, not the number on the page.
 do $$ begin perform app_drop_routine('fn_tests_list'); end $$;
 
@@ -8640,7 +8786,8 @@ create function fn_tests_list(
     p_series_id uuid,
     p_search text,
     p_offset integer,
-    p_limit integer)
+    p_limit integer,
+    p_exam_year integer default null)
 returns table (
     id uuid,
     name text,
@@ -8655,7 +8802,9 @@ returns table (
     registered integer,
     updated_by_name text,
     total_count bigint,
-    review_status text)
+    review_status text,
+    exam_year integer,
+    paper_no integer)
 language plpgsql
 stable
 as $$
@@ -8677,7 +8826,9 @@ begin
                (select count(*)::integer from test_questions tq where tq.test_id = t.id) as added_questions,
                fn_test_registered_count(t.id) as registered,
                coalesce(u.full_name, '') as updated_by_name,
-               t.review_status
+               t.review_status,
+               t.exam_year::integer as exam_year,
+               t.paper_no::integer as paper_no
         from tests t
         join exams e on e.id = t.exam_id
         left join test_series s on s.id = t.series_id
@@ -8685,6 +8836,7 @@ begin
         where t.tenant_id = p_tenant_id
           and t.deleted_at is null
           and (p_series_id is null or t.series_id = p_series_id)
+          and (p_exam_year is null or t.exam_year = p_exam_year)
           and (v_search is null or position(v_search in lower(t.name)) > 0)
     ),
     filtered as (
@@ -8699,7 +8851,9 @@ begin
     select f.id, f.name, f.series_id, f.series_name, f.exam_code, f.eff, f.opens_at, f.duration_minutes,
            f.total_questions, f.added_questions, f.registered, f.updated_by_name,
            count(*) over (),
-           f.review_status
+           f.review_status,
+           f.exam_year,
+           f.paper_no
     from filtered f
     order by case f.eff when 'live' then 0 when 'closed' then 2 when 'archived' then 2 else 1 end,
              case when f.eff in ('closed', 'archived') then f.opens_at end desc nulls last,
@@ -8939,6 +9093,7 @@ $$;
 --     question_ids: [uuid, ...] }
 -- p_review_status is where the test stands in the checking (see fn_tests_review). Null means draft for a new test and no change for an
 -- existing one. The table refuses a scheduled test that is not approved.
+-- p_exam_year and p_paper_no say which earlier paper the test was made from. They are saved as given: null means none.
 -- Returns false for an unknown test. Raises PK020 when the test has opened.
 do $$ begin perform app_drop_routine('fn_tests_save'); end $$;
 
@@ -8971,7 +9126,9 @@ create function fn_tests_save(
     p_results_policy text,
     p_sections jsonb,
     p_batch_ids uuid[],
-    p_review_status text default null)
+    p_review_status text default null,
+    p_exam_year integer default null,
+    p_paper_no integer default null)
 returns boolean
 language plpgsql
 as $$
@@ -8990,12 +9147,12 @@ begin
                            status, opens_at, closes_at, end_at_window_close, access_mode, languages, timing_mode,
                            shuffle_questions, shuffle_options, warn_on_tab_switch, tab_switch_limit,
                            show_answers_after_test, allow_pause, max_attempts, results_policy, review_status,
-                           published_at, created_by, updated_by)
+                           published_at, created_by, updated_by, exam_year, paper_no)
         values (p_id, p_tenant_id, p_series_id, v_exam_id, btrim(p_name), p_kind, p_duration_minutes, p_question_count, p_total_marks,
                 p_status, p_opens_at, p_closes_at, p_end_at_window_close, p_access_mode, p_languages, p_timing_mode,
                 p_shuffle_questions, p_shuffle_options, p_warn_on_tab_switch, p_tab_switch_limit,
                 p_show_answers_after_test, p_allow_pause, p_max_attempts, p_results_policy, coalesce(p_review_status, 'draft'),
-                case when p_status = 'scheduled' then now() end, p_user_id, p_user_id);
+                case when p_status = 'scheduled' then now() end, p_user_id, p_user_id, p_exam_year::smallint, p_paper_no::smallint);
     else
         perform 1 from tests t where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null for update;
         if not found then
@@ -9030,6 +9187,8 @@ begin
             max_attempts = p_max_attempts,
             results_policy = p_results_policy,
             review_status = coalesce(p_review_status, t.review_status),
+            exam_year = p_exam_year::smallint,
+            paper_no = p_paper_no::smallint,
             published_at = case when p_status = 'scheduled' then coalesce(t.published_at, now()) else t.published_at end,
             updated_by = p_user_id
         where t.id = p_id;

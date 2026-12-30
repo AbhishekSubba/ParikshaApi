@@ -29,6 +29,54 @@ public sealed class QuestionSheetCheckerTests
     private static string FixOf(CheckedQuestionSheet sheet, string column) =>
         sheet.Errors.Single(error => error.ColumnName == column).Fix;
 
+    // ---- Keys of earlier papers ----
+
+    [Fact]
+    public async Task A_sheet_can_give_other_accepted_answers_and_dropped_questions()
+    {
+        var sheet = await Check(Sheet(
+            SheetRow(("Also accept", "d | A")),
+            SheetRow(("Question text", "Which ones?"), ("Type", "multiple"), ("Correct answer", "A,C"), ("Also accept", "A,B,C"), ("Marks to all", "Yes")),
+            SheetRow(("Question text", "How many?"), ("Type", "numerical"), ("Correct answer", ""), ("Numeric answer", "0.5"), ("Tolerance", "0.01"), ("Also accept", "3.14 | 2 ± 0.5")),
+            SheetRow(("Question text", "Nothing else?"), ("Marks to all", "no"))));
+
+        Assert.Empty(sheet.Errors);
+        var questions = sheet.Valid.Select(row => row.Question).ToList();
+        Assert.Equal(new[] { "A", "D" }, questions[0].Alternates!.Select(answer => answer.Canonical));
+        Assert.Equal("A,B,C", Assert.Single(questions[1].Alternates!).Canonical);
+        Assert.Equal(new[] { new AlternateAnswer([], 2, 0.5).Canonical, new AlternateAnswer([], 3.14, 0.01).Canonical }, questions[2].Alternates!.Select(answer => answer.Canonical));
+        Assert.Empty(questions[3].Alternates!);
+        Assert.Equal(new[] { false, true, false, false }, questions.Select(question => question.MarksToAll));
+    }
+
+    [Theory]
+    [InlineData("Also accept", "E")]
+    [InlineData("Also accept", "A,C")]
+    [InlineData("Also accept", "B")]
+    [InlineData("Marks to all", "maybe")]
+    public async Task A_key_that_does_not_fit_is_reported(string column, string value) =>
+        Assert.NotEmpty(FixOf(await Check(Sheet(SheetRow((column, value)))), column));
+
+    [Fact]
+    public async Task A_cell_with_very_many_answers_is_refused_quickly()
+    {
+        var row = SheetRow(("Type", "numerical"), ("Correct answer", ""), ("Numeric answer", "-1"), ("Also accept", string.Join('|', Enumerable.Range(0, 300_000))));
+
+        Assert.Contains("more than 5", (await Check(Sheet(row)).WaitAsync(TimeSpan.FromSeconds(10))).Errors.Single().Message);
+    }
+
+    [Theory]
+    [InlineData("Numeric answer", "1e305")]
+    [InlineData("Also accept", "1e305")]
+    [InlineData("Also accept", "3 ± -1")]
+    [InlineData("Also accept", "3 ± 1 ± 1")]
+    public async Task A_number_the_database_would_refuse_is_reported_in_the_sheet(string column, string value)
+    {
+        var cells = new Dictionary<string, string> { ["Type"] = "numerical", ["Correct answer"] = "", ["Numeric answer"] = "1", [column] = value };
+
+        Assert.NotEmpty(FixOf(await Check(Sheet(SheetRow(cells.Select(pair => (pair.Key, pair.Value)).ToArray()))), column));
+    }
+
     // ---- The good row ----
 
     [Fact]

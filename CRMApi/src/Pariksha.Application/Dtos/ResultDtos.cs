@@ -70,6 +70,14 @@ public sealed record ReviewQuestionDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NumericAnswerDto? NumericAnswer { get; init; }
 
+    /// <summary>Other answers that were accepted, in the letters the student saw. Left out when there are none or the answers are hidden.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AlternateAnswerDto>? AlternateAnswers { get; init; }
+
+    /// <summary>The question was dropped: everyone got its marks. False when the answers are hidden: the marks of a question left blank can
+    /// still show it, but never which option is right.</summary>
+    public bool MarksToAll { get; init; }
+
     public RichTextDto Solution { get; init; } = new();
 
     /// <summary>What the student chose, as the student saw the letters. Empty when nothing was chosen.</summary>

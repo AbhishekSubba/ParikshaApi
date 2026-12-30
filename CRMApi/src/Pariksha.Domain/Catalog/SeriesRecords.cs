@@ -67,6 +67,9 @@ public sealed class SeriesTestRecord
 
     /// <summary>Null when the test stays open.</summary>
     public DateTimeOffset? ClosesAt { get; init; }
+
+    public int? ExamYear { get; init; }
+    public int? PaperNo { get; init; }
 }
 
 /// <summary>A coupon code. From fn_coupons_list and fn_coupons_find. EndsAt is the first moment it no longer works.</summary>

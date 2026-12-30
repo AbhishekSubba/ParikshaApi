@@ -3,7 +3,8 @@ using Pariksha.Domain.Content;
 namespace Pariksha.Domain.Assessment;
 
 /// <summary>One section of a paper that was really set: one subject, one type of question, one way of marking.</summary>
-public sealed record PaperSection(string Name, string Subject, int QuestionCount, string QuestionType, MarkingPattern Marking);
+/// <param name="MaxAttempt">For "answer any 5 of 10": how many answers count. Null when all of them do.</param>
+public sealed record PaperSection(string Name, string Subject, int QuestionCount, string QuestionType, MarkingPattern Marking, int? MaxAttempt = null);
 
 /// <summary>
 /// The shape of a paper of an earlier year, with the marks printed on that paper. PaperNo is null when the year had one
@@ -13,16 +14,16 @@ public sealed record PaperTemplate(string Code, string ExamCode, int Year, int? 
 {
     public int TotalQuestions => Sections.Sum(section => section.QuestionCount);
 
-    public decimal TotalMarks => Sections.Sum(section => section.QuestionCount * section.Marking.Correct);
+    public decimal TotalMarks => Sections.Sum(section => (section.MaxAttempt ?? section.QuestionCount) * section.Marking.Correct);
 }
 
 /// <summary>
 /// The papers of earlier years. Every line was read from the instructions printed on the official paper. A year is not here
-/// when its paper prints no marking, or when it asks for something the app cannot do yet, such as "answer any 5 of 10".
+/// when its paper prints no marking, or when nobody has read it on an official paper yet.
 /// </summary>
 public static class PaperTemplates
 {
-    private sealed record Block(string Type, int Count, MarkingPattern Marking);
+    private sealed record Block(string Type, int Count, MarkingPattern Marking, int? MaxAttempt = null);
 
     private static readonly string[] PhysicsFirst = ["Physics", "Chemistry", "Mathematics"];
     private static readonly string[] MathematicsFirst = ["Mathematics", "Physics", "Chemistry"];
@@ -51,13 +52,22 @@ public static class PaperTemplates
         Advanced(2025, 2, MathematicsFirst, Single(4), Multiple(4), Numerical(8, 4)),
         Advanced(2026, 1, MathematicsFirst, Single(4), Multiple(4, 1), Numerical(4, 4), Single(4, 4)),
         Advanced(2026, 2, MathematicsFirst, Single(4), Multiple(5, 1), Numerical(5, 4), Numerical(4, 2)),
-        new PaperTemplate("jee-main-2019", "jee-main", 2019, null, 180, SectionsOf(PhysicsFirst, [Single(30, 4)])),
+        Main(2019, Single(30, 4)),
+        Main(2021, Single(20, 4), AnyOf(5, Numerical(10, 4))),
+        Main(2024, Single(20, 4), AnyOf(5, Numerical(10, 4, 1))),
     ];
 
     /// <summary>Whether some paper of this exam marked this type of question this way.</summary>
     public static bool HasMarking(string examCode, string questionType, MarkingPattern marking) =>
         All.Any(paper => paper.ExamCode == examCode
             && paper.Sections.Any(section => section.QuestionType == questionType && section.Marking == marking));
+
+    /// <summary>Whether some paper of this exam had a section in which only this many answers counted.</summary>
+    public static bool HasLimit(string examCode, int maxAttempt) =>
+        All.Any(paper => paper.ExamCode == examCode && paper.Sections.Any(section => section.MaxAttempt == maxAttempt));
+
+    private static PaperTemplate Main(int year, params Block[] blocks) =>
+        new($"jee-main-{year}", "jee-main", year, null, 180, SectionsOf(PhysicsFirst, blocks));
 
     private static PaperTemplate Advanced(int year, int paperNo, string[] subjects, params Block[] blocks) =>
         new($"jee-advanced-{year}-{paperNo}", "jee-advanced", year, paperNo, 180, SectionsOf(subjects, blocks));
@@ -70,8 +80,12 @@ public static class PaperTemplates
                 subject,
                 block.Count,
                 block.Type,
-                block.Marking)))
+                block.Marking,
+                block.MaxAttempt)))
             .ToList();
+
+    /// <summary>"Answer any N": only the first N answers count.</summary>
+    private static Block AnyOf(int count, Block block) => block with { MaxAttempt = count };
 
     private static Block Single(int count, decimal correct = 3, decimal lost = 1) =>
         new(QuestionTypes.Single, count, new MarkingPattern(correct, lost));

@@ -34,6 +34,10 @@ public static class BriefBuilder
             .ToList();
     }
 
+    /// <summary>The limit of "answer any N". Null when the section has no more than N questions, because then every answer counts.</summary>
+    public static int? LimitOf(int? maxAttemptQuestions, int questionCount) =>
+        maxAttemptQuestions is { } limit && limit > 0 && limit < questionCount ? limit : null;
+
     private static List<string> NamesOf(IEnumerable<MarkingRecord> records, IReadOnlyList<BriefSectionRecord> sections)
     {
         var used = records.Select(record => record.SectionId).ToHashSet();

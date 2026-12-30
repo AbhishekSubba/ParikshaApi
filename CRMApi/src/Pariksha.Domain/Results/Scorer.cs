@@ -1,5 +1,6 @@
 using System.Globalization;
 using Pariksha.Domain.Attempts;
+using Pariksha.Domain.Content;
 
 namespace Pariksha.Domain.Results;
 
@@ -16,6 +17,9 @@ namespace Pariksha.Domain.Results;
 /// each chosen option, never above the full marks) and wrong if it does not.</item>
 /// <item>A numerical answer is right when it is within the tolerance of the answer (exactly, when the tolerance is 0).
 /// Text that is not a number is wrong. An empty answer is a skip.</item>
+/// <item>When the key accepts other answers too, the student gets the best of what each accepted answer would give.</item>
+/// <item>A question that was dropped gives everyone its full marks, answered or not. In a section with "answer any N" it
+/// gives them only to a student who answered it, because nobody has to answer every question there.</item>
 /// <item>A skipped question gets the section's marks for no answer, which is zero unless the test says otherwise.</item>
 /// <item>"Answer any N": in a section with a limit, the first N questions the student answered, in the order the student
 /// SAW them, count. Any further answer counts for nothing, and the maximum score of the section is the N largest marks.</item>
@@ -65,7 +69,7 @@ public static class Scorer
             var counted = ChooseCounted(inSection, graded, position);
 
             var sectionScores = inSection
-                .Select(question => Finish(question, graded[question.QuestionId], counted.Contains(question.QuestionId)))
+                .Select(question => Finish(question, graded[question.QuestionId], counted.Contains(question.QuestionId), IsLimited(inSection)))
                 .ToList();
             scores.AddRange(sectionScores);
             sections.Add(Summarise(inSection, sectionScores));
@@ -109,7 +113,7 @@ public static class Scorer
             var text = (answer.NumericText ?? string.Empty).Trim();
             var outcome = text.Length == 0
                 ? QuestionOutcomes.Skipped
-                : IsNumericRight(question, text) ? QuestionOutcomes.Correct : QuestionOutcomes.Wrong;
+                : question.MarksToAll || IsNumericRight(question, text) ? QuestionOutcomes.Correct : QuestionOutcomes.Wrong;
 
             return new Graded(outcome, [], text, time, text.Length == 0 ? 0 : 1);
         }
@@ -142,9 +146,30 @@ public static class Scorer
             return QuestionOutcomes.Skipped;
         }
 
-        var correct = question.CorrectKeys;
-        var chosenSet = chosen.ToHashSet(StringComparer.Ordinal);
+        if (question.MarksToAll)
+        {
+            return QuestionOutcomes.Correct;
+        }
 
+        var chosenSet = chosen.ToHashSet(StringComparer.Ordinal);
+        var best = GradeAgainst(question, chosenSet, question.CorrectKeys);
+        foreach (var alternate in question.Alternates ?? [])
+        {
+            if (best == QuestionOutcomes.Correct)
+            {
+                break;
+            }
+
+            var outcome = GradeAgainst(question, chosenSet, alternate.Keys.ToHashSet(StringComparer.Ordinal));
+            best = outcome == QuestionOutcomes.Wrong ? best : outcome;
+        }
+
+        return best;
+    }
+
+    /// <summary>What a choice gives when these are the right options.</summary>
+    private static string GradeAgainst(ScoringQuestion question, HashSet<string> chosenSet, IReadOnlySet<string> correct)
+    {
         if (question.Type == ScoredQuestionTypes.Multiple)
         {
             if (!chosenSet.IsSubsetOf(correct))
@@ -166,12 +191,18 @@ public static class Scorer
 
     private static bool IsNumericRight(ScoringQuestion question, string text)
     {
-        if (question.NumericAnswer is not { } expected || !TryParseNumber(text, out var given))
+        if (!TryParseNumber(text, out var given))
         {
             return false;
         }
 
-        var tolerance = Math.Max(question.NumericTolerance ?? 0, 0);
+        return (question.NumericAnswer is { } expected && IsNear(given, expected, question.NumericTolerance ?? 0))
+            || (question.Alternates ?? []).Any(alternate => alternate.Value is { } other && IsNear(given, other, alternate.Tolerance));
+    }
+
+    private static bool IsNear(double given, double expected, double wanted)
+    {
+        var tolerance = Math.Max(wanted, 0);
         var allowed = tolerance > 0
             ? tolerance + NumericEpsilon
             : NumericEpsilon * Math.Max(1, Math.Abs(expected));
@@ -198,12 +229,12 @@ public static class Scorer
         IReadOnlyDictionary<Guid, Graded> graded,
         IReadOnlyDictionary<Guid, int> position)
     {
-        var limit = inSection[0].MaxAttemptQuestions;
-        if (limit is not { } cap || cap <= 0 || cap >= inSection.Count)
+        if (!IsLimited(inSection))
         {
             return inSection.Select(question => question.QuestionId).ToHashSet();
         }
 
+        var cap = inSection[0].MaxAttemptQuestions!.Value;
         var seen = inSection.OrderBy(question => position[question.QuestionId]).ToList();
         var answered = seen.Where(question => graded[question.QuestionId].Outcome != QuestionOutcomes.Skipped).Take(cap).ToList();
         var counted = answered.Select(question => question.QuestionId).ToHashSet();
@@ -222,7 +253,11 @@ public static class Scorer
         return counted;
     }
 
-    private static QuestionScore Finish(ScoringQuestion question, Graded graded, bool counted)
+    /// <summary>Whether the section says "answer any N" and has more than N questions.</summary>
+    private static bool IsLimited(IReadOnlyList<ScoringQuestion> inSection) =>
+        inSection[0].MaxAttemptQuestions is { } cap && cap > 0 && cap < inSection.Count;
+
+    private static QuestionScore Finish(ScoringQuestion question, Graded graded, bool counted, bool limited)
     {
         if (!counted)
         {
@@ -235,7 +270,7 @@ public static class Scorer
             QuestionOutcomes.Correct => question.MarksCorrect,
             QuestionOutcomes.Partial => Math.Min(question.MarksCorrect, graded.ChosenCount * (question.PartialPerOption ?? 0)),
             QuestionOutcomes.Wrong => -question.MarksNegative,
-            _ => question.MarksUnattempted,
+            _ => question.MarksToAll && !limited ? question.MarksCorrect : question.MarksUnattempted,
         };
 
         return new QuestionScore(

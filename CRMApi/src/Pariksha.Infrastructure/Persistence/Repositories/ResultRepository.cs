@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Pariksha.Application.Abstractions;
+using Pariksha.Domain.Content;
 using Pariksha.Domain.Results;
 
 namespace Pariksha.Infrastructure.Persistence.Repositories;
@@ -226,6 +227,8 @@ public sealed class ResultRepository : IResultRepository
         IReadOnlyList<string>? correctKeys,
         double? numericAnswer,
         double? numericTolerance,
+        IReadOnlyList<AlternateAnswer>? alternates,
+        bool? marksToAll,
         string reason,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -233,7 +236,7 @@ public sealed class ResultRepository : IResultRepository
         var row = await _db.QueryFirstOrDefaultAsync<CorrectKeyRow>(
             DbScope.ForTenant(tenantId),
             "fn_questions_correct_key",
-            new { tenantId, questionId, userId, correctKeys = correctKeys?.ToArray(), numericAnswer, numericTolerance, reason, now },
+            new { tenantId, questionId, userId, correctKeys = correctKeys?.ToArray(), numericAnswer, numericTolerance, reason, now, alternateAnswers = alternates is null ? null : AlternateAnswers.ToJson(alternates), marksToAll },
             cancellationToken);
 
         return row ?? throw new InvalidOperationException("fn_questions_correct_key returned no row.");

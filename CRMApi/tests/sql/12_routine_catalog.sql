@@ -51,7 +51,7 @@ begin
   assert r.routine_kind = 'procedure' and cardinality(r.arg_names) = 0 and cardinality(r.arg_types) = 0 and r.first_default_arg = 0, 'a procedure with no arguments';
 
   select * into r from fn_db_routines() where routine_name = 'fn_question_update';
-  assert r.first_default_arg = cardinality(r.arg_names) and r.arg_names[r.first_default_arg] = 'p_family', 'only the last argument has a default: ' || r.first_default_arg;
+  assert r.arg_names[r.first_default_arg:] = array['p_family','p_alternate_answers','p_marks_to_all'], 'only the last three arguments have a default: ' || r.first_default_arg;
 
   assert exists (select 1 from fn_db_routines() where routine_name = 'fn_db_routines' and returns_set), 'the catalog lists itself';
   assert not exists (select 1 from fn_db_routines() where routine_name like 'app\_%' or routine_name like 'trg\_%'), 'helpers are not listed';
