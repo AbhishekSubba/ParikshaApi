@@ -7,8 +7,11 @@ namespace Pariksha.Domain.Assessment;
 /// <param name="Subject">The question bank subject whose questions go in it, or "General Studies" for any.</param>
 public sealed record SectionPattern(string Name, string Subject, int QuestionCount, int? DurationMinutes);
 
-/// <summary>Marks for one question type. Lost is a positive number of marks taken off, or 0.</summary>
-public sealed record MarkingPattern(decimal Correct, decimal Lost);
+/// <summary>
+/// Marks for one question type. Lost is a positive number of marks taken off, or 0. PartialPerOption is what each right option
+/// earns when only some of the right ones are chosen, for a type with more than one right option. Null means no partial marks.
+/// </summary>
+public sealed record MarkingPattern(decimal Correct, decimal Lost, decimal? PartialPerOption = null);
 
 /// <summary>
 /// An exam paper's shape: duration, sections and marking. The same six patterns as the React app's
@@ -46,10 +49,6 @@ public sealed class ExamPattern
         var (correct, lost) = MarkingDefaults.For(Family, kind);
         return new MarkingPattern(correct, lost);
     }
-
-    /// <summary>Marks for some number of questions, at the paper's own ratio of marks to questions.</summary>
-    public decimal MarksForQuestions(int questionCount) =>
-        Math.Round(TotalMarks * questionCount / TotalQuestions, 2, MidpointRounding.AwayFromZero);
 }
 
 public static class ExamPatterns
@@ -112,7 +111,7 @@ public static class ExamPatterns
             Marking = new Dictionary<string, MarkingPattern>
             {
                 [QuestionTypes.Single] = new(4, 1),
-                [QuestionTypes.Numerical] = new(4, 0),
+                [QuestionTypes.Numerical] = new(4, 1),
             },
             Languages = BothLanguages,
         };
@@ -135,7 +134,7 @@ public static class ExamPatterns
             Marking = new Dictionary<string, MarkingPattern>
             {
                 [QuestionTypes.Single] = new(3, 1),
-                [QuestionTypes.Multiple] = new(4, 2),
+                [QuestionTypes.Multiple] = new(4, 2, 1),
                 [QuestionTypes.Numerical] = new(4, 0),
             },
             Languages = BothLanguages,

@@ -66,6 +66,9 @@ public interface ITestRepository
 
     Task<IReadOnlyList<TestSectionRecord>> GetSectionsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
+    /// <summary>The marking rules of every section of a test.</summary>
+    Task<IReadOnlyList<SectionRuleRecord>> GetSectionRulesAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<TestQuestionRecord>> GetQuestionsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<Guid>> GetBatchIdsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);

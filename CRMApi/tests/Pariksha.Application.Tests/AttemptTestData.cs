@@ -118,9 +118,9 @@ internal static class AttemptTestData
         Row(6, SectionTwo, 2, 3, "single", sectionName: "Chemistry", figureUrl: "https://example.in/figure.png"),
     ];
 
-    public static MarkingRecord Marking(string type, decimal correct, decimal negative, decimal? partial = null, int order = 1) => new()
+    public static MarkingRecord Marking(string type, decimal correct, decimal negative, decimal? partial = null, int order = 1, Guid? section = null) => new()
     {
-        SectionId = SectionOne,
+        SectionId = section ?? SectionOne,
         SectionOrder = 1,
         DisplayOrder = order,
         QuestionId = Guid.NewGuid(),

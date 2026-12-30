@@ -107,13 +107,16 @@ A `TestDraft`, the same shape the React builder holds:
 The last row of fields is **optional** and not in the React app yet; leave them out and each takes its default (the kind is worked out from the sections; the window closes when one attempt would end; access is for the series; one attempt; results at once). A field left out on a later save keeps the value it had.
 
 What a save does:
-- **Draft:** `POST` and `PUT` accept an unfinished test (a name, an exam and a duration are enough). The marks come from the exam pattern, not from the request.
+- **Draft:** `POST` and `PUT` accept an unfinished test (a name, an exam and a duration are enough). The marks come from the exam pattern, unless a section carries its own `marking` (below).
 - **Schedule:** the same save, and then the test is opened to students at `opensAt`. If anything is missing the answer is `422 TEST_NOT_READY` and nothing is saved. `details.test` lists every problem in the React builder's words, for example `"Add 25 more Physics questions to schedule this test."`. The server adds two checks the screen cannot: every question must be published, and a test open to batches needs a batch.
 - **Update:** a scheduled test that is saved again stays scheduled while it is complete, and goes back to a draft when the change leaves it short. A live or finished test answers `409 TEST_LOCKED`.
 - **Questions:** each must belong to this institute, to the same exam group, and to the subject its section takes (a UPSC section takes any subject). A section keeps its id when its id is sent back; any other text gets a new id.
-- **Add from the bank:** each question goes into the first section for its subject that has room. Every question sent is counted once in the answer. Unknown ids are skipped silently.
+- **Marks of an earlier year:** a section may carry `marking`, one line for each type of question: `[{ "type": "multiple", "correct": 4, "wrong": -2, "partialPerOption": 1 }]`. `wrong` is zero or negative. `partialPerOption` is only for `multiple`: what each right option earns when only some of them are chosen. The marks have to be those of the exam pattern, of a paper in `PaperTemplates.cs`, or the ones the test was saved with; anything else is a `422` on `sections[i].marking`. Leave `marking` out and a saved section keeps its marks, and a new one takes the exam pattern's.
+- **Several sections for one subject** (`Physics · Section 1`, `Physics · Section 2`): each takes only the types in its `marking`. Another type is a `422` on `sections[i].questionIds`.
+- **Total marks:** each question at the marks of its section. A place still open counts at the section's marks, or at the exam's ratio of marks to questions when the section marks its types differently.
+- **Add from the bank:** each question goes into the first section for its subject, and its type when the subject has several sections, that has room. Every question sent is counted once in the answer. Unknown ids are skipped silently.
 
-A `TestDetail` is the draft above plus: `id`, `status` (`draft`, `scheduled`, `live` or `ended`), `registered`, `totalMarks`, `kind`, `closesAt`, `endAtWindowClose`, `accessMode`, `maxAttempts`, `resultsPolicy`, `batchIds`, `questions` (the rows for the builder table) and `marking` (marks for one question of each type).
+A `TestDetail` is the draft above plus: `id`, `status` (`draft`, `scheduled`, `live` or `ended`), `registered`, `totalMarks`, `kind`, `closesAt`, `endAtWindowClose`, `accessMode`, `maxAttempts`, `resultsPolicy`, `batchIds`, `questions` (the rows for the builder table) and `marking` (marks for one question of each type in the exam pattern). Every saved section carries its own `marking`.
 
 ## Public pages
 

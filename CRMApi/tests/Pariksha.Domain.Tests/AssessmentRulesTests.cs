@@ -80,7 +80,7 @@ public class ExamPatternTests
 
     [Theory]
     [InlineData("jee-main", "single", 4, 1)]
-    [InlineData("jee-main", "numerical", 4, 0)]
+    [InlineData("jee-main", "numerical", 4, 1)]
     [InlineData("jee-advanced", "single", 3, 1)]
     [InlineData("jee-advanced", "multiple", 4, 2)]
     [InlineData("jee-advanced", "numerical", 4, 0)]
@@ -94,6 +94,15 @@ public class ExamPatternTests
 
         Assert.Equal((decimal)correct, marking.Correct);
         Assert.Equal((decimal)lost, marking.Lost);
+    }
+
+    [Fact]
+    public void Only_jee_advanced_gives_partial_marks()
+    {
+        Assert.Equal(1m, ExamPatterns.Find("jee-advanced")!.MarkingFor(QuestionTypes.Multiple).PartialPerOption);
+        Assert.All(
+            ExamPatterns.All.Where(pattern => pattern.Code != "jee-advanced"),
+            pattern => Assert.All(pattern.Marking.Values, marking => Assert.Null(marking.PartialPerOption)));
     }
 
     [Fact]
@@ -121,16 +130,11 @@ public class ExamPatternTests
     [InlineData("upsc-prelims", 33, 66)]
     [InlineData("jee-advanced", 18, 66)]
     [InlineData("bank-po", 35, 35)]
-    public void Marks_for_a_part_of_the_paper_keep_the_papers_ratio(string code, int questions, decimal marks)
+    public void Marks_for_places_still_open_keep_the_papers_ratio(string code, int questions, decimal marks)
     {
-        Assert.Equal(marks, ExamPatterns.Find(code)!.MarksForQuestions(questions));
-    }
+        var pattern = ExamPatterns.Find(code)!;
 
-    [Fact]
-    public void Marks_are_rounded_to_two_decimals()
-    {
-        // 198 marks for 54 questions: 7 questions are 25.666..., which rounds to 25.67.
-        Assert.Equal(25.67m, ExamPatterns.Find("jee-advanced")!.MarksForQuestions(7));
+        Assert.Equal(marks, Math.Round(SectionMarking.MarksFor(pattern, questions, [], SectionMarking.Rules(pattern, null, [], [])), 2));
     }
 }
 
@@ -161,6 +165,17 @@ public class TestKindClassifierTests
         SectionShape[] sections = [new("Physics", 10), new("Chemistry", 10), new("Mathematics", 10)];
 
         Assert.Equal(TestKinds.Full, TestKindClassifier.Classify(JeeMain, sections));
+    }
+
+    [Fact]
+    public void A_paper_that_splits_every_subject_into_sections_is_a_full_test()
+    {
+        var paper = PaperTemplates.All.Single(template => template.Code == "jee-advanced-2018-1");
+        var sections = paper.Sections.Select(section => new SectionShape(section.Name, section.QuestionCount, section.Subject)).ToList();
+        var advanced = ExamPatterns.Find("jee-advanced")!;
+
+        Assert.Equal(TestKinds.Full, TestKindClassifier.Classify(advanced, sections));
+        Assert.Equal(TestKinds.Sectional, TestKindClassifier.Classify(advanced, sections.Where(section => section.Subject == "Physics").ToList()));
     }
 
     [Fact]

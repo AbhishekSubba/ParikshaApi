@@ -42,6 +42,9 @@ public static class AssessmentMappers
         Id = (section.Id ?? string.Empty).Trim(),
         Name = (section.Name ?? string.Empty).Trim(),
         Subject = (section.Subject ?? string.Empty).Trim(),
+        Marking = section.Marking is { Count: > 0 }
+            ? section.Marking.Where(line => line is not null).Select(line => line with { Type = (line.Type ?? string.Empty).Trim() }).ToList()
+            : null,
         QuestionIds = (section.QuestionIds ?? []).ToList(),
     };
 
@@ -85,6 +88,7 @@ public static class AssessmentMappers
     public static TestDetailDto ToDto(
         this TestRecord test,
         IReadOnlyList<TestSectionRecord> sections,
+        IReadOnlyList<SectionRuleRecord> rules,
         IReadOnlyList<TestQuestionRecord> questions,
         IReadOnlyList<Guid> batchIds,
         bool canEdit)
@@ -110,6 +114,7 @@ public static class AssessmentMappers
                     Subject = section.SubjectName,
                     QuestionCount = section.QuestionCount,
                     DurationMinutes = section.DurationMinutes,
+                    Marking = MarkingOf(rules.Where(rule => rule.SectionId == section.Id).Select(rule => rule.ToRule()).ToList()),
                     QuestionIds = questions
                         .Where(question => question.SectionId == section.Id)
                         .OrderBy(question => question.DisplayOrder)
@@ -148,6 +153,33 @@ public static class AssessmentMappers
             SubmittedAt = test.SubmittedAt,
             CanEdit = canEdit,
         };
+    }
+
+    public static SectionRule ToRule(this SectionRuleRecord record) => new(
+        record.QuestionType,
+        new MarkingPattern(record.MarksCorrect, record.MarksNegative, record.PartialMarking ? record.PartialMarksPerOption : null),
+        record.UnattemptedMarks);
+
+    public static SectionRule ToRule(this SectionMarkingDto line) =>
+        new(line.Type, new MarkingPattern(line.Correct, Math.Abs(line.Wrong), line.PartialPerOption));
+
+    /// <summary>One line for each type. A passage line that says the same as the single one is left out. Null when nothing is saved.</summary>
+    private static List<SectionMarkingDto>? MarkingOf(List<SectionRule> rules)
+    {
+        var single = rules.Find(rule => rule.QuestionType == QuestionTypes.Single)?.Marking;
+        var lines = QuestionTypes.All
+            .SelectMany(type => rules.Where(rule => rule.QuestionType == type))
+            .Where(rule => rule.QuestionType != QuestionTypes.Passage || rule.Marking != single)
+            .Select(rule => new SectionMarkingDto
+            {
+                Type = rule.QuestionType,
+                Correct = rule.Marking.Correct,
+                Wrong = rule.Marking.Lost == 0 ? 0 : -rule.Marking.Lost,
+                PartialPerOption = rule.Marking.PartialPerOption,
+            })
+            .ToList();
+
+        return lines.Count == 0 ? null : lines;
     }
 
     // ------------------------------------------------------------------ Series

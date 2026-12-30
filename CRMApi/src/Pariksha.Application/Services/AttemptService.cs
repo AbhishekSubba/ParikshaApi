@@ -89,7 +89,7 @@ public sealed class AttemptService : IAttemptService
             Sections = sections
                 .Select(section => new BriefSectionDto { Id = section.Id, Name = section.Name, QuestionCount = section.QuestionCount })
                 .ToList(),
-            Marking = BriefBuilder.MarkingLines(marking),
+            Marking = BriefBuilder.MarkingLines(marking, sections),
             WarnOnTabSwitch = brief.WarnOnTabSwitch,
             TabSwitchLimit = brief.TabSwitchLimit,
             Languages = brief.Languages.Where(AttemptLanguages.IsValid).ToList(),

@@ -36,6 +36,7 @@ public sealed class TestServiceTests
             .Returns(Task.FromResult<TestRecord?>(SavedTest()));
         _tests.GetSectionsAsync(TestData.TenantId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(SavedSections()));
+        SavedRulesAre();
         _tests.GetQuestionsAsync(TestData.TenantId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<TestQuestionRecord>>([]));
         _tests.GetBatchIdsAsync(TestData.TenantId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -78,6 +79,10 @@ public sealed class TestServiceTests
                 return Task.FromResult<IReadOnlyList<QuestionInfo>>(all.Where(question => asked.Contains(question.Id)).ToList());
             });
     }
+
+    private void SavedRulesAre(params SectionRuleRecord[] rules) =>
+        _tests.GetSectionRulesAsync(TestData.TenantId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<SectionRuleRecord>>(rules));
 
     private void StoredTestIs(TestRecord test) =>
         _tests.GetAsync(TestData.TenantId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -215,7 +220,7 @@ public sealed class TestServiceTests
             Assert.Equal(4m, single.MarksCorrect);
             Assert.Equal(1m, single.MarksNegative);
             var numerical = Assert.Single(section.Rules, rule => rule.QuestionType == QuestionTypes.Numerical);
-            Assert.Equal(0m, numerical.MarksNegative);
+            Assert.Equal(1m, numerical.MarksNegative);
             Assert.Equal(2, section.QuestionIds.Count);
         }
     }

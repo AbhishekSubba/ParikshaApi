@@ -22,6 +22,10 @@ public sealed record MarkingLineDto
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? PartialPerOption { get; init; }
+
+    /// <summary>The sections this line is about. Only set when the test marks the same type in more than one way.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Sections { get; init; }
 }
 
 /// <summary>Everything the instructions screen shows. <c>Reason</c> is the one field the React type does not have yet.</summary>

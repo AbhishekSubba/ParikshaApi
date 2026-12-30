@@ -1,6 +1,7 @@
 using FluentValidation;
 using Pariksha.Application.Dtos;
 using Pariksha.Domain.Assessment;
+using Pariksha.Domain.Content;
 
 namespace Pariksha.Application.Validators;
 
@@ -95,9 +96,39 @@ public sealed class BuilderSectionValidator : AbstractValidator<BuilderSectionDt
             .WithMessage($"Enter a time limit from 1 to {TestLimits.MaxDurationMinutes} minutes.")
             .When(section => section.DurationMinutes.HasValue);
 
+        RuleFor(section => section.Marking)
+            .Must(lines => lines!.Select(line => line.Type).Distinct(StringComparer.Ordinal).Count() == lines!.Count)
+            .WithMessage("Each type of question can be marked in one way in a section.")
+            .When(section => section.Marking is not null);
+
+        RuleForEach(section => section.Marking)
+            .SetValidator(new SectionMarkingValidator())
+            .When(section => section.Marking is not null);
+
         RuleFor(section => section.QuestionIds)
             .Must(ids => ids.Distinct().Count() == ids.Count).WithMessage("A question can be in a section only once.")
             .Must((section, ids) => ids.Count <= section.QuestionCount).WithMessage("This section has more questions than it needs.");
+    }
+}
+
+public sealed class SectionMarkingValidator : AbstractValidator<SectionMarkingDto>
+{
+    public SectionMarkingValidator()
+    {
+        RuleFor(line => line.Type)
+            .Must(QuestionTypes.IsValid).WithMessage("Choose single, multiple, numerical or passage.");
+
+        RuleFor(line => line.Correct)
+            .GreaterThan(0).WithMessage("A right answer has to give marks.")
+            .LessThanOrEqualTo(100).WithMessage("Use at most 100 marks.");
+
+        RuleFor(line => line.Wrong)
+            .InclusiveBetween(-100, 0).WithMessage("The marks for a wrong answer are zero or less.");
+
+        RuleFor(line => line.PartialPerOption)
+            .Must((line, partial) => line.Type == QuestionTypes.Multiple && partial > 0 && partial < line.Correct)
+            .WithMessage("Partial marks are for questions with more than one right option, and are less than the full marks.")
+            .When(line => line.PartialPerOption.HasValue);
     }
 }
 

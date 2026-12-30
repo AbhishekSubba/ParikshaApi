@@ -57,6 +57,13 @@ public sealed class TestRepository : ITestRepository
             new { tenantId, testId = id },
             cancellationToken);
 
+    public Task<IReadOnlyList<SectionRuleRecord>> GetSectionRulesAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        _db.QueryAsync<SectionRuleRecord>(
+            DbScope.ForTenant(tenantId),
+            "fn_tests_section_rules",
+            new { tenantId, testId = id },
+            cancellationToken);
+
     public Task<IReadOnlyList<TestQuestionRecord>> GetQuestionsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         _db.QueryAsync<TestQuestionRecord>(
             DbScope.ForTenant(tenantId),

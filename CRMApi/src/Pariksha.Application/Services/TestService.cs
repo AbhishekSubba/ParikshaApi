@@ -399,6 +399,7 @@ public sealed class TestService : ITestService
 
         var taken = inTest.Select(question => question.Id).ToHashSet();
         var filled = sections.ToDictionary(section => section.Id, section => inTest.Count(question => question.SectionId == section.Id));
+        var typesOf = (await _tests.GetSectionRulesAsync(tenantId, id, cancellationToken)).ToLookup(rule => rule.SectionId, rule => rule.QuestionType);
 
         var added = 0;
         var alreadyInTest = 0;
@@ -431,6 +432,12 @@ public sealed class TestService : ITestService
             var matching = question.Family == test.Family
                 ? sections.Where(section => ExamPatterns.SectionAccepts(section.SubjectName, question.SubjectName)).ToList()
                 : [];
+
+            // A paper of an earlier year has several sections for one subject, each for one type of question.
+            if (matching.Count > 1)
+            {
+                matching = matching.Where(section => !typesOf[section.Id].Any() || typesOf[section.Id].Contains(question.Type)).ToList();
+            }
 
             if (matching.Count == 0)
             {
@@ -512,6 +519,7 @@ public sealed class TestService : ITestService
         TestRecord? existing = null;
         var existingSectionIds = new HashSet<Guid>();
         IReadOnlyList<Guid> existingBatchIds = [];
+        ILookup<Guid, SectionRule> savedRules = Array.Empty<SectionRuleRecord>().ToLookup(rule => rule.SectionId, rule => rule.ToRule());
         if (id is { } existingId)
         {
             existing = await _tests.GetAsync(tenantId, existingId, cancellationToken);
@@ -533,6 +541,18 @@ public sealed class TestService : ITestService
 
             existingSectionIds = existingSections.Select(section => section.Id).ToHashSet();
             existingBatchIds = await _tests.GetBatchIdsAsync(tenantId, existingId, cancellationToken);
+
+            // The marks of another exam mean nothing for this one.
+            if (existing.ExamCode == pattern.Code)
+            {
+                savedRules = (await _tests.GetSectionRulesAsync(tenantId, existingId, cancellationToken)).ToLookup(rule => rule.SectionId, rule => rule.ToRule());
+            }
+        }
+
+        var unknownMarks = MarkingProblems(draft, pattern, savedRules);
+        if (unknownMarks.Count > 0)
+        {
+            return Errors.Validation(unknownMarks);
         }
 
         // The series must be one of this institute's.
@@ -599,21 +619,29 @@ public sealed class TestService : ITestService
 
         var questionCount = draft.Sections.Sum(section => section.QuestionCount);
         var kind = draft.Kind
-            ?? TestKindClassifier.Classify(pattern, draft.Sections.Select(section => new SectionShape(section.Name, section.QuestionCount)).ToList());
+            ?? TestKindClassifier.Classify(pattern, draft.Sections.Select(section => new SectionShape(section.Name, section.QuestionCount, section.Subject)).ToList());
 
         var usedSectionIds = new HashSet<Guid>();
-        var sections = draft.Sections
-            .Select((section, index) => new SectionWrite(
-                SectionIdFor(section, existingSectionIds, usedSectionIds),
+        var sections = new List<SectionWrite>();
+        var totalMarks = 0m;
+        foreach (var section in draft.Sections)
+        {
+            var sectionId = SectionIdFor(section, existingSectionIds, usedSectionIds);
+            var types = section.QuestionIds.Select(questionId => found[questionId].Type).ToList();
+            var rules = SectionMarking.Rules(pattern, section.Marking?.Select(line => line.ToRule()).ToList(), savedRules[sectionId].ToList(), types);
+
+            totalMarks += SectionMarking.MarksFor(pattern, section.QuestionCount, types, rules);
+            sections.Add(new SectionWrite(
+                sectionId,
                 section.Name,
                 section.Subject,
-                index + 1,
+                sections.Count + 1,
                 section.QuestionCount,
                 section.DurationMinutes,
                 null,
-                RulesFor(pattern, section, found),
-                section.QuestionIds))
-            .ToList();
+                rules.Select(RuleToSave).ToList(),
+                section.QuestionIds));
+        }
 
         var write = new TestWrite(
             id ?? Guid.CreateVersion7(),
@@ -624,7 +652,7 @@ public sealed class TestService : ITestService
             kind,
             draft.DurationMinutes,
             questionCount,
-            pattern.MarksForQuestions(questionCount),
+            Math.Round(totalMarks, 2, MidpointRounding.AwayFromZero),
             status,
             draft.OpensAt,
             TestWindow.ClosesAt(draft.OpensAt, draft.DurationMinutes, draft.ClosesAt ?? existing?.ClosesAt),
@@ -662,13 +690,14 @@ public sealed class TestService : ITestService
         }
 
         var sections = await _tests.GetSectionsAsync(tenantId, id, cancellationToken);
+        var rules = await _tests.GetSectionRulesAsync(tenantId, id, cancellationToken);
         var questions = await _tests.GetQuestionsAsync(tenantId, id, cancellationToken);
         var batchIds = await _tests.GetBatchIdsAsync(tenantId, id, cancellationToken);
 
         var own = await OwnSubjectsAsync(tenantId, cancellationToken);
         var canEdit = RefusalFor(own, test.Family, sections.Select(section => section.SubjectName)) is null;
 
-        return test.ToDto(sections, questions, batchIds, canEdit);
+        return test.ToDto(sections, rules, questions, batchIds, canEdit);
     }
 
     /// <summary>
@@ -685,23 +714,32 @@ public sealed class TestService : ITestService
         return id;
     }
 
-    /// <summary>
-    /// One rule for each type of question the exam uses, and one for each other type found in the section, so every
-    /// question has a marking whatever its type.
-    /// </summary>
-    private static List<SectionRuleWrite> RulesFor(ExamPattern pattern, BuilderSectionDto section, Dictionary<Guid, QuestionInfo> found)
-    {
-        var types = pattern.Marking.Keys
-            .Concat(section.QuestionIds.Where(found.ContainsKey).Select(questionId => found[questionId].Type))
-            .Distinct(StringComparer.Ordinal);
+    private static SectionRuleWrite RuleToSave(SectionRule rule) => new(
+        rule.QuestionType,
+        rule.Marking.Correct,
+        rule.Marking.Lost,
+        rule.Unattempted,
+        rule.Marking.PartialPerOption is not null,
+        rule.Marking.PartialPerOption);
 
-        return types
-            .Select(type =>
+    /// <summary>
+    /// Marks nobody chose by hand: a section is marked as the exam pattern says, as a paper of an earlier year did, or as it was
+    /// saved before the pattern changed.
+    /// </summary>
+    private static Dictionary<string, string[]> MarkingProblems(TestDraftDto draft, ExamPattern pattern, ILookup<Guid, SectionRule> savedRules)
+    {
+        var saved = savedRules.SelectMany(rules => rules).Select(rule => (rule.QuestionType, rule.Marking)).ToHashSet();
+        var problems = new Dictionary<string, string[]>();
+        for (var index = 0; index < draft.Sections.Count; index++)
+        {
+            var rules = (draft.Sections[index].Marking ?? []).Select(line => line.ToRule());
+            if (rules.Any(rule => !saved.Contains((rule.QuestionType, rule.Marking)) && !SectionMarking.IsKnown(pattern, rule)))
             {
-                var marking = pattern.MarkingFor(type);
-                return new SectionRuleWrite(type, marking.Correct, marking.Lost, 0, false, null);
-            })
-            .ToList();
+                problems[$"sections[{index}].marking"] = ["Use the marks of the exam pattern or of a paper of an earlier year."];
+            }
+        }
+
+        return problems;
     }
 
     private static Dictionary<string, string[]> QuestionProblems(TestDraftDto draft, ExamPattern pattern, Dictionary<Guid, QuestionInfo> found)
@@ -733,6 +771,22 @@ public sealed class TestService : ITestService
                 messages.Add(otherSubject == 1
                     ? $"1 question is not in the subject {section.Subject}."
                     : $"{otherSubject} questions are not in the subject {section.Subject}.");
+            }
+
+            // With several sections for one subject, the type of the question decides which one it belongs to.
+            var types = (section.Marking ?? []).Select(line => line.Type).ToHashSet(StringComparer.Ordinal);
+            if (types.Contains(QuestionTypes.Single))
+            {
+                types.Add(QuestionTypes.Passage);
+            }
+
+            var split = draft.Sections.Count(other => string.Equals(other.Subject, section.Subject, StringComparison.OrdinalIgnoreCase)) > 1;
+            var otherType = split && types.Count > 0 ? known.Count(question => !types.Contains(question.Type)) : 0;
+            if (otherType > 0)
+            {
+                messages.Add(otherType == 1
+                    ? "1 question is not of the type this section takes."
+                    : $"{otherType} questions are not of the type this section takes.");
             }
 
             if (messages.Count > 0)

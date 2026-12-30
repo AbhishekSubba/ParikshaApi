@@ -35,7 +35,28 @@ public sealed record BuilderSectionDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DurationMinutes { get; init; }
 
+    /// <summary>
+    /// How each type of question is marked in this section. Leave it out and the section keeps the marking it was saved with, or
+    /// takes the exam pattern's when it is new. The marks have to be the exam pattern's or those of a paper of an earlier year.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SectionMarkingDto>? Marking { get; init; }
+
     public IReadOnlyList<Guid> QuestionIds { get; init; } = [];
+}
+
+/// <summary>The marks for one type of question in a section. Wrong is zero or negative.</summary>
+public sealed record SectionMarkingDto
+{
+    /// <summary>single, multiple, numerical or passage. A passage question is marked like a single one unless it has its own line.</summary>
+    public string Type { get; init; } = string.Empty;
+
+    public decimal Correct { get; init; }
+    public decimal Wrong { get; init; }
+
+    /// <summary>Marks for each right option when only some of them are chosen. Only for multiple.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PartialPerOption { get; init; }
 }
 
 /// <summary>
@@ -140,13 +161,13 @@ public sealed record TestDetailDto
 
     public int Registered { get; init; }
 
-    /// <summary>Marks for the whole test, taken from the exam pattern.</summary>
+    /// <summary>Marks for the whole test: every question at the marks of its section.</summary>
     public decimal TotalMarks { get; init; }
 
     /// <summary>The questions in the sections, so the builder can show them without more calls.</summary>
     public IReadOnlyList<QuestionListItemDto> Questions { get; init; } = [];
 
-    /// <summary>The marks for one question of each type, taken from the exam pattern.</summary>
+    /// <summary>The marks for one question of each type in the exam pattern. A section's own marks are in its marking.</summary>
     public IReadOnlyDictionary<string, MarkingSchemeDto> Marking { get; init; } = new Dictionary<string, MarkingSchemeDto>();
 
     public string Kind { get; init; } = string.Empty;
