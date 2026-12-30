@@ -54,7 +54,7 @@ public sealed record TeacherSubjectDto
     public string Name { get; init; } = string.Empty;
 }
 
-/// <summary>The subjects a teacher is limited to. Empty means the teacher is not limited.</summary>
+/// <summary>A teacher's own subjects. With none, the teacher can write questions of every subject but cannot make a test yet.</summary>
 public sealed record TeacherSubjectsDto
 {
     public IReadOnlyList<TeacherSubjectDto> Subjects { get; init; } = [];

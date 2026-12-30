@@ -1,10 +1,10 @@
-import type { TestListQuery, TestStatus } from '@/types';
+import type { TestListQuery, TestListStatus } from '@/types';
 
-export const testStatuses: readonly TestStatus[] = ['draft', 'scheduled', 'live', 'ended'];
+export const testStatuses: readonly TestListStatus[] = ['draft', 'to-check', 'approved', 'scheduled', 'live', 'ended'];
 export const TESTS_PAGE_SIZE = 10;
 
 export interface TestFilters {
-  status: TestStatus | 'all';
+  status: TestListStatus | 'all';
   seriesId: string;
   search: string;
   page: number;

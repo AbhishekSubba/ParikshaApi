@@ -1,13 +1,13 @@
 # Module 8: audit log, Excel reports, PDF receipts and demo data
 
-Who did what in an institute, five Excel reports, receipts as PDF files, and a start-up step that fills the demo institute with believable data. All routes are under `/api/v1`, JSON is camelCase, and (as everywhere) staff routes need the `X-Tenant` slug header and a bearer token.
+Who did what, five Excel reports, receipts as PDF files, and a start-up step that fills the platform with believable data. All routes are under `/api/v1`, JSON is camelCase, and (as everywhere) staff routes need the `X-Tenant` slug header and a bearer token.
 
 ## Who can do what
 
 | Role | Can |
 |---|---|
 | SuperAdmin | read the platform's own audit log (`GET /platform/audit`) |
-| InstituteAdmin | read the institute's audit log; every report; any receipt as a PDF |
+| Admin | read the institute's audit log; every report; any receipt as a PDF |
 | Teacher | the `students` report |
 | Counsellor | the `students` and `leads` reports |
 | Accounts | the `students`, `fee-dues`, `payments` and `gst-summary` reports; any receipt as a PDF |
@@ -41,7 +41,7 @@ The usual shape: `{ "code", "message", "details?", "traceId" }`.
 
 | Method and route | Who | Answer |
 |---|---|---|
-| `GET /admin/audit` | InstituteAdmin | `200` a page of rows of this institute, newest first |
+| `GET /admin/audit` | Admin | `200` a page of rows of this institute, newest first |
 | `GET /platform/audit` | SuperAdmin | `200` a page of the platform's own rows |
 
 Query string, all optional: `actorId`, `action` (the start of the name, any case: `admin-staff` finds `admin-staff.create` and `admin-staff.update`), `entityType`, `entityId`, `from` and `to` (days like `2026-12-01`, Indian time, `to` included), `page` (from 1) and `pageSize` (1 to 100, default 20).
@@ -56,7 +56,7 @@ Query string, all optional: `actorId`, `action` (the start of the name, any case
       "at": "2026-12-05T10:42:17.318+00:00",
       "actorId": "0193d5e1-2f44-7a10-9c33-1b7d6e8a4f02",
       "actorName": "Kota Owner",
-      "actorRole": "InstituteAdmin",
+      "actorRole": "Admin",
       "action": "admin-staff.update",
       "entityType": "admin-staff",
       "entityId": "0193d5e1-9a30-7d52-b4c1-3e0f7a6d2c88",
@@ -70,7 +70,7 @@ Query string, all optional: `actorId`, `action` (the start of the name, any case
       "at": "2026-12-05T10:41:02.004+00:00",
       "actorId": "0193d5e1-2f44-7a10-9c33-1b7d6e8a4f02",
       "actorName": "Kota Owner",
-      "actorRole": "InstituteAdmin",
+      "actorRole": "Admin",
       "action": "admin-staff.create",
       "entityType": "admin-staff",
       "method": "POST",
@@ -119,7 +119,7 @@ The answer is the file itself: `Content-Type: application/vnd.openxmlformats-off
 
 | Method and route | Who | Answer |
 |---|---|---|
-| `GET /crm/receipts/{id}/pdf` | `see-revenue` (InstituteAdmin, Accounts) | `200` a PDF of a receipt, tax invoice or credit note |
+| `GET /crm/receipts/{id}/pdf` | `see-revenue` (Admin, Accounts) | `200` a PDF of a receipt, tax invoice or credit note |
 | `GET /me/receipts/{id}/pdf` | Student | `200` the same for the student's own receipt; another student's receipt is `404 RECEIPT_NOT_FOUND` |
 
 `{id}` is the receipt id the JSON receipt routes of Module 6 return. The file is named after the receipt number with characters a file name cannot hold changed to `-` (`RCPT-2026-27-0001.pdf`).
@@ -130,7 +130,7 @@ The answer is the file itself: `Content-Type: application/vnd.openxmlformats-off
 
 ## Demo data
 
-Not an endpoint. When `Seed:DemoData` is on (`SEED_DEMO_DATA=true`, only with `API_ENVIRONMENT=Development`), the start-up fills the `demo-institute` once, after the sample questions are added:
+Not an endpoint. When `Seed:DemoData` is on (`SEED_DEMO_DATA=true`, only with `API_ENVIRONMENT=Development`), the start-up fills the platform once, after the sample questions are added:
 
 - 10 more students (`demo.student3@example.com` to `demo.student12@example.com`, development login only) so there are 12 in all
 - 3 batches (JEE Main 2028 - Morning, NEET 2027 - Evening, SSC CGL Foundation) with their students

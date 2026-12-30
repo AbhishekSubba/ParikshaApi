@@ -5,7 +5,7 @@ using Pariksha.Domain.Tenancy;
 
 namespace Pariksha.Application.Validators;
 
-/// <summary>Rules shared by "edit my institute" and "create an institute".</summary>
+/// <summary>Rules for the platform's own details.</summary>
 internal static class InstituteRules
 {
     public static readonly string[] Languages = ["en", "hi"];
@@ -69,7 +69,7 @@ public sealed class UpdateInstituteRequestValidator : AbstractValidator<UpdateIn
 {
     public UpdateInstituteRequestValidator()
     {
-        InstituteRules.Name(RuleFor(request => request.Name), "institute name");
+        InstituteRules.Name(RuleFor(request => request.Name), "name");
         InstituteRules.Name(RuleFor(request => request.LegalName), "legal name");
         InstituteRules.Email(RuleFor(request => request.ContactEmail));
         InstituteRules.Phone(RuleFor(request => request.ContactPhone));
@@ -117,45 +117,5 @@ public sealed class UpdateInstituteRequestValidator : AbstractValidator<UpdateIn
         {
             return false;
         }
-    }
-}
-
-public sealed class CreateTenantRequestValidator : AbstractValidator<CreateTenantRequest>
-{
-    public CreateTenantRequestValidator()
-    {
-        RuleFor(request => request.Slug)
-            .Must(SlugRules.IsValid).WithMessage("Use 3 to 40 lower-case letters, digits and single hyphens.")
-            .Must(slug => !SlugRules.IsReserved(slug)).WithMessage("This slug is reserved. Choose another.");
-
-        InstituteRules.Name(RuleFor(request => request.Name), "institute name");
-        InstituteRules.Name(RuleFor(request => request.LegalName), "legal name");
-        RuleFor(request => request.Plan).NotEmpty().WithMessage("Choose a plan.").MaximumLength(40).WithMessage("The plan name is too long.");
-        InstituteRules.Email(RuleFor(request => request.ContactEmail));
-        InstituteRules.Phone(RuleFor(request => request.ContactPhone));
-        InstituteRules.Address(
-            RuleFor(request => request.AddressLine1),
-            RuleFor(request => request.City),
-            RuleFor(request => request.StateCode),
-            RuleFor(request => request.Pincode));
-
-        RuleFor(request => request.AddressLine2).MaximumLength(200).WithMessage("The address is too long.");
-        InstituteRules.Gstin(this, request => request.GstRegistered, request => request.Gstin, request => request.StateCode);
-
-        RuleFor(request => request.TrialDays).InclusiveBetween(0, 90).WithMessage("A trial is 0 to 90 days.");
-        InstituteRules.Name(RuleFor(request => request.AdminName), "admin's name");
-        RuleFor(request => request.AdminEmail)
-            .NotEmpty().WithMessage("Enter the first admin's Google email.")
-            .Must(email => EmailNormalizer.TryNormalize(email, out _, out _)).WithMessage("Enter a valid email.");
-    }
-}
-
-public sealed class UpdateTenantRequestValidator : AbstractValidator<UpdateTenantRequest>
-{
-    public UpdateTenantRequestValidator()
-    {
-        RuleFor(request => request.Plan).NotEmpty().WithMessage("Choose a plan.").MaximumLength(40).WithMessage("The plan name is too long.");
-        RuleFor(request => request.Status)
-            .Must(TenantStatuses.IsKnown).WithMessage("Choose trial, active or suspended.");
     }
 }

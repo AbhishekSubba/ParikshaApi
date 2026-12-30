@@ -30,7 +30,7 @@ export function UserMenu({ compact = false, className }: UserMenuProps) {
     <div className={cn('flex items-center gap-2', className)}>
       <Avatar name={user.name} />
       {compact ? null : (
-        <div className="min-w-0 leading-tight">
+        <div className="hidden min-w-0 leading-tight sm:block">
           <p className="truncate text-sm font-semibold">{user.name}</p>
           {user.roleLabel ? <p className="truncate text-xs text-muted-foreground">{user.roleLabel}</p> : null}
         </div>

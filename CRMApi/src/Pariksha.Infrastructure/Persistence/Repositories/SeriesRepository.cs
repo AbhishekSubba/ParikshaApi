@@ -83,6 +83,7 @@ public sealed class SeriesRepository : ISeriesRepository
                     mrp = series.Mrp,
                     validityMonths = series.ValidityMonths,
                     freeTestCount = series.FreeTestCount,
+                    kind = series.Kind,
                 },
                 cancellationToken);
 

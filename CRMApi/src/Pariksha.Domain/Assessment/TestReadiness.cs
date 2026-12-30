@@ -7,19 +7,19 @@ public sealed record SectionProgress(string Name, int QuestionCount, int AddedCo
 public sealed record ReadinessInput(
     string Name,
     Guid? SeriesId,
-    DateTimeOffset? OpensAt,
     int DurationMinutes,
     int LanguageCount,
     string TimingMode,
     IReadOnlyList<SectionProgress> Sections);
 
 /// <summary>
-/// Everything that stops a test from being scheduled, in the words the React app shows. An empty list means the
-/// test is ready. The same rules as the builder's scheduleBlockers, so the screen and the server agree.
+/// Everything that stops a test from being sent for checking, in the words the React app shows. An empty list means the
+/// test is ready. The same rules as the builder's testBlockers, so the screen and the server agree. When it opens is not part of
+/// it: that is chosen after the test is approved.
 /// </summary>
 public static class TestReadiness
 {
-    public static IReadOnlyList<string> Blockers(ReadinessInput input, DateTimeOffset now)
+    public static IReadOnlyList<string> Blockers(ReadinessInput input)
     {
         var blockers = new List<string>();
 
@@ -31,15 +31,6 @@ public static class TestReadiness
         if (input.SeriesId is null)
         {
             blockers.Add("Choose the test series this test belongs to.");
-        }
-
-        if (input.OpensAt is not { } opensAt)
-        {
-            blockers.Add("Choose a date and time for the test to open.");
-        }
-        else if (opensAt <= now)
-        {
-            blockers.Add("The opening time has already passed. Choose a later time.");
         }
 
         if (input.DurationMinutes < TestLimits.MinDurationMinutes)
@@ -65,11 +56,11 @@ public static class TestReadiness
         {
             var missing = shortSections.Sum(section => section.QuestionCount - section.AddedCount);
             var where = shortSections.Count == 1 ? $"{shortSections[0].Name} " : string.Empty;
-            blockers.Add($"Add {missing} more {where}{(missing == 1 ? "question" : "questions")} to schedule this test.");
+            blockers.Add($"Add {missing} more {where}{(missing == 1 ? "question" : "questions")} to finish this test.");
         }
 
         return blockers;
     }
 
-    public static bool IsReady(ReadinessInput input, DateTimeOffset now) => Blockers(input, now).Count == 0;
+    public static bool IsReady(ReadinessInput input) => Blockers(input).Count == 0;
 }

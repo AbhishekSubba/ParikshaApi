@@ -20,9 +20,9 @@ Errors have one shape:
 
 | Area | Routes | Who |
 |---|---|---|
-| Series, prices, coupons, manual access | `/admin/series...` | InstituteAdmin |
-| Tests and the series drop-down | `/admin/tests...`, `/admin/series/options` | the `publish-tests` permission: InstituteAdmin and Teacher |
-| Public series pages and plans | `/series...`, `/pricing-plans` | anyone. Send `X-Tenant: <institute slug>` (not for `/pricing-plans`) |
+| Series, prices, coupons, manual access | `/admin/series...` | Admin |
+| Tests and the series drop-down | `/admin/tests...`, `/admin/series/options` | the `publish-tests` permission: Admin and Teacher |
+| Public series pages and plans | `/series...`, `/pricing-plans` | anyone. |
 | Can I start this test? | `/tests/{id}/access` | Student |
 
 ## Series (admin)
@@ -77,11 +77,10 @@ POST /api/v1/admin/series/0198.../coupons
 | `GET /admin/tests/{id}` | | `200` TestDetail |
 | `POST /admin/tests` | `{ test: TestDraft }` | `201` TestDetail, a draft |
 | `PUT /admin/tests/{id}` | `{ test: TestDraft }` | `200` TestDetail |
-| `POST /admin/tests/schedule` | `{ test: TestDraft }` | `200` TestDetail, scheduled |
-| `POST /admin/tests/{id}/schedule` | `{ test: TestDraft }` | `200` TestDetail, scheduled |
+| `submit`, `approve`, `request-changes`, `publish`, `close` | | see `module-9-endpoints.md` |
 | `POST /admin/tests/{id}/questions` | `{ questionIds: [...] }` | `200` `{ added, alreadyInTest, noMatchingSection, sectionFull, notPublished }` |
 
-`status` is `all`, `draft`, `scheduled`, `live` or `ended`. The list shows live tests first, then what is coming up soonest, then finished tests. A closed or archived test is `ended`.
+`status` is `all`, `draft`, `to-check`, `approved`, `scheduled`, `live` or `ended`. The list shows live tests first, then what is coming up soonest, then finished tests. A closed or archived test is `ended`.
 
 A `TestDraft`, the same shape the React builder holds:
 

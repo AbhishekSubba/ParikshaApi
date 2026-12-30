@@ -5,7 +5,7 @@ using Pariksha.Domain.Assessment;
 namespace Pariksha.Application.Validators;
 
 /// <summary>
-/// The shape of a test being saved: values that are valid on their own. Whether the test is ready to schedule is the
+/// The shape of a test being saved: values that are valid on their own. Whether the test is ready to be checked is the
 /// readiness check's job, and whether the series and the questions exist is the service's, because both need more than
 /// the request. The draft has already been through <c>Normalized()</c>, so nothing here is null.
 /// A draft may be half done, so the duration only has to be a possible one here. The readiness check wants five minutes.
@@ -107,7 +107,7 @@ public sealed class TestListQueryValidator : AbstractValidator<TestListQuery>
     {
         RuleFor(query => query.Status)
             .Must(status => string.IsNullOrWhiteSpace(status) || status == "all" || TestStatuses.IsFilterable(status))
-            .WithMessage("Use draft, scheduled, live or ended.");
+            .WithMessage("Use draft, to-check, approved, scheduled, live or ended.");
 
         RuleFor(query => query.SeriesId)
             .Must(id => string.IsNullOrWhiteSpace(id) || id == "all" || Guid.TryParse(id, out _))
@@ -123,6 +123,16 @@ public sealed class TestListQueryValidator : AbstractValidator<TestListQuery>
         RuleFor(query => query.PageSize)
             .InclusiveBetween(1, TestLimits.MaxPageSize).WithMessage($"The page size is from 1 to {TestLimits.MaxPageSize}.")
             .When(query => query.PageSize.HasValue);
+    }
+}
+
+public sealed class RequestChangesRequestValidator : AbstractValidator<RequestChangesRequest>
+{
+    public RequestChangesRequestValidator()
+    {
+        RuleFor(request => request.Note)
+            .Must(note => !string.IsNullOrWhiteSpace(note)).WithMessage("Write what has to change.")
+            .Must(note => (note ?? string.Empty).Trim().Length <= TestLimits.MaxReviewNoteLength).WithMessage($"Use at most {TestLimits.MaxReviewNoteLength} characters.");
     }
 }
 

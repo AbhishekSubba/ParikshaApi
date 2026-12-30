@@ -54,7 +54,8 @@ public sealed record TestWrite(
     int MaxAttempts,
     string ResultsPolicy,
     IReadOnlyList<SectionWrite> Sections,
-    IReadOnlyList<Guid> BatchIds);
+    IReadOnlyList<Guid> BatchIds,
+    string ReviewStatus);
 
 public interface ITestRepository
 {
@@ -86,7 +87,17 @@ public interface ITestRepository
         IReadOnlyList<Guid> sectionIds,
         IReadOnlyList<Guid> questionIds,
         string status,
+        string? reviewStatus,
         CancellationToken cancellationToken);
+
+    /// <summary>One step of the checking (see ReviewActions). submittedAt is the version an Admin has read. Fails with TEST_NOT_FOUND, TEST_LOCKED, TEST_CHANGED or TEST_REVIEW_STATE.</summary>
+    Task<Result> ReviewAsync(Guid tenantId, Guid userId, Guid testId, string action, string? note, DateTimeOffset now, DateTimeOffset? submittedAt, CancellationToken cancellationToken);
+
+    /// <summary>Makes an approved test live, now or later. Fails with TEST_NOT_FOUND, TEST_LOCKED or TEST_NOT_APPROVED.</summary>
+    Task<Result> PublishAsync(Guid tenantId, Guid userId, Guid testId, DateTimeOffset opensAt, DateTimeOffset? closesAt, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Ends a live test. Fails with TEST_NOT_FOUND or TEST_NOT_LIVE.</summary>
+    Task<Result> CloseAsync(Guid tenantId, Guid userId, Guid testId, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>Whether a student may start a test, and how they get in. Null for an unknown test.</summary>
     Task<TestAccessContext?> GetAccessContextAsync(Guid tenantId, Guid testId, Guid studentId, CancellationToken cancellationToken);

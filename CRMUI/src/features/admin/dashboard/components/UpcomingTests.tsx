@@ -6,7 +6,7 @@ import { paths } from '@/app/paths';
 import { EmptyState } from '@/components/common/EmptyState';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { formatDateTime, formatNumber, formatTime } from '@/lib/format';
+import { formatDateTime, formatNumber } from '@/lib/format';
 import type { AdminTestRow } from '@/types';
 import { TestStatusBadge } from '../../components/StatusBadge';
 
@@ -14,13 +14,10 @@ export interface UpcomingTestsProps {
   tests: AdminTestRow[];
 }
 
-/** "Live now, ends 1:30 pm" for a test in progress, and the start for one that has not begun. */
+/** "Live since …" for an open test, and the start for one that has not begun. When a live test closes is on its own page. */
 function whenText(row: AdminTestRow, t: TFunction): string {
   if (!row.opensAt) return t('admin.tests.noDate');
-  if (row.status === 'live') {
-    const ends = new Date(new Date(row.opensAt).getTime() + row.durationMinutes * 60_000);
-    return t('admin.dashboard.upcoming.liveEnds', { time: formatTime(ends) });
-  }
+  if (row.status === 'live') return t('admin.dashboard.upcoming.liveSince', { when: formatDateTime(row.opensAt) });
   return formatDateTime(row.opensAt);
 }
 

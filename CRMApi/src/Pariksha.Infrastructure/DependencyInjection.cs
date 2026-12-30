@@ -53,6 +53,9 @@ public static class DependencyInjection
         services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<IStaffRepository, StaffRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+        services.AddScoped<IGuestRepository, GuestRepository>();
+        services.AddScoped<IPlatformAdminRepository, PlatformAdminRepository>();
+        services.AddScoped<ITeacherApplicationRepository, TeacherApplicationRepository>();
 
         // Module 2: the question bank and imports.
         services.AddScoped<ITaxonomyRepository, TaxonomyRepository>();

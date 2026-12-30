@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { createBrowserRouter, type RouteObject } from 'react-router-dom';
 import { NotFound } from '@/components/common/NotFound';
 import { RouteError } from '@/components/common/RouteError';
+import { ApplyTeacherPage } from '@/features/apply/ApplyTeacherPage';
 import { AttemptPage } from '@/features/attempt/AttemptPage';
 import { InstructionsPage } from '@/features/attempt/InstructionsPage';
 import { LandingPage } from '@/features/public/LandingPage';
@@ -16,16 +17,16 @@ import { LeaderboardPage } from '@/features/student/LeaderboardPage';
 import { MyTestsPage } from '@/features/student/MyTestsPage';
 import { PaymentsPage } from '@/features/student/PaymentsPage';
 import { ProfilePage } from '@/features/student/ProfilePage';
-import { rolesWith } from '@/lib/permissions';
+import { adminRoles, rolesWith, staffRoles, testMakerRoles } from '@/lib/permissions';
 import type { Role } from '@/types';
 import { RedirectIfAuthed, RequireRole } from './guards';
 import { PublicLayout } from './layouts/PublicLayout';
 import { StaffLayout } from './layouts/StaffLayout';
 import { StudentLayout } from './layouts/StudentLayout';
+import { ResultLayout } from './layouts/ResultLayout';
+import { StudentOrGuest } from './StudentOrGuest';
 import { paths } from './paths';
 import { RouteLoading } from './RouteLoading';
-
-const staffRoles: readonly Role[] = ['admin', 'teacher', 'counsellor', 'accounts'];
 
 // The admin screens carry the editor, the Excel reader and most of the charts, which students never need.
 // Each one is downloaded when it is first opened, so the student app stays light.
@@ -39,6 +40,11 @@ const SeriesPage = lazy(() => import('@/features/admin/series/SeriesPage').then(
 const StudentsPage = lazy(() => import('@/features/admin/students/StudentsPage').then((m) => ({ default: m.StudentsPage })));
 const BatchesPage = lazy(() => import('@/features/admin/batches/BatchesPage').then((m) => ({ default: m.BatchesPage })));
 const AnalyticsPage = lazy(() => import('@/features/admin/analytics/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })));
+
+// The super admin's screens.
+const PlatformOverviewPage = lazy(() => import('@/features/platform/PlatformOverviewPage').then((m) => ({ default: m.PlatformOverviewPage })));
+const ManagePage = lazy(() => import('@/features/platform/ManagePage').then((m) => ({ default: m.ManagePage })));
+const AuditPage = lazy(() => import('@/features/platform/AuditPage').then((m) => ({ default: m.AuditPage })));
 
 // The CRM screens are for staff only, so they are downloaded when first opened too.
 const LeadsPage = lazy(() => import('@/features/crm/LeadsPage').then((m) => ({ default: m.LeadsPage })));
@@ -64,6 +70,7 @@ const publicRoutes: RouteObject[] = [
   { path: paths.seriesList, element: <SeriesListPage /> },
   { path: '/series/:slug', element: <SeriesDetailPage /> },
   { path: paths.pricing, element: <PricingPage /> },
+  { path: paths.teach, element: <ApplyTeacherPage /> },
   {
     path: paths.login,
     element: (
@@ -77,7 +84,6 @@ const publicRoutes: RouteObject[] = [
 const studentRoutes: RouteObject[] = [
   { path: paths.student.dashboard, element: <DashboardPage /> },
   { path: paths.student.mySeries, element: <MyTestsPage /> },
-  { path: paths.student.result(':attemptId'), element: <ResultPage /> },
   { path: paths.student.leaderboard, element: <LeaderboardPage /> },
   { path: paths.student.bookmarks, element: <BookmarksPage /> },
   { path: paths.student.payments, element: <PaymentsPage /> },
@@ -85,19 +91,23 @@ const studentRoutes: RouteObject[] = [
 ];
 
 const staffRoutes: RouteObject[] = [
-  { path: paths.admin.dashboard, element: onlyLazy(['admin', 'teacher'], <AdminDashboardPage />) },
-  { path: paths.admin.questions, element: onlyLazy(['admin', 'teacher'], <QuestionBankPage />) },
-  { path: paths.admin.questionNew, element: onlyLazy(['admin', 'teacher'], <QuestionEditorPage />) },
-  { path: paths.admin.questionImport, element: onlyLazy(['admin', 'teacher'], <ImportPage kind="questions" />) },
-  { path: paths.admin.questionEdit(':questionId'), element: onlyLazy(['admin', 'teacher'], <QuestionEditorPage />) },
-  { path: paths.admin.tests, element: onlyLazy(['admin', 'teacher'], <TestsPage />) },
-  { path: paths.admin.testNew, element: onlyLazy(['admin', 'teacher'], <TestBuilderPage />) },
-  { path: paths.admin.testBuilder(':testId'), element: onlyLazy(['admin', 'teacher'], <TestBuilderPage />) },
-  { path: paths.admin.series, element: onlyLazy(['admin'], <SeriesPage />) },
-  { path: paths.admin.students, element: onlyLazy(['admin'], <StudentsPage />) },
-  { path: paths.admin.studentImport, element: onlyLazy(['admin'], <ImportPage kind="students" />) },
-  { path: paths.admin.batches, element: onlyLazy(['admin', 'teacher'], <BatchesPage />) },
-  { path: paths.admin.analytics, element: onlyLazy(['admin', 'teacher'], <AnalyticsPage />) },
+  { path: paths.platform.overview, element: onlyLazy(['superadmin'], <PlatformOverviewPage />) },
+  { path: paths.platform.manage, element: onlyLazy(['superadmin'], <ManagePage />) },
+  { path: paths.platform.audit, element: onlyLazy(adminRoles, <AuditPage />) },
+
+  { path: paths.admin.dashboard, element: onlyLazy(testMakerRoles, <AdminDashboardPage />) },
+  { path: paths.admin.questions, element: onlyLazy(testMakerRoles, <QuestionBankPage />) },
+  { path: paths.admin.questionNew, element: onlyLazy(testMakerRoles, <QuestionEditorPage />) },
+  { path: paths.admin.questionImport, element: onlyLazy(testMakerRoles, <ImportPage kind="questions" />) },
+  { path: paths.admin.questionEdit(':questionId'), element: onlyLazy(testMakerRoles, <QuestionEditorPage />) },
+  { path: paths.admin.tests, element: onlyLazy(testMakerRoles, <TestsPage />) },
+  { path: paths.admin.testNew, element: onlyLazy(testMakerRoles, <TestBuilderPage />) },
+  { path: paths.admin.testBuilder(':testId'), element: onlyLazy(testMakerRoles, <TestBuilderPage />) },
+  { path: paths.admin.series, element: onlyLazy(adminRoles, <SeriesPage />) },
+  { path: paths.admin.students, element: onlyLazy(adminRoles, <StudentsPage />) },
+  { path: paths.admin.studentImport, element: onlyLazy(adminRoles, <ImportPage kind="students" />) },
+  { path: paths.admin.batches, element: onlyLazy(testMakerRoles, <BatchesPage />) },
+  { path: paths.admin.analytics, element: onlyLazy(testMakerRoles, <AnalyticsPage />) },
 
   // Who may open each CRM screen comes from the permission matrix, so the menu and the routes cannot disagree.
   { path: paths.crm.leads, element: onlyLazy(rolesWith('view-leads'), <LeadsPage />) },
@@ -123,8 +133,10 @@ export const router = createBrowserRouter([
         children: studentRoutes,
       },
       // The instructions and the exam have no app shell, so nothing pulls the student away from the paper.
-      { path: '/app/tests/:testId/instructions', element: only(['student'], <InstructionsPage />) },
-      { path: '/app/attempt/:attemptId', element: only(['student'], <AttemptPage />) },
+      // A visitor who has not signed in may take previous-year papers, so these three screens are open to them too.
+      { path: '/app/tests/:testId/instructions', element: <StudentOrGuest><InstructionsPage /></StudentOrGuest> },
+      { path: '/app/attempt/:attemptId', element: <StudentOrGuest><AttemptPage /></StudentOrGuest> },
+      { element: <ResultLayout />, children: [{ path: paths.student.result(':attemptId'), element: <StudentOrGuest><ResultPage /></StudentOrGuest> }] },
 
       {
         element: (

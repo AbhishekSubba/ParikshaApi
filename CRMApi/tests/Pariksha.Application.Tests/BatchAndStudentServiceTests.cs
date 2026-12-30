@@ -19,7 +19,7 @@ public sealed class BatchServiceTests
     private BatchService Service(bool withTenant = true) => new(
         _batches,
         _subscriptions,
-        CrmTestData.SignedIn(TestData.AdminId, withTenant ? TestData.TenantId : null, Roles.InstituteAdmin),
+        CrmTestData.SignedIn(TestData.AdminId, withTenant ? TestData.TenantId : null, Roles.Admin),
         _clock,
         new CreateBatchRequestValidator(),
         new AddStudentsToBatchRequestValidator());
@@ -257,7 +257,7 @@ public sealed class StudentAdminServiceTests
 
     private StudentAdminService Service(bool withTenant = true) => new(
         _students,
-        CrmTestData.SignedIn(TestData.AdminId, withTenant ? TestData.TenantId : null, Roles.InstituteAdmin),
+        CrmTestData.SignedIn(TestData.AdminId, withTenant ? TestData.TenantId : null, Roles.Admin),
         new AddStudentRequestValidator());
 
     private static StudentRowRecord Row(Guid? id = null, long total = 1) => new()

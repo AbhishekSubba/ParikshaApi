@@ -14,7 +14,8 @@ public sealed record SeriesWrite(
     decimal Price,
     decimal Mrp,
     int ValidityMonths,
-    int FreeTestCount);
+    int FreeTestCount,
+    string Kind);
 
 public sealed record CouponWrite(
     Guid Id,

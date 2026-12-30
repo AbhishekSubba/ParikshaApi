@@ -25,7 +25,7 @@ public sealed class ImportServiceTests
 
     public ImportServiceTests()
     {
-        SignedInAs(TestData.AdminId, TestData.TenantId, Roles.InstituteAdmin);
+        SignedInAs(TestData.AdminId, TestData.TenantId, Roles.Admin);
 
         _handler.Kind.Returns(ImportKinds.Questions);
         _handler.RequiredPermission.Returns(Permissions.EditQuestions);
@@ -94,7 +94,7 @@ public sealed class ImportServiceTests
     [Fact]
     public async Task Uploading_without_an_institute_is_refused()
     {
-        SignedInAs(TestData.AdminId, null, Roles.InstituteAdmin);
+        SignedInAs(TestData.AdminId, null, Roles.Admin);
 
         var result = await _service.UploadAsync("questions", "q.xlsx", SomeFile, CancellationToken.None);
 
@@ -237,7 +237,7 @@ public sealed class ImportServiceTests
     [Fact]
     public async Task Confirming_without_an_institute_is_refused()
     {
-        SignedInAs(TestData.AdminId, null, Roles.InstituteAdmin);
+        SignedInAs(TestData.AdminId, null, Roles.Admin);
 
         var result = await _service.ConfirmAsync(Guid.CreateVersion7(), CancellationToken.None);
 
@@ -380,7 +380,7 @@ public sealed class ImportServiceTests
     [Fact]
     public async Task Cancelling_without_an_institute_is_refused()
     {
-        SignedInAs(TestData.AdminId, null, Roles.InstituteAdmin);
+        SignedInAs(TestData.AdminId, null, Roles.Admin);
 
         var result = await _service.CancelAsync(Guid.CreateVersion7(), CancellationToken.None);
 
@@ -526,7 +526,7 @@ public sealed class ImportServiceTests
     [Fact]
     public async Task The_template_needs_an_institute()
     {
-        SignedInAs(TestData.AdminId, null, Roles.InstituteAdmin);
+        SignedInAs(TestData.AdminId, null, Roles.Admin);
 
         var result = await _service.GetTemplateAsync("questions", "csv", CancellationToken.None);
 

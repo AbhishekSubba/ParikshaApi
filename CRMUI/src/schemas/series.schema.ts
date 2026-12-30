@@ -28,11 +28,16 @@ export const newSeriesSchema = z
   .object({
     name: z.string().trim().min(5, 'admin.validation.seriesName').max(80, 'admin.validation.seriesName'),
     exam: z.enum(['jee-main', 'jee-advanced', 'neet-ug', 'upsc-prelims', 'ssc-cgl', 'bank-po']),
-    price,
-    mrp,
+    kind: z.enum(['test-series', 'previous-year']),
+    price: z.number({ error: 'admin.validation.price' }).max(500000, 'admin.validation.priceHigh'),
+    mrp: z.number({ error: 'admin.validation.mrp' }).max(500000, 'admin.validation.priceHigh'),
     validityMonths,
   })
   .superRefine((value, ctx) => {
+    // Previous-year papers are free for everyone, so the price does not matter.
+    if (value.kind === 'previous-year') return;
+    if (value.price < 1) ctx.addIssue({ code: 'custom', path: ['price'], message: 'admin.validation.price' });
+    if (value.mrp < 1) ctx.addIssue({ code: 'custom', path: ['mrp'], message: 'admin.validation.mrp' });
     if (value.mrp < value.price) {
       ctx.addIssue({ code: 'custom', path: ['mrp'], message: 'admin.validation.mrpLow' });
     }

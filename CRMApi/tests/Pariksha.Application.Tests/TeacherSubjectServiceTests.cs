@@ -36,7 +36,7 @@ public sealed class TeacherSubjectServiceTests
         _currentUser.IsAuthenticated.Returns(true);
         _currentUser.UserId.Returns(userId);
         _currentUser.TenantId.Returns(tenantId);
-        _currentUser.Role.Returns(Roles.InstituteAdmin);
+        _currentUser.Role.Returns(Roles.Admin);
     }
 
     private static TeacherSubjectRecord Subject(Guid id, string family, string name) => new() { SubjectId = id, Family = family, Name = name };
@@ -132,7 +132,7 @@ public sealed class TeacherSubjectServiceTests
     }
 
     [Theory]
-    [InlineData(Roles.InstituteAdmin)]
+    [InlineData(Roles.Admin)]
     [InlineData(Roles.Counsellor)]
     [InlineData(Roles.Accounts)]
     public async Task Only_a_teacher_can_be_limited_to_some_subjects(string role)

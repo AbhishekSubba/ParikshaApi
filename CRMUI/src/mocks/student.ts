@@ -100,7 +100,22 @@ function buildChemTests(): StudentTest[] {
   });
 }
 
-export const studentTests: StudentTest[] = [...buildMainTests(), ...buildChemTests()];
+export const PREVIOUS_YEAR_SERIES_ID = 'ser-jee-main-previous-year';
+
+/** Free papers that are always open. They belong to everyone, so they are not on the student's own list until one is started. */
+export const sampleTests: StudentTest[] = Array.from({ length: 7 }, (_, index) => ({
+  id: `pq-t${pad(index + 1)}`,
+  seriesId: PREVIOUS_YEAR_SERIES_ID,
+  seriesLabel: 'JEE Main previous-year papers (sample)',
+  name: `Sample paper ${index + 1}`,
+  kind: 'full' as const,
+  opensAt: istAt(-30, 9),
+  durationMinutes: 180,
+  totalMarks: 300,
+  status: 'live' as const,
+}));
+
+export const studentTests: StudentTest[] = [...buildMainTests(), ...buildChemTests(), ...sampleTests];
 
 function mean(values: number[]): number | null {
   if (values.length === 0) return null;
@@ -144,7 +159,7 @@ export function buildDashboard(): StudentDashboard {
 
   const nextTest =
     studentTests
-      .filter((test) => test.status === 'upcoming' || test.status === 'live')
+      .filter((test) => (test.status === 'upcoming' || test.status === 'live') && test.seriesId !== PREVIOUS_YEAR_SERIES_ID)
       .sort((a, b) => a.opensAt.localeCompare(b.opensAt))[0] ?? null;
 
   const inProgress = studentTests.find((test) => test.status === 'in-progress');

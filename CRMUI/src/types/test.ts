@@ -3,6 +3,12 @@ import type { ExamId, TimingMode } from './exam';
 
 export type TestStatus = 'draft' | 'scheduled' | 'live' | 'ended';
 
+/** Where a test stands in the checking. Only an approved test can go live. */
+export type ReviewStatus = 'draft' | 'submitted' | 'changes-requested' | 'approved';
+
+/** What the tests list can be filtered by: a status, or a draft that waits for an admin or may go live. */
+export type TestListStatus = TestStatus | 'to-check' | 'approved';
+
 export interface TestSection {
   id: Id;
   name: string;

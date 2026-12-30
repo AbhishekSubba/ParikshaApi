@@ -82,7 +82,7 @@ export function TestsPage() {
       },
     },
     { id: 'registered', header: t('admin.tests.col.registered'), align: 'right', cell: (row) => <span className="tabular">{formatNumber(row.registered)}</span> },
-    { id: 'status', header: t('admin.tests.col.status'), cell: (row) => <TestStatusBadge status={row.status} /> },
+    { id: 'status', header: t('admin.tests.col.status'), cell: (row) => <TestStatusBadge status={row.status} review={row.reviewStatus} /> },
     { id: 'by', header: t('admin.tests.col.updatedBy'), cell: (row) => <span className="whitespace-nowrap">{row.updatedBy}</span> },
   ];
 
@@ -108,6 +108,8 @@ export function TestsPage() {
         options={[
           { value: 'all', label: t('admin.tests.status.all') },
           { value: 'draft', label: t('admin.tests.status.draft') },
+          { value: 'to-check', label: t('admin.tests.status.to-check') },
+          { value: 'approved', label: t('admin.tests.status.approved') },
           { value: 'scheduled', label: t('admin.tests.status.scheduled') },
           { value: 'live', label: t('admin.tests.status.live') },
           { value: 'ended', label: t('admin.tests.status.ended') },

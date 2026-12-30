@@ -11,10 +11,12 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { staffRoles } from '@/config/crm';
 import { inviteSchema, staffEditSchema, type InviteForm, type StaffEditForm } from '@/schemas/crm.schema';
-import type { StaffMember } from '@/types';
+import { useAuth } from '@/hooks/useAuth';
+import type { Id, StaffMember, StaffRole } from '@/types';
 import { Field } from '../../admin/components/Field';
 import { applyServerErrors } from '../../admin/lib/serverErrors';
-import { useInviteStaff, useRemoveStaff, useUpdateStaff } from '../queries';
+import { useInviteStaff, useRemoveStaff, useSetTeacherSubjects, useTeacherSubjects, useUpdateStaff } from '../queries';
+import { SubjectPicker } from './SubjectPicker';
 
 function FormError({ message }: { message: string | null }) {
   if (!message) return null;
@@ -25,9 +27,18 @@ function FormError({ message }: { message: string | null }) {
   );
 }
 
+/** Only the super admin makes someone an admin. The server refuses it too. */
+function useAssignableRoles(): readonly StaffRole[] {
+  const { user } = useAuth();
+  return user?.role === 'superadmin' ? staffRoles : staffRoles.filter((role) => role !== 'admin');
+}
+
 function InviteBody({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const invite = useInviteStaff();
+  const setSubjects = useSetTeacherSubjects();
+  const [subjects, chooseSubjects] = useState<Id[]>([]);
+  const roles = useAssignableRoles();
   const [formError, setFormError] = useState<string | null>(null);
   const {
     register,
@@ -43,6 +54,9 @@ function InviteBody({ onClose }: { onClose: () => void }) {
     invite.mutate(values, {
       onSuccess: (created) => {
         toast.success(t('crm.staff.invited', { name: created.name }));
+        if (values.role === 'teacher' && subjects.length > 0) {
+          setSubjects.mutate({ id: created.id, subjectIds: subjects }, { onError: () => toast.error(t('crm.staff.subjectsFailed')) });
+        }
         onClose();
       },
       onError: (error) => {
@@ -64,7 +78,7 @@ function InviteBody({ onClose }: { onClose: () => void }) {
         <Field id="staff-role" label={t('crm.staff.role')} error={errors.role?.message}>
           {(control) => (
             <Select {...control} {...register('role')}>
-              {staffRoles.map((item) => (
+              {roles.map((item) => (
                 <option key={item} value={item}>
                   {t(`crm.staff.roles.${item}`)}
                 </option>
@@ -79,6 +93,7 @@ function InviteBody({ onClose }: { onClose: () => void }) {
       <p role="note" className="rounded-xl bg-muted p-3 text-sm text-muted-foreground">
         {t(`crm.staff.roleNote.${role}`)}
       </p>
+      {role === 'teacher' ? <SubjectPicker value={subjects} onChange={chooseSubjects} /> : null}
       <FormError message={formError} />
       <DialogFooter className="gap-2 sm:gap-2">
         <Button variant="secondary" onClick={onClose} disabled={invite.isPending}>
@@ -96,6 +111,11 @@ function EditBody({ member, onClose }: { member: StaffMember; onClose: () => voi
   const { t } = useTranslation();
   const update = useUpdateStaff(member.id);
   const remove = useRemoveStaff();
+  const roles = useAssignableRoles();
+  const setSubjects = useSetTeacherSubjects();
+  const current = useTeacherSubjects(member.id, member.role === 'teacher');
+  /** Null until the person changes something: then the saved subjects are left alone. */
+  const [chosen, setChosen] = useState<Id[] | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
   const {
@@ -110,7 +130,15 @@ function EditBody({ member, onClose }: { member: StaffMember; onClose: () => voi
   function submit(values: StaffEditForm): void {
     setFormError(null);
     update.mutate(values, {
-      onSuccess: () => {
+      onSuccess: async () => {
+        if (values.role === 'teacher' && chosen) {
+          try {
+            await setSubjects.mutateAsync({ id: member.id, subjectIds: chosen });
+          } catch (error) {
+            setFormError(errorMessage(error));
+            return;
+          }
+        }
         toast.success(t('crm.staff.updated', { name: member.name }));
         onClose();
       },
@@ -143,7 +171,7 @@ function EditBody({ member, onClose }: { member: StaffMember; onClose: () => voi
           <Field id="staff-role" label={t('crm.staff.role')} error={errors.role?.message} hint={member.isYou ? t('crm.staff.ownRole') : undefined}>
             {(control) => (
               <Select {...control} disabled={member.isYou} {...register('role')}>
-                {staffRoles.map((item) => (
+                {roles.map((item) => (
                   <option key={item} value={item}>
                     {t(`crm.staff.roles.${item}`)}
                   </option>
@@ -158,6 +186,13 @@ function EditBody({ member, onClose }: { member: StaffMember; onClose: () => voi
         <p role="note" className="rounded-xl bg-muted p-3 text-sm text-muted-foreground">
           {t(`crm.staff.roleNote.${role}`)}
         </p>
+        {role === 'teacher' ? (
+          <SubjectPicker
+            value={chosen ?? (current.data ?? []).map((subject) => subject.id)}
+            onChange={setChosen}
+            disabled={member.role === 'teacher' && !current.data}
+          />
+        ) : null}
         <FormError message={formError} />
         <DialogFooter className="gap-2 sm:gap-2">
           {!member.isYou ? (

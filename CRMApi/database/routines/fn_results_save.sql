@@ -6,7 +6,8 @@
 --   p_questions [{"questionId":..,"sectionId":..,"outcome":"correct","marks":4,"counted":true,"timeSeconds":30,
 --                 "selectedKeys":["A"],"numericText":""}]
 -- The time taken is the time between the start and the submit, worked out here, not sent.
--- is_ranked says whether this is the student's FIRST submitted attempt on the test, the one that counts for ranks.
+-- is_ranked says whether this is the student's FIRST submitted attempt on the test, the one that counts for ranks. It is never
+-- true for a visitor who has not signed in.
 --
 -- code is ok, not_found or not_submitted.
 select app_drop_routine('fn_results_save');
@@ -46,7 +47,9 @@ begin
                                         from attempts a
                                         where a.test_id = v_attempt.test_id
                                           and a.student_id = v_attempt.student_id
-                                          and a.status = 'submitted');
+                                          and a.status = 'submitted')
+                -- A visitor who has not signed in sees a rank, but does not take a place from a student.
+                and not exists (select 1 from users g where g.id = v_attempt.student_id and g.role = 'Guest');
     v_time := greatest(0, extract(epoch from (v_attempt.submitted_at - v_attempt.started_at))::integer);
 
     insert into attempt_results as r (

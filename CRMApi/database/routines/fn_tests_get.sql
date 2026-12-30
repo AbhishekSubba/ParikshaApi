@@ -33,7 +33,11 @@ returns table (
     submit_grace_seconds integer,
     results_policy text,
     registered integer,
-    updated_by_name text)
+    updated_by_name text,
+    review_status text,
+    review_note text,
+    reviewed_by_name text,
+    submitted_at timestamptz)
 language plpgsql
 stable
 as $$
@@ -69,11 +73,16 @@ begin
            t.submit_grace_seconds::integer,
            t.results_policy,
            fn_test_registered_count(t.id),
-           coalesce(u.full_name, '')
+           coalesce(u.full_name, ''),
+           t.review_status,
+           t.review_note,
+           coalesce(rv.full_name, ''),
+           t.submitted_at
     from tests t
     join exams e on e.id = t.exam_id
     left join test_series s on s.id = t.series_id
     left join users u on u.id = coalesce(t.updated_by, t.created_by)
+    left join users rv on rv.id = t.reviewed_by
     where t.id = p_id
       and t.tenant_id = p_tenant_id
       and t.deleted_at is null;

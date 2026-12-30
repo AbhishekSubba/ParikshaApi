@@ -6,7 +6,7 @@ using Pariksha.Domain.Identity;
 
 namespace Pariksha.Api.Controllers;
 
-/// <summary>Limits a teacher to some subjects. A teacher with no subjects listed can use all of them.</summary>
+/// <summary>A teacher's own subjects. A teacher makes tests of these only, and none at all until they are chosen.</summary>
 [Route("api/v1/crm/staff/{id:guid}/subjects")]
 [Authorize(Policy = Permissions.ManageStaff)]
 public sealed class StaffSubjectsController : ApiControllerBase
@@ -22,7 +22,7 @@ public sealed class StaffSubjectsController : ApiControllerBase
     public async Task<IActionResult> Get(Guid id, CancellationToken cancellationToken) =>
         Respond(await _teacherSubjects.GetAsync(id, cancellationToken));
 
-    /// <summary>Replaces the list. Send an empty list to remove the limit.</summary>
+    /// <summary>Replaces the list. Send an empty list to clear it.</summary>
     [HttpPut]
     public async Task<IActionResult> Set(Guid id, [FromBody] SetTeacherSubjectsRequest request, CancellationToken cancellationToken) =>
         Respond(await _teacherSubjects.SetAsync(id, request, cancellationToken));

@@ -28,7 +28,7 @@ public sealed class SeriesServiceTests
         _currentUser.IsAuthenticated.Returns(true);
         _currentUser.UserId.Returns(TestData.AdminId);
         _currentUser.TenantId.Returns(TestData.TenantId);
-        _currentUser.Role.Returns(Roles.InstituteAdmin);
+        _currentUser.Role.Returns(Roles.Admin);
         _tenantContext.TenantId.Returns(TestData.TenantId);
         _tenantContext.Slug.Returns("kota-classes");
 

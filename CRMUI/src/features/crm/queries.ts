@@ -3,7 +3,7 @@ import { addLeadEvent, createLead, getLead, listCounsellors, listLeadEvents, lis
 import { completeFollowUp, getFollowUps, scheduleFollowUp } from '@/api/crmFollowUps.api';
 import { exportFees, getFeePlan, listFees, recordPayment, sendFeeReminder } from '@/api/crmFees.api';
 import { createCampaign, createTemplate, getWhatsAppOverview, updateTemplate } from '@/api/crmWhatsApp.api';
-import { inviteStaff, listStaff, removeStaff, updateStaff } from '@/api/crmStaff.api';
+import { getTeacherSubjects, inviteStaff, listStaff, listSubjectChoices, removeStaff, setTeacherSubjects, updateStaff } from '@/api/crmStaff.api';
 import type {
   AddLeadEventRequest,
   CreateCampaignRequest,
@@ -241,4 +241,20 @@ export function useUpdateStaff(id: Id) {
 export function useRemoveStaff() {
   const client = useQueryClient();
   return useMutation({ mutationFn: (id: Id) => removeStaff(id), onSuccess: () => refreshStaff(client) });
+}
+
+export function useSubjectChoices() {
+  return useQuery({ queryKey: ['crm', 'subject-choices'], queryFn: listSubjectChoices, staleTime: 5 * 60_000 });
+}
+
+export function useTeacherSubjects(id: Id, enabled: boolean) {
+  return useQuery({ queryKey: ['crm', 'teacher-subjects', id], queryFn: () => getTeacherSubjects(id), enabled });
+}
+
+export function useSetTeacherSubjects() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, subjectIds }: { id: Id; subjectIds: Id[] }) => setTeacherSubjects(id, subjectIds),
+    onSuccess: (saved, { id }) => client.setQueryData(['crm', 'teacher-subjects', id], saved),
+  });
 }

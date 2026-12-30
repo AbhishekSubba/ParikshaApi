@@ -160,6 +160,10 @@ public sealed class AttemptService : IAttemptService
                     return Errors.AlreadySubmitted;
                 case "empty":
                     return Errors.TestEmpty;
+                case "guest_limit":
+                    return Errors.GuestLimitReached;
+                case "guest_not_allowed":
+                    return Errors.GuestNotAllowed;
                 case "language":
                     return Errors.ValidationField("language", "This test is not offered in that language.");
                 default:

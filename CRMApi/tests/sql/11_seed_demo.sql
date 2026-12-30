@@ -30,7 +30,7 @@ end $$;
 do $$
 declare
   tc uuid := '00000000-0000-7000-8000-00000000d3a3'; adm uuid := '00000000-0000-7000-8000-00000000d3b3';
-  r record; today date := date '2026-12-05';
+  r record; today date := (now() at time zone 'Asia/Kolkata')::date;
 begin
   perform set_config('app.tenant_id', tc::text, true);
   select * into r from fn_seed_demo_data(tc, adm, today);
@@ -50,7 +50,7 @@ begin
 
   assert (select count(*) from tests where deleted_at is null) = 1;
   assert (select count(*) from test_questions) = 4, 'the four sample questions';
-  assert (select status from tests) = 'scheduled' and (select opens_at from tests) = (timestamp '2026-12-07 09:00' at time zone 'Asia/Kolkata');
+  assert (select status from tests) = 'scheduled' and (select opens_at from tests) = ((today + 2)::timestamp + interval '9 hours') at time zone 'Asia/Kolkata';
 
   -- every lead stage is on the board, and the follow-ups are dated from today
   assert (select count(distinct stage) from leads) = 5, 'new, contacted, demo-booked, negotiation, lost';
@@ -85,11 +85,11 @@ begin
   select count(*) into n_payments from payments;
   select count(*) into n_leads from leads;
 
-  select * into r from fn_seed_demo_data(tc, adm, date '2026-12-05');
+  select * into r from fn_seed_demo_data(tc, adm, (now() at time zone 'Asia/Kolkata')::date);
   assert r.code = 'already_seeded' and r.students = 0 and r.batches = 0 and r.leads = 0 and r.payments = 0 and r.tests = 0, r::text;
   assert (select count(*) from users where role = 'Student') = n_students and (select count(*) from payments) = n_payments and (select count(*) from leads) = n_leads;
 
-  select * into r from fn_seed_demo_data(tc, adm, date '2027-01-01');
+  select * into r from fn_seed_demo_data(tc, adm, (now() at time zone 'Asia/Kolkata')::date + 27);
   assert r.code = 'already_seeded', 'a later day changes nothing either';
 
   -- the other institutes saw none of it
@@ -109,7 +109,7 @@ declare
 begin
   perform set_config('app.tenant_id', ta::text, true);
   select count(*) into before_students from users where role = 'Student';
-  select * into r from fn_seed_demo_data(ta, u, date '2026-12-05');
+  select * into r from fn_seed_demo_data(ta, u, (now() at time zone 'Asia/Kolkata')::date);
   assert r.code = 'already_seeded', 'kota already has batches from the CRM tests: ' || r::text;
   assert (select count(*) from users where role = 'Student') = before_students;
 
@@ -118,12 +118,12 @@ begin
   perform 1 from fn_tenants_create(td,'empty-test','Empty Test','Empty Pvt','active','growth','i@e.in',null,'1 Rd',null,'Pune','27','411001',false,null,null,ad,'empty.admin@example.com','empty.admin@example.com','Empty Admin');
   perform set_config('app.platform', 'off', true);
   perform set_config('app.tenant_id', td::text, true);
-  select * into r from fn_seed_demo_data(td, gen_random_uuid(), date '2026-12-05');
+  select * into r from fn_seed_demo_data(td, gen_random_uuid(), (now() at time zone 'Asia/Kolkata')::date);
   assert r.code = 'no_staff', r::text;
   assert (select count(*) from batches) = 0 and (select count(*) from users where role = 'Student') = 0, 'nothing was made';
 
   -- the demo addresses belong to the first institute, so a second one gets nothing and keeps nothing
-  select * into r from fn_seed_demo_data(td, ad, date '2026-12-05');
+  select * into r from fn_seed_demo_data(td, ad, (now() at time zone 'Asia/Kolkata')::date);
   assert r.code = 'email_taken', r::text;
   assert (select count(*) from batches) = 0 and (select count(*) from users where role = 'Student') = 0 and (select count(*) from leads) = 0, 'it was all undone';
 
@@ -131,7 +131,7 @@ begin
   perform set_config('app.platform', 'on', true);
   update users set email = 'moved.' || email, email_key = 'moved.' || email_key where tenant_id = '00000000-0000-7000-8000-00000000d3a3' and role = 'Student';
   perform set_config('app.platform', 'off', true);
-  select * into r from fn_seed_demo_data(td, ad, date '2026-12-05');
+  select * into r from fn_seed_demo_data(td, ad, (now() at time zone 'Asia/Kolkata')::date);
   assert r.code = 'ok' and r.leads = 9 and r.tests = 0, 'no sample questions, so no test: ' || r::text;
   assert (select count(*) from leads where counsellor_id = ad) = 9;
 end $$;

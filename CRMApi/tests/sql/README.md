@@ -1,6 +1,6 @@
 # Database tests
 
-These test the stored routines, the constraints and the row-level security of Modules 1 to 8 against a real PostgreSQL.
+These test the stored routines, the constraints and the row-level security of Modules 1 to 9 against a real PostgreSQL.
 The C# unit tests (`dotnet test`) use fakes for the database, so this is the only place the SQL itself is checked.
 
 `run.sh` builds a throwaway database called `pariksha_test` (it refuses any name that does not end in `_test`), applies
@@ -32,7 +32,8 @@ PGPORT=5432 PG_ADMIN_PASSWORD=... PG_MIGRATOR_PASSWORD=... PG_APP_PASSWORD=... b
 | `09_messaging.sql` | Module 7: phone and ₹ formatting (Indian grouping), filling a template once from left to right, the six default templates, template create/update/review by WhatsApp (an answer applies only to the submission it is about), the campaign groups and who agreed, the details a template can use, campaign create/launch/cancel/start (a message is queued only for people who agreed and have every detail the template needs), the send queue (claim without double-taking, retry, finish, a stopped worker), one-off messages to a lead and fee reminders, delivery reports that only move forward, replies and STOP (switches off the lead and the student), and that messages, templates and replies are never deleted and never cross institutes |
 | `10_audit.sql` | Module 8: audit rows (the actor's name is looked up, the method is upper-cased, long text is cut), the list (newest first, filters by person, action prefix, kind of record, record and time, paging, a total), that one institute never sees or writes another's rows, that rows cannot be changed or deleted by an institute, the platform's own rows (no institute) and the cleanup of old rows |
 | `11_seed_demo.sql` | Module 8: the demo data (ten students, three batches, twelve payments with a receipt each, nine leads in every stage, two published series with a coupon, a test from the sample questions, the six WhatsApp templates), that a second call changes nothing, that other institutes are untouched, and the refusals (no staff, a demo address already used by another institute, all undone) |
+| `13_single_platform.sql` | Module 9: the platform row, checking tests (a teacher's change needs a new check, an approval counts for the version that was read, nothing goes live without approval), visitors (five papers, counted under a lock), deleting and restoring, teacher applications and their documents, who can make an Admin |
 | `12_routine_catalog.sql` | the list of routines the API builds its calls from (`fn_db_routines`): every routine has one signature and named `p_snake_case` arguments that cannot collide, the kind and defaults of known routines, and `fn_app_set_context` (which sets the institute for a transaction) |
 
 
-The tests build on each other and run in this order: 01, 02, 03, 05, 06, 07, 08, 09, 10, 11, 12, then 04 (which needs the data of the earlier ones).
+The tests build on each other and run in this order: 01, 02, 03, 05, 06, 07, 08, 09, 10, 11, 12, 13, then 04 (which needs the data of the earlier ones).

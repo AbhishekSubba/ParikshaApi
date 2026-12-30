@@ -71,7 +71,8 @@ app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseSerilogRequestLogging();
 app.UseCors(CorsPolicy);
 app.UseAuthentication();
-app.UseMiddleware<TenantResolutionMiddleware>();
+app.UseMiddleware<PlatformContextMiddleware>();
+app.UseMiddleware<AccountCheckMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();
 

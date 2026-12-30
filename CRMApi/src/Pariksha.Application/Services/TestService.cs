@@ -6,6 +6,7 @@ using Pariksha.Application.Mapping;
 using Pariksha.Application.Validators;
 using Pariksha.Domain.Assessment;
 using Pariksha.Domain.Content;
+using Pariksha.Domain.Identity;
 
 namespace Pariksha.Application.Services;
 
@@ -13,28 +14,34 @@ public sealed class TestService : ITestService
 {
     private readonly ITestRepository _tests;
     private readonly ISeriesRepository _series;
+    private readonly ITeacherSubjectRepository _teacherSubjects;
     private readonly ICurrentUser _currentUser;
     private readonly IClock _clock;
     private readonly IValidator<TestDraftDto> _draftValidator;
     private readonly IValidator<TestListQuery> _queryValidator;
     private readonly IValidator<AddQuestionsToTestRequest> _addValidator;
+    private readonly IValidator<RequestChangesRequest> _changesValidator;
 
     public TestService(
         ITestRepository tests,
         ISeriesRepository series,
+        ITeacherSubjectRepository teacherSubjects,
         ICurrentUser currentUser,
         IClock clock,
         IValidator<TestDraftDto> draftValidator,
         IValidator<TestListQuery> queryValidator,
-        IValidator<AddQuestionsToTestRequest> addValidator)
+        IValidator<AddQuestionsToTestRequest> addValidator,
+        IValidator<RequestChangesRequest> changesValidator)
     {
         _tests = tests;
         _series = series;
+        _teacherSubjects = teacherSubjects;
         _currentUser = currentUser;
         _clock = clock;
         _draftValidator = draftValidator;
         _queryValidator = queryValidator;
         _addValidator = addValidator;
+        _changesValidator = changesValidator;
     }
 
     // ------------------------------------------------------------------ Reading
@@ -78,16 +85,276 @@ public sealed class TestService : ITestService
         return await LoadAsync(tenantId, id, cancellationToken);
     }
 
+    public async Task<Result<MyTestSubjectsDto>> GetMySubjectsAsync(CancellationToken cancellationToken)
+    {
+        if (_currentUser.TenantId is not { } tenantId)
+        {
+            return Errors.TenantRequired;
+        }
+
+        var own = await OwnSubjectsAsync(tenantId, cancellationToken);
+        return new MyTestSubjectsDto { All = own is null, Subjects = own?.Select(subject => subject.ToDto()).ToList() ?? [] };
+    }
+
     // ------------------------------------------------------------------ Writing
 
     public Task<Result<TestDetailDto>> CreateAsync(SaveTestRequest request, CancellationToken cancellationToken) =>
-        SaveAsync(null, request?.Test, schedule: false, cancellationToken);
+        SaveAsync(null, request?.Test, cancellationToken);
 
     public Task<Result<TestDetailDto>> UpdateAsync(Guid id, SaveTestRequest request, CancellationToken cancellationToken) =>
-        SaveAsync(id, request?.Test, schedule: false, cancellationToken);
+        SaveAsync(id, request?.Test, cancellationToken);
 
-    public Task<Result<TestDetailDto>> ScheduleAsync(Guid? id, ScheduleTestRequest request, CancellationToken cancellationToken) =>
-        SaveAsync(id, request?.Test, schedule: true, cancellationToken);
+    // ------------------------------------------------------------------ From draft to live
+
+    public async Task<Result<TestDetailDto>> SubmitAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var opened = await OpenForStepAsync(id, cancellationToken);
+        if (opened.IsFailure)
+        {
+            return opened.Error;
+        }
+
+        var (tenantId, userId, test, sections, questions) = opened.Value;
+        if (await MissingAsync(tenantId, test, sections, questions, cancellationToken) is { } missing)
+        {
+            return missing;
+        }
+
+        return await StepAsync(tenantId, id, _tests.ReviewAsync(tenantId, userId, id, ReviewActions.Submit, null, _clock.UtcNow, null, cancellationToken), cancellationToken);
+    }
+
+    public async Task<Result<TestDetailDto>> ApproveAsync(Guid id, ApproveTestRequest request, CancellationToken cancellationToken)
+    {
+        if (!Roles.IsAdmin(_currentUser.Role))
+        {
+            return Errors.Forbidden;
+        }
+
+        // Without the version the Admin has read, nobody knows what is being approved.
+        if (request?.SubmittedAt is not { } submittedAt)
+        {
+            return Errors.TestChanged;
+        }
+
+        var opened = await OpenForStepAsync(id, cancellationToken);
+        if (opened.IsFailure)
+        {
+            return opened.Error;
+        }
+
+        // A question can be archived after the test was sent, so it is looked at again.
+        var (tenantId, userId, test, sections, questions) = opened.Value;
+        if (await MissingAsync(tenantId, test, sections, questions, cancellationToken) is { } missing)
+        {
+            return missing;
+        }
+
+        return await StepAsync(tenantId, id, _tests.ReviewAsync(tenantId, userId, id, ReviewActions.Approve, null, _clock.UtcNow, submittedAt, cancellationToken), cancellationToken);
+    }
+
+    public async Task<Result<TestDetailDto>> RequestChangesAsync(Guid id, RequestChangesRequest request, CancellationToken cancellationToken)
+    {
+        if (!Roles.IsAdmin(_currentUser.Role))
+        {
+            return Errors.Forbidden;
+        }
+
+        if (_currentUser.TenantId is not { } tenantId || _currentUser.UserId is not { } userId)
+        {
+            return Errors.TenantRequired;
+        }
+
+        request ??= new RequestChangesRequest();
+        if (await _changesValidator.CheckAsync(request, cancellationToken) is { } invalid)
+        {
+            return invalid;
+        }
+
+        return await StepAsync(
+            tenantId, id, _tests.ReviewAsync(tenantId, userId, id, ReviewActions.RequestChanges, request.Note.Trim(), _clock.UtcNow, null, cancellationToken), cancellationToken);
+    }
+
+    public async Task<Result<TestDetailDto>> PublishAsync(Guid id, PublishTestRequest request, CancellationToken cancellationToken)
+    {
+        request ??= new PublishTestRequest();
+
+        var opened = await OpenForStepAsync(id, cancellationToken);
+        if (opened.IsFailure)
+        {
+            return opened.Error;
+        }
+
+        var (tenantId, userId, test, sections, questions) = opened.Value;
+        if (test.ReviewStatus != ReviewStatuses.Approved)
+        {
+            return Errors.TestNotApproved;
+        }
+
+        if (await MissingAsync(tenantId, test, sections, questions, cancellationToken) is { } missing)
+        {
+            return missing;
+        }
+
+        var now = _clock.UtcNow;
+        var opensAt = request.OpensAt is { } wanted && wanted > now ? wanted : now;
+        if (request.ClosesAt is { } closesAt && closesAt < opensAt.AddMinutes(test.DurationMinutes))
+        {
+            return Errors.ValidationField("closesAt", "Leave enough time for one whole attempt before the test closes.");
+        }
+
+        if (request.ClosesAt is null && test.ResultsPolicy == ResultsPolicies.AfterWindow)
+        {
+            return Errors.ValidationField("closesAt", "Results of this test come out when it closes, so choose a closing time.");
+        }
+
+        return await StepAsync(tenantId, id, _tests.PublishAsync(tenantId, userId, id, opensAt, request.ClosesAt, now, cancellationToken), cancellationToken);
+    }
+
+    public async Task<Result<TestDetailDto>> CloseAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (_currentUser.TenantId is not { } tenantId || _currentUser.UserId is not { } userId)
+        {
+            return Errors.TenantRequired;
+        }
+
+        var test = await _tests.GetAsync(tenantId, id, cancellationToken);
+        if (test is null)
+        {
+            return Errors.TestNotFound;
+        }
+
+        var sections = await _tests.GetSectionsAsync(tenantId, id, cancellationToken);
+        if (RefusalFor(await OwnSubjectsAsync(tenantId, cancellationToken), test.Family, sections.Select(section => section.SubjectName)) is { } refusal)
+        {
+            return refusal;
+        }
+
+        return await StepAsync(tenantId, id, _tests.CloseAsync(tenantId, userId, id, _clock.UtcNow, cancellationToken), cancellationToken);
+    }
+
+    private sealed record OpenedTest(
+        Guid TenantId, Guid UserId, TestRecord Test, IReadOnlyList<TestSectionRecord> Sections, IReadOnlyList<TestQuestionRecord> Questions);
+
+    /// <summary>Loads a test that students cannot see yet, for someone who may work on it.</summary>
+    private async Task<Result<OpenedTest>> OpenForStepAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (_currentUser.TenantId is not { } tenantId || _currentUser.UserId is not { } userId)
+        {
+            return Errors.TenantRequired;
+        }
+
+        var test = await _tests.GetAsync(tenantId, id, cancellationToken);
+        if (test is null)
+        {
+            return Errors.TestNotFound;
+        }
+
+        var sections = await _tests.GetSectionsAsync(tenantId, id, cancellationToken);
+        if (RefusalFor(await OwnSubjectsAsync(tenantId, cancellationToken), test.Family, sections.Select(section => section.SubjectName)) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (TestStatuses.IsLocked(test.Status))
+        {
+            return Errors.TestLocked;
+        }
+
+        return new OpenedTest(tenantId, userId, test, sections, await _tests.GetQuestionsAsync(tenantId, id, cancellationToken));
+    }
+
+    private async Task<Result<TestDetailDto>> StepAsync(Guid tenantId, Guid id, Task<Result> step, CancellationToken cancellationToken)
+    {
+        var done = await step;
+        return done.IsSuccess ? await LoadAsync(tenantId, id, cancellationToken) : done.Error;
+    }
+
+    /// <summary>TEST_NOT_READY with everything a saved test still lacks, or null when it is complete.</summary>
+    private async Task<Error?> MissingAsync(
+        Guid tenantId, TestRecord test, IReadOnlyList<TestSectionRecord> sections, IReadOnlyList<TestQuestionRecord> questions, CancellationToken cancellationToken)
+    {
+        var progress = sections
+            .OrderBy(section => section.DisplayOrder)
+            .Select(section => new SectionProgress(
+                section.Name, section.QuestionCount, questions.Count(question => question.SectionId == section.Id), section.DurationMinutes))
+            .ToList();
+        var blockers = TestReadiness
+            .Blockers(new ReadinessInput(test.Name, test.SeriesId, test.DurationMinutes, test.Languages.Length, test.TimingMode, progress))
+            .ToList();
+
+        if (sections.Count == 0)
+        {
+            blockers.Add("Add a section with questions.");
+        }
+
+        AddUnpublished(blockers, questions.Count(question => question.Status != QuestionStatuses.Published));
+
+        if (test.AccessMode == AccessModes.Batches && (await _tests.GetBatchIdsAsync(tenantId, test.Id, cancellationToken)).Count == 0)
+        {
+            blockers.Add("Choose at least one batch, or open the test to the whole series.");
+        }
+
+        return blockers.Count > 0 ? Errors.TestNotReady(blockers) : null;
+    }
+
+    private static void AddUnpublished(List<string> blockers, int unpublished)
+    {
+        if (unpublished > 0)
+        {
+            blockers.Add(unpublished == 1
+                ? "1 question in this test is not published. Publish it or remove it from the test."
+                : $"{unpublished} questions in this test are not published. Publish them or remove them from the test.");
+        }
+    }
+
+    // ------------------------------------------------------------------ A teacher's own subjects
+
+    /// <summary>The subjects a teacher was given, or null for an Admin or the SuperAdmin, who may work on every test.</summary>
+    private async Task<IReadOnlyList<TeacherSubjectRecord>?> OwnSubjectsAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        if (Roles.IsAdmin(_currentUser.Role))
+        {
+            return null;
+        }
+
+        return _currentUser.UserId is { } userId ? await _teacherSubjects.ListAsync(tenantId, userId, cancellationToken) : [];
+    }
+
+    /// <summary>
+    /// A teacher works on tests in which every section takes one of their own subjects. Null means that they may. A teacher whose subjects
+    /// were never chosen may not work on any test yet: "every subject" has to be somebody's decision.
+    /// </summary>
+    private static Error? RefusalFor(IReadOnlyList<TeacherSubjectRecord>? own, string family, IEnumerable<string> sectionSubjects)
+    {
+        if (own is null)
+        {
+            return null;
+        }
+
+        if (own.Count == 0)
+        {
+            return Errors.NoSubjectsYet;
+        }
+
+        var inFamily = own.Where(subject => subject.Family == family).ToList();
+        return inFamily.Count > 0 && sectionSubjects.All(section => inFamily.Any(subject => ExamPatterns.SectionAccepts(section, subject.Name)))
+            ? null
+            : Errors.TestNotYourSubject;
+    }
+
+    /// <summary>A General Studies section takes any subject, so the questions themselves are looked at too.</summary>
+    private static bool AllOwnQuestions(IReadOnlyList<TeacherSubjectRecord>? own, IEnumerable<QuestionInfo> questions) =>
+        own is null || questions.All(question => own.Any(subject =>
+            subject.Family == question.Family && string.Equals(subject.Name, question.SubjectName, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>
+    /// Where a test stands after someone changed it. An Admin's change keeps it where it was, because an Admin is who checks. A teacher's
+    /// change to a test that was sent or approved starts the checking again. A note about changes stays until the test is sent again.
+    /// </summary>
+    private string ReviewAfterChange(string? current) =>
+        current is null ? ReviewStatuses.Draft
+        : Roles.IsAdmin(_currentUser.Role) || current == ReviewStatuses.ChangesRequested ? current
+        : ReviewStatuses.Draft;
 
     public async Task<Result<AddQuestionsToTestResult>> AddQuestionsAsync(Guid id, AddQuestionsToTestRequest request, CancellationToken cancellationToken)
     {
@@ -117,8 +384,18 @@ public sealed class TestService : ITestService
         }
 
         var sections = await _tests.GetSectionsAsync(tenantId, id, cancellationToken);
+        var own = await OwnSubjectsAsync(tenantId, cancellationToken);
+        if (RefusalFor(own, test.Family, sections.Select(section => section.SubjectName)) is { } refusal)
+        {
+            return refusal;
+        }
+
         var inTest = await _tests.GetQuestionsAsync(tenantId, id, cancellationToken);
         var found = (await _tests.GetQuestionInfoAsync(tenantId, request.QuestionIds, cancellationToken)).ToDictionary(question => question.Id);
+        if (!AllOwnQuestions(own, found.Values))
+        {
+            return Errors.TestNotYourSubject;
+        }
 
         var taken = inTest.Select(question => question.Id).ToHashSet();
         var filled = sections.ToDictionary(section => section.Id, section => inTest.Count(question => question.SectionId == section.Id));
@@ -182,13 +459,15 @@ public sealed class TestService : ITestService
                 .Select(section => new SectionProgress(section.Name, section.QuestionCount, filled[section.Id], section.DurationMinutes))
                 .ToList();
             var ready = TestReadiness.IsReady(
-                new ReadinessInput(test.Name, test.SeriesId, test.OpensAt, test.DurationMinutes, test.Languages.Length, test.TimingMode, progress),
-                _clock.UtcNow);
+                new ReadinessInput(test.Name, test.SeriesId, test.DurationMinutes, test.Languages.Length, test.TimingMode, progress));
 
-            // A scheduled test stays scheduled only while nothing is missing.
-            var status = test.StoredStatus == TestStatuses.Scheduled && ready ? TestStatuses.Scheduled : TestStatuses.Draft;
+            // A scheduled test stays scheduled only while nothing is missing and it is still approved.
+            var review = ReviewAfterChange(test.ReviewStatus);
+            var status = test.StoredStatus == TestStatuses.Scheduled && ready && review == ReviewStatuses.Approved
+                ? TestStatuses.Scheduled
+                : TestStatuses.Draft;
 
-            var saved = await _tests.AddQuestionsAsync(tenantId, userId, id, sectionIds, questionIds, status, cancellationToken);
+            var saved = await _tests.AddQuestionsAsync(tenantId, userId, id, sectionIds, questionIds, status, Roles.IsAdmin(_currentUser.Role) ? null : review, cancellationToken);
             if (saved.IsFailure)
             {
                 return saved.Error;
@@ -207,7 +486,7 @@ public sealed class TestService : ITestService
 
     // ------------------------------------------------------------------ Saving a test
 
-    private async Task<Result<TestDetailDto>> SaveAsync(Guid? id, TestDraftDto? input, bool schedule, CancellationToken cancellationToken)
+    private async Task<Result<TestDetailDto>> SaveAsync(Guid? id, TestDraftDto? input, CancellationToken cancellationToken)
     {
         if (_currentUser.TenantId is not { } tenantId || _currentUser.UserId is not { } userId)
         {
@@ -223,6 +502,12 @@ public sealed class TestService : ITestService
         }
 
         var pattern = ExamPatterns.Find(draft.Exam)!;
+
+        var own = await OwnSubjectsAsync(tenantId, cancellationToken);
+        if (RefusalFor(own, pattern.Family, draft.Sections.Select(section => section.Subject)) is { } refusal)
+        {
+            return refusal;
+        }
 
         TestRecord? existing = null;
         var existingSectionIds = new HashSet<Guid>();
@@ -240,7 +525,13 @@ public sealed class TestService : ITestService
                 return Errors.TestLocked;
             }
 
-            existingSectionIds = (await _tests.GetSectionsAsync(tenantId, existingId, cancellationToken)).Select(section => section.Id).ToHashSet();
+            var existingSections = await _tests.GetSectionsAsync(tenantId, existingId, cancellationToken);
+            if (RefusalFor(own, existing.Family, existingSections.Select(section => section.SubjectName)) is { } notYours)
+            {
+                return notYours;
+            }
+
+            existingSectionIds = existingSections.Select(section => section.Id).ToHashSet();
             existingBatchIds = await _tests.GetBatchIdsAsync(tenantId, existingId, cancellationToken);
         }
 
@@ -273,12 +564,16 @@ public sealed class TestService : ITestService
             return Errors.Validation(problems);
         }
 
-        var now = _clock.UtcNow;
+        if (!AllOwnQuestions(own, found.Values))
+        {
+            return Errors.TestNotYourSubject;
+        }
+
         var progress = draft.Sections
             .Select(section => new SectionProgress(section.Name, section.QuestionCount, section.QuestionIds.Count, section.DurationMinutes))
             .ToList();
         var blockers = TestReadiness
-            .Blockers(new ReadinessInput(draft.Name, seriesId, draft.OpensAt, draft.DurationMinutes, draft.Languages.Count, draft.TimingMode, progress), now)
+            .Blockers(new ReadinessInput(draft.Name, seriesId, draft.DurationMinutes, draft.Languages.Count, draft.TimingMode, progress))
             .ToList();
 
         var accessMode = draft.AccessMode ?? existing?.AccessMode ?? AccessModes.Series;
@@ -286,29 +581,19 @@ public sealed class TestService : ITestService
             ? (draft.BatchIds ?? existingBatchIds).Distinct().ToList()
             : [];
 
-        if (schedule)
+        AddUnpublished(blockers, requestedIds.Count(questionId => found[questionId].Status != QuestionStatuses.Published));
+        if (accessMode == AccessModes.Batches && batchIds.Count == 0)
         {
-            var unpublished = requestedIds.Count(questionId => found[questionId].Status != QuestionStatuses.Published);
-            if (unpublished > 0)
-            {
-                blockers.Add(unpublished == 1
-                    ? "1 question in this test is not published. Publish it or remove it from the test."
-                    : $"{unpublished} questions in this test are not published. Publish them or remove them from the test.");
-            }
-
-            if (accessMode == AccessModes.Batches && batchIds.Count == 0)
-            {
-                blockers.Add("Choose at least one batch, or open the test to the whole series.");
-            }
-
-            if (blockers.Count > 0)
-            {
-                return Errors.TestNotReady(blockers);
-            }
+            blockers.Add("Choose at least one batch, or open the test to the whole series.");
         }
 
-        // A scheduled test stays scheduled while it is complete, and goes back to draft when a change leaves it short.
-        var status = schedule || (existing?.StoredStatus == TestStatuses.Scheduled && blockers.Count == 0)
+        // A scheduled test stays scheduled while it is complete and approved, and goes back to draft otherwise.
+        var review = ReviewAfterChange(existing?.ReviewStatus);
+        var staysScheduled = existing?.StoredStatus == TestStatuses.Scheduled
+            && blockers.Count == 0
+            && review == ReviewStatuses.Approved
+            && draft.OpensAt > _clock.UtcNow;
+        var status = staysScheduled
             ? TestStatuses.Scheduled
             : TestStatuses.Draft;
 
@@ -342,7 +627,7 @@ public sealed class TestService : ITestService
             pattern.MarksForQuestions(questionCount),
             status,
             draft.OpensAt,
-            TestWindow.ClosesAt(draft.OpensAt, draft.DurationMinutes, draft.ClosesAt),
+            TestWindow.ClosesAt(draft.OpensAt, draft.DurationMinutes, draft.ClosesAt ?? existing?.ClosesAt),
             draft.EndAtWindowClose ?? existing?.EndAtWindowClose ?? false,
             accessMode,
             draft.Languages,
@@ -356,7 +641,8 @@ public sealed class TestService : ITestService
             draft.MaxAttempts ?? existing?.MaxAttempts ?? 1,
             draft.ResultsPolicy ?? existing?.ResultsPolicy ?? ResultsPolicies.Immediate,
             sections,
-            batchIds);
+            batchIds,
+            review);
 
         var saved = await _tests.SaveAsync(tenantId, userId, write, cancellationToken);
         if (saved.IsFailure)
@@ -379,7 +665,10 @@ public sealed class TestService : ITestService
         var questions = await _tests.GetQuestionsAsync(tenantId, id, cancellationToken);
         var batchIds = await _tests.GetBatchIdsAsync(tenantId, id, cancellationToken);
 
-        return test.ToDto(sections, questions, batchIds);
+        var own = await OwnSubjectsAsync(tenantId, cancellationToken);
+        var canEdit = RefusalFor(own, test.Family, sections.Select(section => section.SubjectName)) is null;
+
+        return test.ToDto(sections, questions, batchIds, canEdit);
     }
 
     /// <summary>

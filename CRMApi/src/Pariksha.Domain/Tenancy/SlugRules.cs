@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace Pariksha.Domain.Tenancy;
 
 /// <summary>
-/// The slug names an institute in the X-Tenant header and in the Razorpay webhook URL, so it is
+/// The slug names an institute in the Razorpay webhook URL, so it is
 /// lower case letters, digits and hyphens, 3 to 40 characters, and cannot be changed later.
 /// </summary>
 public static partial class SlugRules

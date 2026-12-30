@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, CheckCircle2, Lock, PlayCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import { errorMessage } from '@/api/errors';
+import { errorMessage, isApiError } from '@/api/errors';
 import { paths } from '@/app/paths';
 import { Logo } from '@/components/common/Logo';
 import { QueryState } from '@/components/common/QueryState';
@@ -14,8 +14,12 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { env } from '@/config/env';
+import { GuestNotice } from '@/features/guest/GuestNotice';
+import { useGuest } from '@/features/guest/queries';
 import { useProfile } from '@/features/student/queries';
+import { useAuth } from '@/hooks/useAuth';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useExitPath } from '@/hooks/useExitPath';
 import { formatDateTime } from '@/lib/format';
 import type { QuestionLanguage, TestBrief } from '@/types';
 import { InstructionsBody } from './components/InstructionsBody';
@@ -67,6 +71,33 @@ function ResumeCard({ attemptId }: { attemptId: string }) {
   );
 }
 
+/** The test cannot be started, and why. A test that has not opened yet can be opened early on the demo. */
+function CannotStartCard({ brief }: { brief: TestBrief }) {
+  const { t } = useTranslation();
+  const { user } = useAuth();
+  const location = useLocation();
+  if (brief.reason === 'not_open_yet') return <NotOpenCard brief={brief} />;
+  const needsSignIn = !user && brief.reason === 'not_entitled';
+
+  return (
+    <Card className="flex flex-col gap-3 p-4 sm:p-5">
+      <p className="flex items-start gap-2.5 text-sm font-medium">
+        <Lock className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {t(needsSignIn ? 'exam.instructions.cannot.signIn' : `exam.instructions.cannot.${brief.reason}`, { defaultValue: t('exam.instructions.cannot.other') })}
+      </p>
+      <Button asChild size="lg">
+        {needsSignIn ? (
+          <Link to={paths.login} state={{ from: location.pathname }}>
+            {t('guest.signIn')}
+          </Link>
+        ) : (
+          <Link to={paths.seriesList}>{t('exam.instructions.cannot.browse')}</Link>
+        )}
+      </Button>
+    </Card>
+  );
+}
+
 /** The test has not opened. The button is off, and on the demo it can be opened early. */
 function NotOpenCard({ brief }: { brief: TestBrief }) {
   const { t } = useTranslation();
@@ -100,7 +131,10 @@ function NotOpenCard({ brief }: { brief: TestBrief }) {
 function StartCard({ brief }: { brief: TestBrief }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const profile = useProfile();
+  const { user } = useAuth();
+  const profile = useProfile(Boolean(user));
+  const guest = useGuest();
+  const noPapersLeft = !user && guest.data !== undefined && guest.data.used >= guest.data.limit;
   const start = useStartAttempt(brief.testId);
   const [agreed, setAgreed] = useState(false);
   const [picked, setPicked] = useState<QuestionLanguage | undefined>(undefined);
@@ -111,10 +145,19 @@ function StartCard({ brief }: { brief: TestBrief }) {
 
   const begin = (): void => {
     start.mutate(language, {
-      onSuccess: ({ attemptId }) => navigate(paths.student.attempt(attemptId)),
-      onError: (error) => toast.error(errorMessage(error)),
+      onSuccess: ({ attemptId }) => {
+        // One more paper counts for this browser.
+        void guest.refetch();
+        navigate(paths.student.attempt(attemptId));
+      },
+      onError: (error) => {
+        if (isApiError(error) && error.code === 'GUEST_LIMIT_REACHED') void guest.refetch();
+        toast.error(errorMessage(error));
+      },
     });
   };
+
+  if (noPapersLeft) return null;
 
   return (
     <Card className="flex flex-col gap-4 p-4 sm:p-5">
@@ -160,6 +203,7 @@ function InstructionsContent({ brief }: { brief: TestBrief }) {
       </div>
 
       <InstructionsBody data={instructionsFromBrief(brief)} />
+      <GuestNotice />
 
       {brief.finished ? (
         <FinishedCard attemptId={brief.attemptId} />
@@ -168,7 +212,7 @@ function InstructionsContent({ brief }: { brief: TestBrief }) {
       ) : brief.canStart ? (
         <StartCard brief={brief} />
       ) : (
-        <NotOpenCard brief={brief} />
+        <CannotStartCard brief={brief} />
       )}
     </div>
   );
@@ -181,6 +225,8 @@ function InstructionsContent({ brief }: { brief: TestBrief }) {
 export function InstructionsPage() {
   const { t } = useTranslation();
   const { testId } = useParams<{ testId: string }>();
+  const { user } = useAuth();
+  const exit = useExitPath();
   const query = useTestBrief(testId);
   useDocumentTitle(query.data?.name ?? t('exam.instructions.title'));
 
@@ -188,9 +234,9 @@ export function InstructionsPage() {
     <div className="min-h-dvh bg-background">
       <header className="sticky top-0 z-30 border-b bg-card">
         <div className="mx-auto flex max-w-2xl items-center gap-2 px-4 py-2">
-          <Logo to={paths.student.dashboard} />
+          <Logo to={user ? paths.student.dashboard : paths.landing} />
           <Button asChild variant="ghost" className="ml-auto">
-            <Link to={paths.student.mySeries}>
+            <Link to={exit}>
               <ArrowLeft aria-hidden="true" />
               {t('exam.instructions.back')}
             </Link>

@@ -8,14 +8,15 @@ returns table (
     kind text,
     opens_at timestamptz,
     question_count integer,
-    duration_minutes integer)
+    duration_minutes integer,
+    closes_at timestamptz)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select t.id, t.name, t.kind, t.opens_at, t.question_count::integer, t.duration_minutes::integer
+    select t.id, t.name, t.kind, t.opens_at, t.question_count::integer, t.duration_minutes::integer, t.closes_at
     from tests t
     where t.tenant_id = p_tenant_id
       and t.series_id = p_series_id

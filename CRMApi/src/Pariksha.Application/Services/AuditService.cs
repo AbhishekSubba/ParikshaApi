@@ -7,7 +7,6 @@ using Pariksha.Application.Mapping;
 using Pariksha.Application.Validators;
 using Pariksha.Domain.Auditing;
 using Pariksha.Domain.Crm;
-using Pariksha.Domain.Identity;
 
 namespace Pariksha.Application.Services;
 
@@ -49,9 +48,8 @@ public sealed class AuditService : IAuditService
                 return;
             }
 
-            // Staff belong to an institute. The platform owner belongs to none, and that is the only person without one.
             var tenantId = _currentUser.TenantId;
-            if (tenantId is null && role != Roles.SuperAdmin)
+            if (tenantId is null)
             {
                 return;
             }
@@ -85,9 +83,8 @@ public sealed class AuditService : IAuditService
 
     public async Task<Result<PagedResult<AuditEntryDto>>> ListAsync(AuditQuery query, CancellationToken cancellationToken)
     {
-        // The institute's admin sees the institute's log. The platform owner has no institute and sees the platform's own.
         var tenantId = _currentUser.TenantId;
-        if (tenantId is null && _currentUser.Role != Roles.SuperAdmin)
+        if (tenantId is null)
         {
             return Errors.TenantRequired;
         }

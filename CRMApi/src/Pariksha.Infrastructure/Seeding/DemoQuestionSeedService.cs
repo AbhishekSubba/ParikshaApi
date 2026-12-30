@@ -8,14 +8,12 @@ using Pariksha.Domain.Identity;
 namespace Pariksha.Infrastructure.Seeding;
 
 /// <summary>
-/// Puts a few sample questions into the demo institute, once. It runs after the subjects and topics exist,
-/// and only when demo data is on (never in Production). It does nothing when the institute already has
-/// questions, so starting the API many times changes nothing after the first.
+/// Puts a few sample questions, once. It runs after the subjects and topics exist,
+/// and only when demo data is on (never in Production). It does nothing when there are
+/// questions already, so starting the API many times changes nothing after the first.
 /// </summary>
 public sealed class DemoQuestionSeedService : IHostedService
 {
-    private const string DemoSlug = "demo-institute";
-
     private readonly IServiceScopeFactory _scopes;
     private readonly SeedOptions _options;
     private readonly IHostEnvironment _environment;
@@ -48,7 +46,7 @@ public sealed class DemoQuestionSeedService : IHostedService
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // Sample questions are a convenience, so a problem here must not stop the API.
-            _logger.LogWarning(exception, "Could not add the sample questions to the demo institute. The API keeps starting.");
+            _logger.LogWarning(exception, "Could not add the sample questions. The API keeps starting.");
         }
     }
 
@@ -56,7 +54,7 @@ public sealed class DemoQuestionSeedService : IHostedService
 
     private async Task SeedAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
-        var tenant = await services.GetRequiredService<ITenantRepository>().GetBySlugAsync(DemoSlug, cancellationToken);
+        var tenant = await services.GetRequiredService<ITenantRepository>().GetPlatformAsync(cancellationToken);
         if (tenant is null)
         {
             return;
@@ -99,6 +97,6 @@ public sealed class DemoQuestionSeedService : IHostedService
             }
         }
 
-        _logger.LogInformation("Added {Count} sample questions to the demo institute '{Slug}'.", added, DemoSlug);
+        _logger.LogInformation("Added {Count} sample questions.", added);
     }
 }

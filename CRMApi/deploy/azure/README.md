@@ -28,8 +28,7 @@ A starter setup for UAT and for a first production launch. It uses small, always
 
 ## Read this first
 
-- **Nobody can sign in on a live deployment yet.** The React app's Google sign-in button is not built. In Production the API does not offer the development login (it exists only when `ASPNETCORE_ENVIRONMENT=Development`, and you must never run Development on the internet). You can finish this whole guide and see the API, the database and the pages working, but real sign-in needs the Google button first.
-- **One React build serves one institute.** `VITE_TENANT_SLUG` is baked into the build. Picking the institute from the web address (one subdomain per institute) is not built yet.
+- **Set up Google sign-in.** The React app has a Google sign-in button, shown when it is built with `VITE_GOOGLE_CLIENT_ID`. It has not been tried with a real client id yet, so test it first. In Production the API does not offer the development login, and you must never run Development on the internet.
 - **Start with one API instance.** Redis is switched off in this setup. Two or more instances need Redis first (see "Later").
 - I wrote these steps from Azure's documented behaviour. I tested the database scripts on a local PostgreSQL 16 with a non-superuser admin, and checked the workflow files for syntax. I could not run the `az` commands or the workflows, so the first run may need a small fix. If a command fails, paste its error to me.
 
@@ -138,9 +137,8 @@ On your PC, in pgAdmin. Add three server connections to `PG.postgres.database.az
 | 1 | `pariksha_admin` (the password from step 3) | `database/hosted/01_roles_and_schema_hosted.sql` | First replace the two `CHANGE_ME` with passwords of your own (letters and digits). Keep the `pariksha_app` one for step 7. |
 | 2 | `pariksha_migrator` | `database/02_tables.sql` | Once, on the empty database. |
 | 3 | `pariksha_migrator` | `database/03_routines.sql` | Safe to run again whenever a routine changes. |
-| 4 | `pariksha_migrator` | `database/hosted/04_first_institute.sql` | First fill in the institute's details at the top (see the comments in the file). |
 
-Do not commit the files with passwords or real details in them. Check afterwards with `select count(*) from tenants;` (1 row) and `select slug, status from tenants;`.
+Do not commit the files with passwords or real details in them. The API makes the one platform row by itself on its first start. The first person who can sign in as staff is `Seed__SuperAdminEmail`.
 
 The hosted step 1 is the same as `database/01_roles_and_schema.sql` plus one thing: a hosted server gives you an admin login that is not a superuser, so the script first makes that admin a member of the two roles it creates. I ran steps 1 to 4 against a PostgreSQL 16 whose admin was not a superuser. If step 1 prints a WARNING about the `public` schema, follow what it says.
 
@@ -253,7 +251,7 @@ In GitHub, open your repository > **Settings > Secrets and variables > Actions**
 | Secrets | `AZURE_STATIC_WEB_APPS_API_TOKEN` | the SWA token |
 | Variables | `ACR_NAME`, `API_APP_NAME` | from the echo lines |
 | Variables | `VITE_API_BASE_URL` | from the echo line |
-| Variables | `VITE_TENANT_SLUG` | the slug you used in `04_first_institute.sql` |
+| Variables | `VITE_GOOGLE_CLIENT_ID` | your Google client id, the same as `Google__ClientId` in the API |
 
 ## 11. Put the code on GitHub and deploy
 

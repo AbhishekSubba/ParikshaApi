@@ -1,4 +1,4 @@
--- Replaces the subjects a teacher is limited to. An empty list removes the limit. Ids that are not
+-- Replaces the subjects a teacher is limited to. With an empty list the teacher can edit nothing until subjects are chosen. Ids that are not
 -- subjects of this institute are ignored, and the function returns the subjects that were saved, so the
 -- service can tell when some were ignored.
 select app_drop_routine('fn_teacher_subjects_replace');

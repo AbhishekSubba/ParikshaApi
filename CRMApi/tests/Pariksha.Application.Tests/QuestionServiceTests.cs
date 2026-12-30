@@ -91,7 +91,7 @@ public sealed class QuestionServiceTests
         _currentUser.IsAuthenticated.Returns(true);
         _currentUser.UserId.Returns(userId);
         _currentUser.TenantId.Returns(tenantId);
-        _currentUser.Role.Returns(Roles.InstituteAdmin);
+        _currentUser.Role.Returns(Roles.Admin);
     }
 
     private void LimitedTo(params Guid[] subjects) =>

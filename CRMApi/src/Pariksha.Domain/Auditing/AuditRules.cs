@@ -76,7 +76,7 @@ public static class AuditRules
     /// </summary>
     public static bool ShouldRecord(string? method, int statusCode, string? role, string? controller, string? action)
     {
-        if (string.IsNullOrEmpty(role) || string.Equals(role, Roles.Student, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(role) || role is Roles.Student or Roles.Guest or Roles.Applicant)
         {
             return false;
         }

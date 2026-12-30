@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { bulkQuestions, createQuestion, getQuestion, getTaxonomy, listQuestions, updateQuestion } from '@/api/adminQuestions.api';
 import { cancelImport, confirmImport, getErrorReport, getImportTemplate, getSampleSheet, uploadImport } from '@/api/adminImport.api';
-import { addQuestionsToTest, createTest, getTest, listSeriesOptions, listTests, scheduleTest, updateTest } from '@/api/adminTests.api';
+import { addQuestionsToTest, createTest, getTest, listSeriesOptions, listTests, approveTest, closeTest, getMyTestSubjects, publishTest, requestTestChanges, submitTest, updateTest } from '@/api/adminTests.api';
 import { createCoupon, createSeries, getAdminSeries, updatePricing, updateSeries } from '@/api/adminSeries.api';
 import { addStudent, addStudentsToBatch, createBatch, exportStudents, getBatch, listBatches, listStudents } from '@/api/adminPeople.api';
 import { getAdminDashboard, getTestAnalytics, listAnalyticsTests } from '@/api/adminInsights.api';
@@ -15,10 +15,12 @@ import type {
   CreateCouponRequest,
   CreateSeriesRequest,
   ImportKind,
+  PublishTestRequest,
   QuestionQuery,
   SaveQuestionRequest,
   SaveTestRequest,
   StudentQuery,
+  TestDetail,
   TestListQuery,
   UpdatePricingRequest,
   UpdateSeriesRequest,
@@ -31,6 +33,7 @@ export const adminKeys = {
   questionPage: (query: QuestionQuery) => ['admin', 'questions', 'page', query] as const,
   question: (id: string) => ['admin', 'questions', 'one', id] as const,
   tests: ['admin', 'tests'] as const,
+  myTestSubjects: ['admin', 'my-test-subjects'] as const,
   testPage: (query: TestListQuery) => ['admin', 'tests', 'page', query] as const,
   test: (id: string) => ['admin', 'tests', 'one', id] as const,
   seriesOptions: ['admin', 'series', 'options'] as const,
@@ -210,9 +213,25 @@ export function useUpdateTest(id: string) {
   return useMutation({ mutationFn: (request: SaveTestRequest) => updateTest(id, request), onSuccess: refresh });
 }
 
-export function useScheduleTest(id: string | null) {
-  const refresh = useRefreshTests();
-  return useMutation({ mutationFn: (request: SaveTestRequest) => scheduleTest(id, request), onSuccess: refresh });
+/** The steps from draft to live. Each one answers with the test as it stands now. */
+export function useTestSteps(id: string) {
+  const queryClient = useQueryClient();
+  const refresh = async (saved: TestDetail): Promise<void> => {
+    queryClient.setQueryData(adminKeys.test(saved.id), saved);
+    await Promise.all([queryClient.invalidateQueries({ queryKey: adminKeys.tests }), queryClient.invalidateQueries({ queryKey: adminKeys.dashboard })]);
+  };
+  return {
+    submit: useMutation({ mutationFn: (testId: string) => submitTest(testId), onSuccess: refresh }),
+    approve: useMutation({ mutationFn: (submittedAt: string | null) => approveTest(id, submittedAt), onSuccess: refresh }),
+    requestChanges: useMutation({ mutationFn: (note: string) => requestTestChanges(id, note), onSuccess: refresh }),
+    publish: useMutation({ mutationFn: (request: PublishTestRequest) => publishTest(id, request), onSuccess: refresh }),
+    close: useMutation({ mutationFn: () => closeTest(id), onSuccess: refresh }),
+  };
+}
+
+/** What the signed-in person may make tests of. */
+export function useMyTestSubjects() {
+  return useQuery({ queryKey: adminKeys.myTestSubjects, queryFn: getMyTestSubjects, staleTime: 60_000 });
 }
 
 export function useAddQuestionsToTest() {

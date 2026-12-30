@@ -25,10 +25,4 @@ public static class Mappers
         MappingConfig.Register();
         return tenant.Adapt<InstituteDto>();
     }
-
-    public static PublicInstituteDto ToPublicDto(this Tenant tenant)
-    {
-        MappingConfig.Register();
-        return tenant.Adapt<PublicInstituteDto>();
-    }
 }

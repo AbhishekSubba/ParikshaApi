@@ -98,12 +98,13 @@ public sealed class ReportCatalogTests
     }
 
     [Theory]
-    [InlineData(Roles.InstituteAdmin, 5)]
+    [InlineData(Roles.Admin, 5)]
     [InlineData(Roles.Accounts, 4)]
     [InlineData(Roles.Counsellor, 2)]
     [InlineData(Roles.Teacher, 1)]
     [InlineData(Roles.Student, 0)]
-    [InlineData(Roles.SuperAdmin, 0)]
+    [InlineData(Roles.SuperAdmin, 5)]
+    [InlineData(Roles.Guest, 0)]
     [InlineData(null, 0)]
     public void A_role_gets_the_reports_its_permissions_allow(string? role, int count)
     {

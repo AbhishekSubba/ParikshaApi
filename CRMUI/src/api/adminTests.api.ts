@@ -1,8 +1,19 @@
 import { env } from '@/config/env';
 import { adminSeries } from '@/mocks/admin/seriesStore';
-import { addQuestionsToTest as addToTest, getTest as findTest, listTests as listFromStore, saveTest as saveToStore, scheduleTest as scheduleInStore } from '@/mocks/admin/tests';
-import type { AddQuestionsToTestRequest, AddQuestionsToTestResult, AdminTestRow, Paged, SaveTestRequest, ScheduleTestRequest, SeriesOption, TestDetail, TestListQuery } from '@/types';
-import { requireStaff } from './adminGuard';
+import {
+  addQuestionsToTest as addToTest,
+  approveTest as approveInStore,
+  closeTest as closeInStore,
+  getTest as findTest,
+  listTests as listFromStore,
+  mySubjects,
+  publishTest as publishInStore,
+  requestChanges as requestChangesInStore,
+  saveTest as saveToStore,
+  submitTest as submitInStore,
+} from '@/mocks/admin/tests';
+import type { AddQuestionsToTestRequest, AddQuestionsToTestResult, AdminTestRow, MyTestSubjects, Paged, PublishTestRequest, SaveTestRequest, SeriesOption, TestDetail, TestListQuery } from '@/types';
+import { requireAdmin, requireStaff } from './adminGuard';
 import { ApiError } from './errors';
 import { http } from './http';
 import { simulate } from './mock';
@@ -18,7 +29,7 @@ export async function listSeriesOptions(): Promise<SeriesOption[]> {
   if (!env.useMockApi) return http.get<SeriesOption[]>('/admin/series/options');
   return simulate(() => {
     requireStaff();
-    return adminSeries().map(({ id, name, exam }) => ({ id, name, exam }));
+    return adminSeries().map(({ id, name, exam, kind }) => ({ id, name, exam, kind }));
   });
 }
 
@@ -46,8 +57,7 @@ export async function listTests(query: TestListQuery): Promise<Paged<AdminTestRo
 export async function getTest(id: string): Promise<TestDetail> {
   if (!env.useMockApi) return http.get<TestDetail>(`/admin/tests/${encodeURIComponent(id)}`);
   return simulate(() => {
-    requireStaff();
-    return findTest(id);
+    return findTest(id, requireStaff());
   });
 }
 
@@ -64,19 +74,20 @@ export async function createTest(request: SaveTestRequest): Promise<TestDetail> 
   return simulate(
     () => {
       const user = requireStaff();
-      return saveToStore(null, request.test, user.name);
+      return saveToStore(null, request.test, user);
     },
     { minMs: 400, maxMs: 800 },
   );
 }
 
 /**
- * Saves changes to a test that has not opened. A scheduled test that is no longer complete goes back to draft.
+ * Saves changes to a test that has not opened. A teacher's change to a test that was sent or approved means it is checked again.
  *
  * .NET: PUT /api/v1/admin/tests/{id}
  *   body:    SaveTestRequest
  *   200:     TestDetail
  *   404:     { code: "TEST_NOT_FOUND" }
+ *   403:     { code: "TEST_NOT_YOUR_SUBJECT" } | { code: "NO_SUBJECTS_YET" }
  *   409:     { code: "TEST_LOCKED" }  when the test is live or finished
  */
 export async function updateTest(id: string, request: SaveTestRequest): Promise<TestDetail> {
@@ -84,35 +95,84 @@ export async function updateTest(id: string, request: SaveTestRequest): Promise<
   return simulate(
     () => {
       const user = requireStaff();
-      findTest(id);
-      return saveToStore(id, request.test, user.name);
+      return saveToStore(id, request.test, user);
     },
     { minMs: 400, maxMs: 800 },
   );
 }
 
 /**
- * Saves the test and opens it for students. Refused until every section has its questions and the date is set.
+ * What the signed-in person may make tests of: everything for an admin, their own subjects for a teacher.
  *
- * .NET: POST /api/v1/admin/tests/{id}/schedule        (a test that is already saved)
- *       POST /api/v1/admin/tests/schedule             (a new test, saved and scheduled in one step)
- *   body:    ScheduleTestRequest
- *   200:     TestDetail
- *   409:     { code: "TEST_LOCKED" }
- *   422:     { code: "TEST_NOT_READY", details: { test: ["Add 3 more Mathematics questions to schedule this test."] } }
+ * .NET: GET /api/v1/admin/tests/my-subjects
+ *   200: MyTestSubjects
  */
-export async function scheduleTest(id: string | null, request: ScheduleTestRequest): Promise<TestDetail> {
-  if (!env.useMockApi) {
-    return http.post<TestDetail>(id ? `/admin/tests/${encodeURIComponent(id)}/schedule` : '/admin/tests/schedule', request);
-  }
-  return simulate(
-    () => {
-      const user = requireStaff();
-      if (id) findTest(id);
-      return scheduleInStore(id, request.test, user.name);
-    },
-    { minMs: 500, maxMs: 900 },
-  );
+export async function getMyTestSubjects(): Promise<MyTestSubjects> {
+  if (!env.useMockApi) return http.get<MyTestSubjects>('/admin/tests/my-subjects');
+  return simulate(() => mySubjects(requireStaff()));
+}
+
+/**
+ * Sends a complete draft to the admins to check.
+ *
+ * .NET: POST /api/v1/admin/tests/{id}/submit
+ *   200:     TestDetail
+ *   409:     { code: "TEST_REVIEW_STATE" }
+ *   422:     { code: "TEST_NOT_READY", details: { test: ["Add 3 more Mathematics questions to finish this test."] } }
+ */
+export async function submitTest(id: string): Promise<TestDetail> {
+  if (!env.useMockApi) return http.post<TestDetail>(`/admin/tests/${encodeURIComponent(id)}/submit`);
+  return simulate(() => submitInStore(id, requireStaff()), { minMs: 400, maxMs: 800 });
+}
+
+/**
+ * Verifies a test, so that it may go live. Admins and the super admin only.
+ *
+ * .NET: POST /api/v1/admin/tests/{id}/approve
+ *   body: { submittedAt }   of the version on the screen. 409 TEST_CHANGED when it was sent again since
+ *   200:     TestDetail
+ *   409:     { code: "TEST_REVIEW_STATE" }  when nobody sent it
+ */
+export async function approveTest(id: string, submittedAt: string | null): Promise<TestDetail> {
+  if (!env.useMockApi) return http.post<TestDetail>(`/admin/tests/${encodeURIComponent(id)}/approve`, { submittedAt });
+  return simulate(() => approveInStore(id, submittedAt, requireAdmin()), { minMs: 400, maxMs: 800 });
+}
+
+/**
+ * Sends a test back with a note of what has to change. Admins and the super admin only.
+ *
+ * .NET: POST /api/v1/admin/tests/{id}/request-changes
+ *   body:    { note: string }
+ *   200:     TestDetail
+ */
+export async function requestTestChanges(id: string, note: string): Promise<TestDetail> {
+  if (!env.useMockApi) return http.post<TestDetail>(`/admin/tests/${encodeURIComponent(id)}/request-changes`, { note });
+  return simulate(() => requestChangesInStore(id, note, requireAdmin()), { minMs: 400, maxMs: 800 });
+}
+
+/**
+ * Makes an approved test live, now or at a time to come. It takes times only, never content.
+ *
+ * .NET: POST /api/v1/admin/tests/{id}/publish
+ *   body:    PublishTestRequest
+ *   200:     TestDetail
+ *   409:     { code: "TEST_NOT_APPROVED" }
+ */
+export async function publishTest(id: string, request: PublishTestRequest): Promise<TestDetail> {
+  if (!env.useMockApi) return http.post<TestDetail>(`/admin/tests/${encodeURIComponent(id)}/publish`, request);
+  return simulate(() => publishInStore(id, request, requireStaff()), { minMs: 400, maxMs: 800 });
+}
+
+/**
+ * Ends a live test. Students who are in the middle keep their time.
+ *
+ * .NET: POST /api/v1/admin/tests/{id}/close
+ *   200:     TestDetail
+ *   409:     { code: "TEST_NOT_LIVE" }
+ */
+export async function closeTest(id: string): Promise<TestDetail> {
+  if (!env.useMockApi) return http.post<TestDetail>(`/admin/tests/${encodeURIComponent(id)}/close`);
+  return simulate(() => closeInStore(id, requireStaff()), { minMs: 400, maxMs: 800 });
 }
 
 /**
@@ -132,7 +192,7 @@ export async function addQuestionsToTest(id: string, request: AddQuestionsToTest
       if (request.questionIds.length === 0) {
         throw new ApiError(422, { code: 'VALIDATION_FAILED', message: 'Choose at least one question.' });
       }
-      return addToTest(id, request.questionIds, user.name);
+      return addToTest(id, request.questionIds, user);
     },
     { minMs: 400, maxMs: 800 },
   );

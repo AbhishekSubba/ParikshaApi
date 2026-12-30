@@ -59,7 +59,7 @@ public sealed class ReportServiceTests
     // ---- The list ----
 
     [Theory]
-    [InlineData(Roles.InstituteAdmin, new[] { "students", "leads", "fee-dues", "payments", "gst-summary" })]
+    [InlineData(Roles.Admin, new[] { "students", "leads", "fee-dues", "payments", "gst-summary" })]
     [InlineData(Roles.Accounts, new[] { "students", "fee-dues", "payments", "gst-summary" })]
     [InlineData(Roles.Counsellor, new[] { "students", "leads" })]
     [InlineData(Roles.Teacher, new[] { "students" })]
@@ -83,7 +83,7 @@ public sealed class ReportServiceTests
     [Fact]
     public void Staff_without_an_institute_get_no_list()
     {
-        var result = Service(Roles.InstituteAdmin, withTenant: false).List();
+        var result = Service(Roles.Admin, withTenant: false).List();
 
         Assert.True(result.IsFailure);
         Assert.Equal(Errors.TenantRequired.Code, result.Error.Code);
@@ -162,7 +162,7 @@ public sealed class ReportServiceTests
                 ],
             }));
 
-        var result = await Service(Roles.InstituteAdmin).BuildAsync("gst-summary", new ReportQuery(), CancellationToken.None);
+        var result = await Service(Roles.Admin).BuildAsync("gst-summary", new ReportQuery(), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         _workbook.Received(1).Write(
@@ -224,7 +224,7 @@ public sealed class ReportServiceTests
     [Fact]
     public async Task An_unknown_report_is_not_found()
     {
-        var result = await Service(Roles.InstituteAdmin).BuildAsync("secrets", new ReportQuery(), CancellationToken.None);
+        var result = await Service(Roles.Admin).BuildAsync("secrets", new ReportQuery(), CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal("REPORT_NOT_FOUND", result.Error.Code);
@@ -237,7 +237,7 @@ public sealed class ReportServiceTests
     [InlineData(Roles.Counsellor, "gst-summary")]
     [InlineData(Roles.Accounts, "leads")]
     [InlineData(Roles.Student, "students")]
-    [InlineData(Roles.SuperAdmin, "students")]
+    [InlineData(Roles.Guest, "students")]
     public async Task A_report_needs_the_permission_of_its_screen(string role, string type)
     {
         var result = await Service(role).BuildAsync(type, new ReportQuery(), CancellationToken.None);
@@ -252,7 +252,7 @@ public sealed class ReportServiceTests
     [Fact]
     public async Task Staff_without_an_institute_cannot_build_a_report()
     {
-        var result = await Service(Roles.InstituteAdmin, withTenant: false).BuildAsync("students", new ReportQuery(), CancellationToken.None);
+        var result = await Service(Roles.Admin, withTenant: false).BuildAsync("students", new ReportQuery(), CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal(Errors.TenantRequired.Code, result.Error.Code);
@@ -277,7 +277,7 @@ public sealed class ReportServiceTests
     {
         _students.ExportAsync(Arg.Any<StudentQuery>(), Arg.Any<CancellationToken>()).Returns(Result<string>.Failure(Errors.TenantRequired));
 
-        var result = await Service(Roles.InstituteAdmin).BuildAsync("students", new ReportQuery(), CancellationToken.None);
+        var result = await Service(Roles.Admin).BuildAsync("students", new ReportQuery(), CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal(Errors.TenantRequired.Code, result.Error.Code);
@@ -290,7 +290,7 @@ public sealed class ReportServiceTests
         var csv = "Name\n" + string.Join("\n", Enumerable.Repeat("x", ReportService.MaxRows + 1)) + "\n";
         _students.ExportAsync(Arg.Any<StudentQuery>(), Arg.Any<CancellationToken>()).Returns(Result<string>.Success(csv));
 
-        var result = await Service(Roles.InstituteAdmin).BuildAsync("students", new ReportQuery(), CancellationToken.None);
+        var result = await Service(Roles.Admin).BuildAsync("students", new ReportQuery(), CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal("REPORT_TOO_LARGE", result.Error.Code);
@@ -303,7 +303,7 @@ public sealed class ReportServiceTests
         var csv = "Name\n" + string.Join("\n", Enumerable.Repeat("x", ReportService.MaxRows)) + "\n";
         _students.ExportAsync(Arg.Any<StudentQuery>(), Arg.Any<CancellationToken>()).Returns(Result<string>.Success(csv));
 
-        var result = await Service(Roles.InstituteAdmin).BuildAsync("students", new ReportQuery(), CancellationToken.None);
+        var result = await Service(Roles.Admin).BuildAsync("students", new ReportQuery(), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
     }

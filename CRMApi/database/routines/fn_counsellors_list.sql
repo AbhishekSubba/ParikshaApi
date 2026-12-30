@@ -11,6 +11,6 @@ as $$
     where u.tenant_id = p_tenant_id
       and u.deleted_at is null
       and u.status <> 'disabled'
-      and u.role in ('Counsellor', 'InstituteAdmin')
+      and u.role in ('Counsellor', 'Admin')
     order by lower(u.full_name), u.id
 $$;

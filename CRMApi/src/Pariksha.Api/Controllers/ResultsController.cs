@@ -8,7 +8,6 @@ namespace Pariksha.Api.Controllers;
 
 /// <summary>What a student sees after a test: the report with every question, the leaderboard, and reporting a bad question.</summary>
 [Route("api/v1")]
-[Authorize(Roles = Roles.Student)]
 public sealed class ResultsController : ApiControllerBase
 {
     private readonly IResultService _results;
@@ -24,6 +23,7 @@ public sealed class ResultsController : ApiControllerBase
     /// The correct answers and solutions are left out when the test does not show them.
     /// </summary>
     [HttpGet("attempts/{attemptId:guid}/result")]
+    [Authorize(Roles = Roles.TestTakerList)]
     public async Task<IActionResult> GetResult(Guid attemptId, CancellationToken cancellationToken) =>
         Respond(await _results.GetResultAsync(attemptId, cancellationToken));
 
@@ -32,11 +32,13 @@ public sealed class ResultsController : ApiControllerBase
     /// 403 RESULT_NOT_PUBLISHED, 404 RESULT_NOT_FOUND, 409 NO_CITY or NO_BATCH.
     /// </summary>
     [HttpGet("tests/{testId:guid}/leaderboard")]
+    [Authorize(Roles = Roles.Student)]
     public async Task<IActionResult> GetLeaderboard(Guid testId, [FromQuery] string? scope, CancellationToken cancellationToken) =>
         Respond(await _results.GetLeaderboardAsync(testId, scope, cancellationToken));
 
     /// <summary>Tells the institute that a question looks wrong. 204. 404 QUESTION_NOT_IN_ATTEMPT, 422 for a bad category or note.</summary>
     [HttpPost("attempts/{attemptId:guid}/questions/{questionId:guid}/issues")]
+    [Authorize(Roles = Roles.Student)]
     public async Task<IActionResult> ReportIssue(Guid attemptId, Guid questionId, [FromBody] ReportIssueRequest request, CancellationToken cancellationToken) =>
         RespondNoContent(await _results.ReportIssueAsync(attemptId, questionId, request, cancellationToken));
 }

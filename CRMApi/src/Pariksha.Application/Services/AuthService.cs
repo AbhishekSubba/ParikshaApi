@@ -15,8 +15,11 @@ public sealed class AuthService : IAuthService
     /// <summary>Two tabs that refresh together should not log each other out.</summary>
     internal const int RefreshReuseGraceSeconds = 10;
 
+    private const int MaxNameLength = 120;
+
     private readonly IGoogleTokenVerifier _google;
     private readonly IAccountRepository _accounts;
+    private readonly ITenantRepository _tenants;
     private readonly IRefreshTokenRepository _refreshTokens;
     private readonly ITokenService _tokens;
     private readonly IClock _clock;
@@ -28,6 +31,7 @@ public sealed class AuthService : IAuthService
     public AuthService(
         IGoogleTokenVerifier google,
         IAccountRepository accounts,
+        ITenantRepository tenants,
         IRefreshTokenRepository refreshTokens,
         ITokenService tokens,
         IClock clock,
@@ -38,6 +42,7 @@ public sealed class AuthService : IAuthService
     {
         _google = google;
         _accounts = accounts;
+        _tenants = tenants;
         _refreshTokens = refreshTokens;
         _tokens = tokens;
         _clock = clock;
@@ -49,7 +54,6 @@ public sealed class AuthService : IAuthService
 
     public async Task<Result<SessionDto>> SignInWithGoogleAsync(
         GoogleSignInRequest request,
-        string? requestedTenantSlug,
         ClientInfo client,
         CancellationToken cancellationToken)
     {
@@ -70,7 +74,7 @@ public sealed class AuthService : IAuthService
             return Errors.EmailNotVerified;
         }
 
-        if (!EmailNormalizer.TryNormalize(identity.Email, out _, out var emailKey))
+        if (!EmailNormalizer.TryNormalize(identity.Email, out var email, out var emailKey))
         {
             return Errors.InvalidGoogleToken;
         }
@@ -78,8 +82,13 @@ public sealed class AuthService : IAuthService
         var account = await _accounts.FindForLoginAsync(emailKey, identity.Subject, cancellationToken);
         if (account is null)
         {
-            _logger.LogInformation("Sign-in refused: no account for the Google email.");
-            return Errors.AccountNotFound;
+            var joined = await SignUpAsync(email, emailKey, identity.Subject, identity.Name, cancellationToken);
+            if (joined.IsFailure)
+            {
+                return joined.Error;
+            }
+
+            account = joined.Value;
         }
 
         // An email address can be handed to a different person later. If this user already signed in
@@ -94,13 +103,6 @@ public sealed class AuthService : IAuthService
         if (allowed.IsFailure)
         {
             return allowed.Error;
-        }
-
-        if (!account.IsSuperAdmin
-            && !string.IsNullOrWhiteSpace(requestedTenantSlug)
-            && !string.Equals(requestedTenantSlug, account.TenantSlug, StringComparison.OrdinalIgnoreCase))
-        {
-            return Errors.WrongInstitute;
         }
 
         var recorded = await _accounts.RecordLoginAsync(account.Id, identity.Subject, identity.PictureUrl, cancellationToken);
@@ -129,7 +131,7 @@ public sealed class AuthService : IAuthService
 
     public async Task<Result<SessionDto>> SignInForDevelopmentAsync(string email, ClientInfo client, CancellationToken cancellationToken)
     {
-        if (!EmailNormalizer.TryNormalize(email, out _, out var emailKey))
+        if (!EmailNormalizer.TryNormalize(email, out var address, out var emailKey))
         {
             return Errors.ValidationField("email", "Enter a valid email.");
         }
@@ -137,7 +139,14 @@ public sealed class AuthService : IAuthService
         var account = await _accounts.FindForLoginAsync(emailKey, null, cancellationToken);
         if (account is null)
         {
-            return Errors.AccountNotFound;
+            // The same as with Google, so signing up can be tried on a PC with any address.
+            var joined = await SignUpAsync(address, emailKey, null, null, cancellationToken);
+            if (joined.IsFailure)
+            {
+                return joined.Error;
+            }
+
+            account = joined.Value;
         }
 
         var allowed = CheckCanSignIn(account);
@@ -236,8 +245,56 @@ public sealed class AuthService : IAuthService
         return account.ToDto();
     }
 
+    /// <summary>
+    /// The first sign-in of someone nobody has added is how a student joins. It always makes a Student: staff are added by an Admin, and
+    /// nothing the person sends can choose another role.
+    /// </summary>
+    private async Task<Result<UserAccount>> SignUpAsync(string email, string emailKey, string? googleSubject, string? name, CancellationToken cancellationToken)
+    {
+        if (await _accounts.WasRemovedAsync(emailKey, googleSubject, cancellationToken))
+        {
+            return Errors.AccountRemoved;
+        }
+
+        var platform = await _tenants.GetPlatformAsync(cancellationToken);
+        if (platform is null)
+        {
+            return Errors.TenantRequired;
+        }
+
+        var fullName = string.IsNullOrWhiteSpace(name) ? email.Split('@')[0] : name.Trim();
+        if (fullName.Length > MaxNameLength)
+        {
+            fullName = fullName[..MaxNameLength];
+        }
+
+        var created = await _accounts.CreateStudentAsync(
+            platform.Id, new NewStudent(Guid.CreateVersion7(), email, emailKey, fullName, null, null), cancellationToken);
+
+        // EMAIL_TAKEN means that another tab signed the same person up a moment ago, so the account is there now.
+        if (created.IsFailure && created.Error.Code != Errors.EmailTaken.Code)
+        {
+            return created.Error;
+        }
+
+        var account = await _accounts.FindForLoginAsync(emailKey, null, cancellationToken);
+        if (account is null)
+        {
+            return Errors.AccountNotFound;
+        }
+
+        _logger.LogInformation("A new student signed up: {UserId}.", account.Id);
+        return account;
+    }
+
     private static Result CheckCanSignIn(UserAccount account)
     {
+        // A visitor's row has no person behind it, so nobody signs in as one.
+        if (account.Role == Roles.Guest)
+        {
+            return Errors.AccountNotFound;
+        }
+
         if (account.Status == UserStatuses.Disabled)
         {
             return Errors.AccountDisabled;
@@ -248,7 +305,7 @@ public sealed class AuthService : IAuthService
             return Result.Success();
         }
 
-        // A user whose institute is missing or deleted is treated like an unknown account.
+        // Everyone belongs to the platform. An account that does not is treated like an unknown one.
         if (account.TenantStatus is null)
         {
             return Errors.AccountNotFound;

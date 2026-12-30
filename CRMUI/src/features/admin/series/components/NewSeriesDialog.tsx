@@ -23,23 +23,26 @@ function NewForm({ onClose, onCreated }: { onClose: () => void; onCreated: (seri
   const {
     register,
     handleSubmit,
+    watch,
     setError,
     formState: { errors },
   } = useForm<NewSeriesForm>({
     resolver: zodResolver(newSeriesSchema),
-    defaultValues: { name: '', exam: 'jee-main', price: 2999, mrp: 4500, validityMonths: 12 },
+    defaultValues: { name: '', exam: 'jee-main', kind: 'test-series', price: 2999, mrp: 4500, validityMonths: 12 },
   });
+
+  const isFree = watch('kind') === 'previous-year';
 
   function submit(values: NewSeriesForm): void {
     setFormError(null);
-    create.mutate(values, {
+    create.mutate(values.kind === 'previous-year' ? { ...values, price: 0, mrp: 0 } : values, {
       onSuccess: (created) => {
         toast.success(t('admin.series.new.created', { name: created.name }));
         onCreated(created);
         onClose();
       },
       onError: (error) => {
-        if (!applyServerErrors(error, setError, ['name', 'exam', 'price', 'mrp', 'validityMonths'])) setFormError(errorMessage(error));
+        if (!applyServerErrors(error, setError, ['name', 'exam', 'kind', 'price', 'mrp', 'validityMonths'])) setFormError(errorMessage(error));
         toast.error(t('admin.series.new.failed'));
       },
     });
@@ -61,7 +64,15 @@ function NewForm({ onClose, onCreated }: { onClose: () => void; onCreated: (seri
           </Select>
         )}
       </Field>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <Field id="new-series-kind" label={t('admin.series.field.kind')} error={errors.kind?.message} hint={t(isFree ? 'admin.series.field.kindFree' : 'admin.series.field.kindPaid')}>
+        {(control) => (
+          <Select {...control} {...register('kind')}>
+            <option value="test-series">{t('public.series.kind.test-series')}</option>
+            <option value="previous-year">{t('public.series.kind.previous-year')}</option>
+          </Select>
+        )}
+      </Field>
+      <div className={isFree ? 'hidden' : 'grid gap-4 sm:grid-cols-3'}>
         <Field id="new-series-price" label={t('admin.series.field.price')} error={errors.price?.message}>
           {(control) => <Input {...control} type="number" inputMode="numeric" min={1} {...register('price', { valueAsNumber: true })} />}
         </Field>

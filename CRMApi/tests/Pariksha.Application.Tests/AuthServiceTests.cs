@@ -18,6 +18,7 @@ public sealed class AuthServiceTests
 
     private readonly IGoogleTokenVerifier _google = Substitute.For<IGoogleTokenVerifier>();
     private readonly IAccountRepository _accounts = Substitute.For<IAccountRepository>();
+    private readonly ITenantRepository _tenants = Substitute.For<ITenantRepository>();
     private readonly IRefreshTokenRepository _refreshTokens = Substitute.For<IRefreshTokenRepository>();
     private readonly ITokenService _tokens = Substitute.For<ITokenService>();
     private readonly ICurrentUser _currentUser = Substitute.For<ICurrentUser>();
@@ -32,9 +33,12 @@ public sealed class AuthServiceTests
         _tokens.HashRefreshToken(Arg.Any<string>()).Returns(OldHash);
         _accounts.RecordLoginAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
 
+        _tenants.GetPlatformAsync(Arg.Any<CancellationToken>()).Returns(TestData.ExistingTenant(TenantStatuses.Active));
+
         _service = new AuthService(
             _google,
             _accounts,
+            _tenants,
             _refreshTokens,
             _tokens,
             _clock,
@@ -60,7 +64,7 @@ public sealed class AuthServiceTests
     [Fact]
     public async Task An_empty_token_is_a_validation_error_and_never_reaches_google()
     {
-        var result = await _service.SignInWithGoogleAsync(new GoogleSignInRequest(""), null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(new GoogleSignInRequest(""), Client, CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal("VALIDATION_FAILED", result.Error.Code);
@@ -73,7 +77,7 @@ public sealed class AuthServiceTests
     {
         GoogleSays(null);
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
         Assert.Equal("INVALID_GOOGLE_TOKEN", result.Error.Code);
         Assert.Equal(ErrorType.Unauthorized, result.Error.Type);
@@ -84,31 +88,19 @@ public sealed class AuthServiceTests
     {
         GoogleSays(TestData.Google(verified: false));
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
         Assert.Equal("EMAIL_NOT_VERIFIED", result.Error.Code);
-    }
-
-    [Fact]
-    public async Task An_email_nobody_invited_gets_account_not_found_like_the_react_demo()
-    {
-        GoogleSays(TestData.Google("stranger@gmail.com", "sub-stranger"));
-        AccountIs(null);
-
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
-
-        Assert.Equal("ACCOUNT_NOT_FOUND", result.Error.Code);
-        Assert.Equal(ErrorType.NotFound, result.Error.Type);
-        await _refreshTokens.DidNotReceiveWithAnyArgs().InsertAsync(default!, default);
     }
 
     [Fact]
     public async Task The_lookup_uses_the_gmail_key_so_dots_and_plus_tags_do_not_matter()
     {
         GoogleSays(TestData.Google("Rajesh.Phy+exam@gmail.com"));
-        AccountIs(null);
+        AccountIs(TestData.Teacher());
+        AccountAfterLoginIs(TestData.Teacher());
 
-        await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
         await _accounts.Received(1).FindForLoginAsync("rajeshphy@gmail.com", "sub-rajesh", Arg.Any<CancellationToken>());
     }
@@ -119,7 +111,7 @@ public sealed class AuthServiceTests
         GoogleSays(TestData.Google(subject: "sub-someone-else"));
         AccountIs(TestData.Teacher(options => options.GoogleSubject = "sub-rajesh"));
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
         Assert.Equal("GOOGLE_ACCOUNT_MISMATCH", result.Error.Code);
         await _accounts.DidNotReceiveWithAnyArgs().RecordLoginAsync(default, default!, default, default);
@@ -131,7 +123,7 @@ public sealed class AuthServiceTests
         GoogleSays(TestData.Google());
         AccountIs(TestData.Teacher(options => options.Status = UserStatuses.Disabled));
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
         Assert.Equal("ACCOUNT_DISABLED", result.Error.Code);
         Assert.Equal(ErrorType.Forbidden, result.Error.Type);
@@ -143,9 +135,9 @@ public sealed class AuthServiceTests
         GoogleSays(TestData.Google());
         AccountIs(TestData.Teacher(options => options.TenantStatus = TenantStatuses.Suspended));
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
-        Assert.Equal("INSTITUTE_SUSPENDED", result.Error.Code);
+        Assert.Equal("PLATFORM_SUSPENDED", result.Error.Code);
     }
 
     [Fact]
@@ -165,33 +157,22 @@ public sealed class AuthServiceTests
             TenantStatus = null,
         });
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
         Assert.Equal("ACCOUNT_NOT_FOUND", result.Error.Code);
     }
 
     [Fact]
-    public async Task The_x_tenant_header_must_match_the_users_institute()
+    public async Task A_person_who_was_removed_does_not_get_a_new_account()
     {
-        GoogleSays(TestData.Google());
-        AccountIs(TestData.Teacher());
+        GoogleSays(new GoogleIdentity("google-subject", "removed@gmail.com", true, "Removed Person", null));
+        _accounts.FindForLoginAsync(default!, default, default).ReturnsForAnyArgs((UserAccount?)null);
+        _accounts.WasRemovedAsync(default!, default, default).ReturnsForAnyArgs(true);
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, "pune-prep", Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
-        Assert.Equal("WRONG_INSTITUTE", result.Error.Code);
-    }
-
-    [Fact]
-    public async Task A_matching_header_is_accepted_whatever_its_case()
-    {
-        GoogleSays(TestData.Google());
-        var teacher = TestData.Teacher();
-        AccountIs(teacher);
-        AccountAfterLoginIs(teacher);
-
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, "Kota-Classes", Client, CancellationToken.None);
-
-        Assert.True(result.IsSuccess);
+        Assert.Equal("ACCOUNT_REMOVED", result.Error.Code);
+        await _accounts.DidNotReceiveWithAnyArgs().CreateStudentAsync(default, default!, default);
     }
 
     [Fact]
@@ -202,7 +183,7 @@ public sealed class AuthServiceTests
         AccountIs(teacher);
         AccountAfterLoginIs(teacher);
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         var session = result.Value;
@@ -233,7 +214,7 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
-    public async Task A_super_admin_signs_in_without_an_institute()
+    public async Task A_super_admin_from_before_the_platform_row_can_still_sign_in()
     {
         GoogleSays(TestData.Google());
         var boss = TestData.Teacher(options =>
@@ -244,7 +225,7 @@ public sealed class AuthServiceTests
         AccountIs(boss);
         AccountAfterLoginIs(boss);
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.Equal("superadmin", result.Value.User.Role);
@@ -260,9 +241,78 @@ public sealed class AuthServiceTests
         _accounts.RecordLoginAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure(Errors.GoogleAccountMismatch));
 
-        var result = await _service.SignInWithGoogleAsync(SignInRequest, null, Client, CancellationToken.None);
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
 
         Assert.Equal("GOOGLE_ACCOUNT_MISMATCH", result.Error.Code);
+        await _refreshTokens.DidNotReceiveWithAnyArgs().InsertAsync(default!, default);
+    }
+
+    // ---- Signing up ----
+
+    private static UserAccount NewStudentAccount() => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = TestData.TenantId,
+        Email = "stranger@gmail.com",
+        FullName = "Rajesh Kulkarni",
+        Role = Roles.Student,
+        Status = UserStatuses.Invited,
+        TenantSlug = "pariksha",
+        TenantStatus = TenantStatuses.Active,
+    };
+
+    [Fact]
+    public async Task An_email_nobody_added_joins_as_a_student_and_as_nothing_else()
+    {
+        GoogleSays(TestData.Google("stranger@gmail.com", "sub-stranger"));
+        var student = NewStudentAccount();
+        _accounts.FindForLoginAsync("stranger@gmail.com", Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(null, student);
+        _accounts.CreateStudentAsync(Arg.Any<Guid>(), Arg.Any<NewStudent>(), Arg.Any<CancellationToken>()).Returns(Result<Guid>.Success(student.Id));
+        AccountAfterLoginIs(student);
+
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("student", result.Value.User.Role);
+        await _accounts.Received(1).CreateStudentAsync(
+            TestData.TenantId,
+            Arg.Is<NewStudent>(created => created.Email == "stranger@gmail.com" && created.FullName == "Rajesh Kulkarni"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Two_tabs_that_sign_up_together_make_one_account()
+    {
+        GoogleSays(TestData.Google("stranger@gmail.com", "sub-stranger"));
+        var student = NewStudentAccount();
+        _accounts.FindForLoginAsync("stranger@gmail.com", Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(null, student);
+        _accounts.CreateStudentAsync(Arg.Any<Guid>(), Arg.Any<NewStudent>(), Arg.Any<CancellationToken>()).Returns(Result<Guid>.Failure(Errors.EmailTaken));
+        AccountAfterLoginIs(student);
+
+        var result = await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task Nobody_joins_with_an_email_google_has_not_verified()
+    {
+        GoogleSays(TestData.Google("stranger@gmail.com", "sub-stranger", verified: false));
+        AccountIs(null);
+
+        await _service.SignInWithGoogleAsync(SignInRequest, Client, CancellationToken.None);
+
+        await _accounts.DidNotReceiveWithAnyArgs().CreateStudentAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task Nobody_signs_in_as_a_visitor()
+    {
+        AccountIs(new UserAccount { Id = Guid.NewGuid(), TenantId = TestData.TenantId, Role = Roles.Guest, Status = UserStatuses.Active, TenantStatus = TenantStatuses.Active });
+
+        var result = await _service.SignInForDevelopmentAsync("guest-1@guest.invalid", Client, CancellationToken.None);
+
+        Assert.Equal("ACCOUNT_NOT_FOUND", result.Error.Code);
         await _refreshTokens.DidNotReceiveWithAnyArgs().InsertAsync(default!, default);
     }
 
@@ -414,6 +464,6 @@ public sealed class AuthServiceTests
 
         var result = await _service.SignInForDevelopmentAsync("rajesh.phy@gmail.com", Client, CancellationToken.None);
 
-        Assert.Equal("INSTITUTE_SUSPENDED", result.Error.Code);
+        Assert.Equal("PLATFORM_SUSPENDED", result.Error.Code);
     }
 }

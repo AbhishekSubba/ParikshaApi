@@ -93,7 +93,8 @@ internal static class AssessmentTestData
         int maxAttempts = 1,
         string accessMode = AccessModes.Series,
         string resultsPolicy = ResultsPolicies.Immediate,
-        bool endAtWindowClose = false) => new()
+        bool endAtWindowClose = false,
+        string? review = null) => new()
         {
             Id = TestId,
             SeriesId = SeriesId,
@@ -115,6 +116,9 @@ internal static class AssessmentTestData
             TimingMode = TimingModes.Overall,
             MaxAttempts = maxAttempts,
             ResultsPolicy = resultsPolicy,
+
+            // Only an approved test can be past draft.
+            ReviewStatus = review ?? (status == TestStatuses.Draft ? ReviewStatuses.Draft : ReviewStatuses.Approved),
         };
 
     public static IReadOnlyList<TestSectionRecord> SavedSections() =>

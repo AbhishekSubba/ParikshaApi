@@ -104,7 +104,7 @@ public sealed class WhatsAppWebhookServiceTests
 
         var result = await Receive(Body(StatusEvent()), "nowhere");
 
-        Assert.Equal("INSTITUTE_NOT_FOUND", result.Error.Code);
+        Assert.Equal("PLATFORM_NOT_FOUND", result.Error.Code);
     }
 
     [Fact]

@@ -17,4 +17,7 @@ public sealed class DemoDataRepository : IDemoDataRepository
             "fn_seed_demo_data",
             new { tenantId, adminId, today },
             cancellationToken) ?? throw new InvalidOperationException("fn_seed_demo_data returned no row.");
+
+    public Task<int> SeedPreviousYearAsync(Guid tenantId, Guid adminId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        _db.ScalarAsync<int>(DbScope.ForTenant(tenantId), "fn_seed_demo_previous_year", new { tenantId, adminId, now }, cancellationToken);
 }

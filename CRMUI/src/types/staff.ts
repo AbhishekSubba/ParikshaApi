@@ -1,7 +1,8 @@
 import type { Role } from './auth';
 import type { Id, IsoDateTime } from './common';
+import type { ExamFamily } from './exam';
 
-export type StaffRole = Exclude<Role, 'student'>;
+export type StaffRole = Exclude<Role, 'student' | 'superadmin' | 'applicant'>;
 
 export interface StaffMember {
   id: Id;
@@ -26,6 +27,19 @@ export interface InviteStaffRequest {
 export interface UpdateStaffRequest {
   role: StaffRole;
   area: string;
+}
+
+/** A subject a teacher makes tests of. */
+export interface TeacherSubject {
+  id: Id;
+  exam: ExamFamily;
+  name: string;
+}
+
+/** A subject to choose from, with the id the server knows it by. */
+export interface SubjectChoice {
+  exam: ExamFamily;
+  subjects: { id: Id; name: string }[];
 }
 
 export type Permission =

@@ -4,9 +4,6 @@ namespace Pariksha.Infrastructure.Persistence;
 
 internal static class PostgresErrors
 {
-    /// <summary>Raised by fn_staff_update and fn_staff_remove when the change would leave an institute with no admin.</summary>
-    public const string LastAdmin = "PK001";
-
     /// <summary>Raised when a change would alter the answer key of a question that students have already attempted.</summary>
     public const string QuestionLocked = "PK010";
 
@@ -24,8 +21,6 @@ internal static class PostgresErrors
 
     public static bool IsUnique(PostgresException exception, string constraintName) =>
         exception.SqlState == PostgresErrorCodes.UniqueViolation && exception.ConstraintName == constraintName;
-
-    public static bool IsLastAdmin(PostgresException exception) => exception.SqlState == LastAdmin;
 
     public static bool IsQuestionLocked(PostgresException exception) => exception.SqlState == QuestionLocked;
 

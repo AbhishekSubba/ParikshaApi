@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
-import { Archive, CheckCircle2, CircleDashed, Clock, Eye, Mail, Moon, Radio, Timer } from 'lucide-react';
+import { Archive, CheckCircle2, CircleDashed, Clock, Eye, Mail, MessageSquareWarning, Moon, Radio, Timer } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import type { QuestionStatus, SeriesStatus, StudentStatus, TestStatus } from '@/types';
+import type { QuestionStatus, ReviewStatus, SeriesStatus, StudentStatus, TestStatus } from '@/types';
 
 /** A question's state, as a word with a symbol. Colour alone never carries the meaning. */
 export function QuestionStatusBadge({ status }: { status: QuestionStatus }) {
@@ -39,8 +39,18 @@ export function QuestionStatusBadge({ status }: { status: QuestionStatus }) {
   }
 }
 
-export function TestStatusBadge({ status }: { status: TestStatus }) {
+/** A test's state. A draft shows how far the checking is, because that is what matters until it goes live. */
+export function TestStatusBadge({ status, review = 'draft' }: { status: TestStatus; review?: ReviewStatus }) {
   const { t } = useTranslation();
+  if (status === 'draft' && review !== 'draft') {
+    const Icon = review === 'approved' ? CheckCircle2 : review === 'submitted' ? Eye : MessageSquareWarning;
+    return (
+      <Badge tone={review === 'approved' ? 'success' : 'warning'}>
+        <Icon className="size-3" aria-hidden="true" />
+        {t(`admin.tests.review.${review}`)}
+      </Badge>
+    );
+  }
   const label = t(`admin.tests.status.${status}`);
   switch (status) {
     case 'live':

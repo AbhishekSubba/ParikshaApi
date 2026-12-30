@@ -27,6 +27,8 @@ public sealed class StaffService : IStaffService
         _updateValidator = updateValidator;
     }
 
+    private bool IsSuperAdmin => _currentUser.Role == Roles.SuperAdmin;
+
     public async Task<Result<IReadOnlyList<StaffMemberDto>>> ListAsync(CancellationToken cancellationToken)
     {
         if (_currentUser.TenantId is not { } tenantId)
@@ -55,6 +57,10 @@ public sealed class StaffService : IStaffService
         // The validator already proved these two work.
         EmailNormalizer.TryNormalize(request.Email, out var email, out var emailKey);
         ClientRoles.TryToStaffRole(request.Role, out var role);
+        if (role == Roles.Admin && !IsSuperAdmin)
+        {
+            return Errors.OnlySuperAdmin;
+        }
 
         var created = await _staff.CreateAsync(
             tenantId,
@@ -91,7 +97,13 @@ public sealed class StaffService : IStaffService
             return Errors.CannotChangeOwnRole;
         }
 
-        var updated = await _staff.UpdateAsync(tenantId, id, role, request.Area.Trim(), cancellationToken);
+        // Making someone an Admin, or changing one, is for the SuperAdmin. An Admin may still change their own area.
+        if ((existing.Role == Roles.Admin || role == Roles.Admin) && !IsSuperAdmin && existing.Id != _currentUser.UserId)
+        {
+            return Errors.OnlySuperAdmin;
+        }
+
+        var updated = await _staff.UpdateAsync(tenantId, id, role, request.Area.Trim(), IsSuperAdmin, cancellationToken);
         return updated.IsSuccess ? updated.Value.ToDto(_currentUser.UserId) : updated.Error;
     }
 
@@ -107,6 +119,15 @@ public sealed class StaffService : IStaffService
             return Errors.CannotRemoveSelf;
         }
 
-        return await _staff.RemoveAsync(tenantId, id, cancellationToken);
+        if (!IsSuperAdmin)
+        {
+            var existing = await _staff.GetAsync(tenantId, id, cancellationToken);
+            if (existing is { Role: Roles.Admin })
+            {
+                return Errors.OnlySuperAdmin;
+            }
+        }
+
+        return await _staff.RemoveAsync(tenantId, id, IsSuperAdmin, cancellationToken);
     }
 }

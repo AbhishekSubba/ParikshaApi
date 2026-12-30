@@ -4,18 +4,18 @@ namespace Pariksha.Domain.Assessment;
 public static class TestWindow
 {
     /// <summary>
-    /// The React builder sets only the opening time and the duration. The window then lasts as long as one attempt,
-    /// as in the mock. A request may name a later closing time to leave the test open longer.
+    /// With no closing time the test stays open, so a student can take it on any day. A closing time that would not leave room for one
+    /// whole attempt is moved out until it does.
     /// </summary>
     public static DateTimeOffset? ClosesAt(DateTimeOffset? opensAt, int durationMinutes, DateTimeOffset? requestedClose)
     {
-        if (opensAt is not { } opens)
+        if (opensAt is not { } opens || requestedClose is not { } requested)
         {
             return null;
         }
 
         var shortest = opens.AddMinutes(durationMinutes);
-        return requestedClose is { } requested && requested > shortest ? requested : shortest;
+        return requested > shortest ? requested : shortest;
     }
 
     /// <summary>The status a test has at a given moment. The same rule as fn_test_effective_status.</summary>

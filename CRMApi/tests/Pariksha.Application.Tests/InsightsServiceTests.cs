@@ -23,7 +23,7 @@ public sealed class InsightsServiceTests
         _currentUser.IsAuthenticated.Returns(true);
         _currentUser.TenantId.Returns(TestData.TenantId);
         _currentUser.UserId.Returns(TestData.AdminId);
-        _currentUser.Role.Returns(Roles.InstituteAdmin);
+        _currentUser.Role.Returns(Roles.Admin);
         _subjectAccess.GetAllowedAsync(TestData.TenantId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlySet<Guid>?>(null));
 
         _insights.GetDashboardAsync(TestData.TenantId, Now, Arg.Any<CancellationToken>())

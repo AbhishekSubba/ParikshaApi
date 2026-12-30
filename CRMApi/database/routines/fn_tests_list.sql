@@ -1,5 +1,6 @@
 -- One page of tests. Live tests come first, then what is coming up (by date, undated drafts last), then
--- finished tests with the newest first. p_status 'ended' means closed or archived. total_count is the
+-- finished tests with the newest first. p_status 'ended' means closed or archived, 'to-check' a draft waiting for an Admin and
+-- 'approved' a draft that may go live. total_count is the
 -- number of tests that match, not the number on the page.
 select app_drop_routine('fn_tests_list');
 
@@ -23,7 +24,8 @@ returns table (
     added_questions integer,
     registered integer,
     updated_by_name text,
-    total_count bigint)
+    total_count bigint,
+    review_status text)
 language plpgsql
 stable
 as $$
@@ -44,7 +46,8 @@ begin
                t.question_count::integer as total_questions,
                (select count(*)::integer from test_questions tq where tq.test_id = t.id) as added_questions,
                fn_test_registered_count(t.id) as registered,
-               coalesce(u.full_name, '') as updated_by_name
+               coalesce(u.full_name, '') as updated_by_name,
+               t.review_status
         from tests t
         join exams e on e.id = t.exam_id
         left join test_series s on s.id = t.series_id
@@ -59,11 +62,14 @@ begin
         from base b
         where p_status is null
            or (p_status = 'ended' and b.eff in ('closed', 'archived'))
+           or (p_status = 'to-check' and b.eff = 'draft' and b.review_status = 'submitted')
+           or (p_status = 'approved' and b.eff = 'draft' and b.review_status = 'approved')
            or b.eff = p_status
     )
     select f.id, f.name, f.series_id, f.series_name, f.exam_code, f.eff, f.opens_at, f.duration_minutes,
            f.total_questions, f.added_questions, f.registered, f.updated_by_name,
-           count(*) over ()
+           count(*) over (),
+           f.review_status
     from filtered f
     order by case f.eff when 'live' then 0 when 'closed' then 2 when 'archived' then 2 else 1 end,
              case when f.eff in ('closed', 'archived') then f.opens_at end desc nulls last,

@@ -13,4 +13,7 @@ public interface IDemoDataRepository
     /// WhatsApp templates in one institute, once. All or nothing.
     /// </summary>
     Task<DemoSeedRecord> SeedAsync(Guid tenantId, Guid adminId, DateOnly today, CancellationToken cancellationToken);
+
+    /// <summary>Makes seven free sample papers from the sample questions, once. Returns how many it made.</summary>
+    Task<int> SeedPreviousYearAsync(Guid tenantId, Guid adminId, DateTimeOffset now, CancellationToken cancellationToken);
 }

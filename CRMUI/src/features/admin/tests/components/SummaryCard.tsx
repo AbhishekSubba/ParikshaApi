@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/card';
 import { marksForQuestions } from '@/lib/testRules';
-import type { ExamId, TestStatus, TimingMode } from '@/types';
+import type { ExamId, ReviewStatus, TestStatus, TimingMode } from '@/types';
 import { TestStatusBadge } from '../../components/StatusBadge';
 import { durationParts } from '../lib/draft';
 
@@ -12,9 +12,10 @@ export interface SummaryCardProps {
   durationMinutes: number;
   timingMode: TimingMode;
   status: TestStatus;
+  review: ReviewStatus;
 }
 
-export function SummaryCard({ exam, added, needed, durationMinutes, timingMode, status }: SummaryCardProps) {
+export function SummaryCard({ exam, added, needed, durationMinutes, timingMode, status, review }: SummaryCardProps) {
   const { t } = useTranslation();
   const { hours, minutes } = durationParts(durationMinutes);
   const durationText = hours === 0 ? t('admin.tests.minutes', { count: minutes }) : minutes === 0 ? t('admin.tests.hours', { count: hours }) : `${t('admin.tests.hours', { count: hours })} ${t('admin.tests.minutes', { count: minutes })}`;
@@ -39,7 +40,7 @@ export function SummaryCard({ exam, added, needed, durationMinutes, timingMode, 
         <div className="flex items-center justify-between gap-3">
           <dt className="text-muted-foreground">{t('admin.tests.summary.status')}</dt>
           <dd>
-            <TestStatusBadge status={status} />
+            <TestStatusBadge status={status} review={review} />
           </dd>
         </div>
       </dl>

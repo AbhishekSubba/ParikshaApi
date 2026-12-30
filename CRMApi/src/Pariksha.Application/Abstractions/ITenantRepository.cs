@@ -3,32 +3,19 @@ using Pariksha.Domain.Tenancy;
 
 namespace Pariksha.Application.Abstractions;
 
-public sealed record TenantListQuery(string? Search, string? Status, int Page, int PageSize);
-
-/// <summary>Everything needed to create an institute together with its first admin.</summary>
-public sealed record NewTenant(
+/// <summary>What the platform's own row starts with. An Admin can change all of it later, except the slug.</summary>
+public sealed record NewPlatform(
     Guid Id,
     string Slug,
     string Name,
     string LegalName,
-    string Status,
-    string Plan,
     string ContactEmail,
-    string? ContactPhone,
     string AddressLine1,
-    string? AddressLine2,
     string City,
     string StateCode,
-    string Pincode,
-    bool GstRegistered,
-    string? Gstin,
-    DateTimeOffset? TrialEndsAt,
-    Guid AdminUserId,
-    string AdminEmail,
-    string AdminEmailKey,
-    string AdminName);
+    string Pincode);
 
-/// <summary>What an institute may change about itself.</summary>
+/// <summary>What an Admin may change about the platform.</summary>
 public sealed record TenantProfile(
     string Name,
     string LegalName,
@@ -52,12 +39,11 @@ public interface ITenantRepository
 
     Task<Tenant?> GetBySlugAsync(string slug, CancellationToken cancellationToken);
 
-    Task<PagedResult<Tenant>> ListAsync(TenantListQuery query, CancellationToken cancellationToken);
+    /// <summary>The platform: the one row everybody belongs to. Null only before the API has started once on a new database.</summary>
+    Task<Tenant?> GetPlatformAsync(CancellationToken cancellationToken);
 
-    /// <summary>Fails with a validation error when the slug or the admin email is already used.</summary>
-    Task<Result<Tenant>> CreateAsync(NewTenant tenant, CancellationToken cancellationToken);
+    /// <summary>Makes the platform row when there is none, and returns it.</summary>
+    Task<Tenant> EnsurePlatformAsync(NewPlatform platform, CancellationToken cancellationToken);
 
     Task<Tenant?> UpdateProfileAsync(Guid tenantId, TenantProfile profile, CancellationToken cancellationToken);
-
-    Task<Tenant?> UpdatePlatformAsync(Guid id, string plan, string status, DateTimeOffset? trialEndsAt, CancellationToken cancellationToken);
 }

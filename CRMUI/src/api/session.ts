@@ -11,3 +11,8 @@ export function currentUser(): User {
   }
   return session.user;
 }
+
+/** The same for the exam screens, which a visitor may use without signing in. Null means a visitor. */
+export function currentTaker(): User | null {
+  return readJson<Session | null>(STORAGE_KEYS.session, null)?.user ?? null;
+}

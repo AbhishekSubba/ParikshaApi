@@ -167,7 +167,7 @@ begin
     (select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'subject_name', s.subject_name, 'display_order', s.display_order, 'question_count', s.question_count,
        'rules', '[]'::jsonb,
        'question_ids', (select coalesce(jsonb_agg(q.id order by q.display_order), '[]'::jsonb) from fn_tests_questions(ta,t1) q where q.section_id = s.id)) order by s.display_order)
-     from fn_tests_sections(ta,t1) s), null);
+     from fn_tests_sections(ta,t1) s), null, 'approved');
   select * into r from fn_tests_get(ta,t1);
   assert r.status = 'scheduled' and r.opens_at = opens, r::text;
   assert (select count(*) from fn_tests_questions(ta,t1)) = 4, 'questions survived the replace';
@@ -290,8 +290,8 @@ begin
   assert (select count(*) from fn_students_find_by_emails(tb, array['kid@kota.in'])) = 0;
 
   -- two more tests in the series, scheduled in the future: t3 opens first, t4 later. free_test_count is 3 and t1 is the oldest.
-  perform fn_tests_save(ta,u,t3,true,s1,'jee-main','Full Test 02','full',180,0,0,'scheduled',now()+interval '2 days',now()+interval '2 days 3 hours',false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null);
-  perform fn_tests_save(ta,u,t4,true,s1,'jee-main','Full Test 03','full',180,0,0,'scheduled',now()+interval '9 days',now()+interval '9 days 3 hours',false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null);
+  perform fn_tests_save(ta,u,t3,true,s1,'jee-main','Full Test 02','full',180,0,0,'scheduled',now()+interval '2 days',now()+interval '2 days 3 hours',false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null,'approved');
+  perform fn_tests_save(ta,u,t4,true,s1,'jee-main','Full Test 03','full',180,0,0,'scheduled',now()+interval '9 days',now()+interval '9 days 3 hours',false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null,'approved');
 
   -- free_test_count 3 and three tests in the series: all free
   assert (select is_free from fn_tests_access_context(ta,t1,st));

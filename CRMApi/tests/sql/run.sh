@@ -69,8 +69,11 @@ for pass in $(seq 1 "$PASSES"); do
   run_file "$MIGRATOR_USER" "$MIGRATOR_PASSWORD" "$DB" "$DATABASE_DIR/03_routines.sql" > /dev/null
 done
 
+# Only the tests can make a second institute: the routine for it is not part of the application.
+run_file "$MIGRATOR_USER" "$MIGRATOR_PASSWORD" "$DB" "$HERE/support/two_institutes.sql" > /dev/null
+
 # The tests build on each other: the first one creates the two institutes the others use.
-for test in 01_content.sql 02_imports.sql 03_exam_change.sql 05_series_tests.sql 06_attempts.sql 07_results.sql 08_crm.sql 09_messaging.sql 10_audit.sql 11_seed_demo.sql 12_routine_catalog.sql; do
+for test in 01_content.sql 02_imports.sql 03_exam_change.sql 05_series_tests.sql 06_attempts.sql 07_results.sql 08_crm.sql 09_messaging.sql 10_audit.sql 11_seed_demo.sql 12_routine_catalog.sql 13_single_platform.sql; do
   echo "== $test"
   run_file "$APP_USER" "$APP_PASSWORD" "$DB" "$HERE/$test"
 done

@@ -18,7 +18,9 @@ public static class DependencyInjection
         services.AddValidatorsFromAssemblyContaining<IAuthService>(includeInternalTypes: false);
 
         services.AddScoped<IAuthService, AuthService>();
-        services.AddScoped<ITenantService, TenantService>();
+        services.AddScoped<IGuestService, GuestService>();
+        services.AddScoped<IPlatformAdminService, PlatformAdminService>();
+        services.AddScoped<ITeacherApplicationService, TeacherApplicationService>();
         services.AddScoped<IInstituteService, InstituteService>();
         services.AddScoped<IStaffService, StaffService>();
 

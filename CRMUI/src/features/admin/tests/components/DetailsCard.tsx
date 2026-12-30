@@ -7,10 +7,11 @@ import { Select } from '@/components/ui/select';
 import { examPresets } from '@/config/exams';
 import type { ExamId, SeriesOption, TestDraft } from '@/types';
 import { hasQuestions, type FieldKey } from '../lib/draft';
-import { fromLocalInput, toLocalInput } from '../lib/istInput';
 
 export interface DetailsCardProps {
   draft: TestDraft;
+  /** The exam patterns this person can make tests for. */
+  exams: ExamId[];
   seriesOptions: SeriesOption[] | undefined;
   errors: Partial<Record<FieldKey, string>>;
   disabled: boolean;
@@ -30,7 +31,7 @@ function Problem({ id, message }: { id: string; message: string | undefined }) {
 
 const languageIds = ['en', 'hi'] as const;
 
-export function DetailsCard({ draft, seriesOptions, errors, disabled, onChange, onExamChange }: DetailsCardProps) {
+export function DetailsCard({ draft, exams, seriesOptions, errors, disabled, onChange, onExamChange }: DetailsCardProps) {
   const { t } = useTranslation();
   const patternLocked = hasQuestions(draft.sections);
   const seriesForExam = (seriesOptions ?? []).filter((option) => option.exam === draft.exam);
@@ -72,7 +73,7 @@ export function DetailsCard({ draft, seriesOptions, errors, disabled, onChange, 
               if (chosen) onExamChange(chosen.id);
             }}
           >
-            {examPresets.map((preset) => (
+            {examPresets.filter((preset) => preset.id === draft.exam || exams.includes(preset.id)).map((preset) => (
               <option key={preset.id} value={preset.id}>
                 {t('admin.tests.patternOption', { name: preset.name, count: preset.totalQuestions })}
               </option>
@@ -108,20 +109,6 @@ export function DetailsCard({ draft, seriesOptions, errors, disabled, onChange, 
               {t('admin.tests.noSeriesForExam')}
             </p>
           ) : null}
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="test-opens">{t('admin.tests.opensOn')}</Label>
-          <Input
-            id="test-opens"
-            type="datetime-local"
-            value={toLocalInput(draft.opensAt)}
-            disabled={disabled}
-            invalid={Boolean(errors.opens)}
-            aria-describedby={errors.opens ? 'test-opens-error' : 'test-opens-help'}
-            onChange={(event) => onChange({ opensAt: fromLocalInput(event.target.value) })}
-          />
-          {errors.opens ? <Problem id="test-opens-error" message={errors.opens} /> : <p id="test-opens-help" className="text-xs text-muted-foreground">{t('admin.tests.opensHelp')}</p>}
         </div>
 
         <div className="space-y-1.5">

@@ -234,7 +234,7 @@ begin
         perform fn_tests_save(
             p_tenant_id, p_admin_id, v_test, true, v_jee_series, 'jee-main', 'JEE Main Mock Test 1', 'full', 60,
             array_length(v_questions, 1), 4 * array_length(v_questions, 1), 'scheduled', v_opens, v_opens + interval '30 hours', false,
-            'free', array['en'], 'overall', true, true, true, 3, true, false, 2, 'immediate', v_sections, null);
+            'free', array['en'], 'overall', true, true, true, 3, true, false, 2, 'immediate', v_sections, null, 'approved');
         v_tests := 1;
     end if;
 

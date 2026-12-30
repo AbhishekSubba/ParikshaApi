@@ -1,6 +1,7 @@
 import { getExamPreset } from '@/config/exams';
 import type { ExamId, SeriesTestPreview, TestSeries, TestSeriesDetail } from '@/types';
 import { istAt } from './dates';
+import { PREVIOUS_YEAR_SERIES_ID, sampleTests } from './student';
 
 interface SeriesSeed {
   slug: string;
@@ -180,6 +181,7 @@ function previewTests(seed: SeriesSeed): SeriesTestPreview[] {
       isFree: true,
       // The free sample is already open, so it shows as "Open now".
       opensAt: istAt(-1, 9),
+      closesAt: null,
       questionCount: preset.totalQuestions,
       durationMinutes: preset.durationMinutes,
     },
@@ -189,6 +191,7 @@ function previewTests(seed: SeriesSeed): SeriesTestPreview[] {
       kind: 'full',
       isFree: false,
       opensAt: istAt(firstDay, firstHour, firstMinute),
+      closesAt: null,
       questionCount: preset.totalQuestions,
       durationMinutes: preset.durationMinutes,
     },
@@ -203,6 +206,7 @@ function previewTests(seed: SeriesSeed): SeriesTestPreview[] {
         kind: 'full',
         isFree: false,
         opensAt: istAt(firstDay + 2 + i * 2, firstHour, firstMinute),
+        closesAt: null,
         questionCount: extras.questionCount,
         durationMinutes: extras.durationMinutes,
       });
@@ -218,6 +222,7 @@ function previewTests(seed: SeriesSeed): SeriesTestPreview[] {
         kind: extras.mode,
         isFree: false,
         opensAt: istAt(firstDay + 2 + i * 2, firstHour, firstMinute),
+        closesAt: null,
         questionCount: isSectional ? section.questionCount : 25,
         durationMinutes: isSectional ? (section.durationMinutes ?? Math.round((preset.durationMinutes * section.questionCount) / preset.totalQuestions)) : 45,
       });
@@ -230,6 +235,7 @@ function previewTests(seed: SeriesSeed): SeriesTestPreview[] {
     kind: 'full',
     isFree: false,
     opensAt: istAt(firstDay + 7, firstHour, firstMinute),
+    closesAt: null,
     questionCount: preset.totalQuestions,
     durationMinutes: preset.durationMinutes,
   });
@@ -243,6 +249,7 @@ function toDetail(seed: SeriesSeed): TestSeriesDetail {
     slug: seed.slug,
     name: seed.name,
     exam: seed.exam,
+    kind: 'test-series',
     tagline: seed.tagline,
     description: seed.description,
     testCount: seed.testCount,
@@ -261,7 +268,30 @@ function toDetail(seed: SeriesSeed): TestSeriesDetail {
   };
 }
 
-export const seriesDetails: TestSeriesDetail[] = seeds.map(toDetail);
+const previousYear: TestSeriesDetail = {
+  id: PREVIOUS_YEAR_SERIES_ID,
+  slug: 'jee-main-previous-year',
+  name: 'JEE Main previous-year papers (sample)',
+  exam: 'jee-main',
+  kind: 'previous-year',
+  tagline: 'Free to try, no sign-in needed for the first five.',
+  description: 'Sample papers for trying the app. They are not real exam papers.',
+  testCount: sampleTests.length,
+  freeTestCount: 0,
+  price: 0,
+  mrp: 0,
+  validityMonths: 12,
+  status: 'published',
+  enrolled: 0,
+  features: ['Free for everyone', 'Solutions after you submit'],
+  languages: ['en', 'hi'],
+  testSummary: `${sampleTests.length} full tests`,
+  nextTestAt: null,
+  startsAt: null,
+  tests: sampleTests.map((test) => ({ id: test.id, name: test.name, kind: test.kind, isFree: true, opensAt: test.opensAt, closesAt: null, questionCount: 75, durationMinutes: test.durationMinutes })),
+};
+
+export const seriesDetails: TestSeriesDetail[] = [previousYear, ...seeds.map(toDetail)];
 
 /** The list view needs everything except the test previews. */
 export const seriesList: TestSeries[] = seriesDetails.map(({ tests: _tests, description: _description, ...series }) => series);

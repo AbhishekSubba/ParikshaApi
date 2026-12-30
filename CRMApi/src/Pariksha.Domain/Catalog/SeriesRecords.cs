@@ -26,6 +26,9 @@ public sealed class SeriesRecord
     public int SectionalCount { get; init; }
     public DateTimeOffset? NextTestAt { get; init; }
     public DateTimeOffset? StartsAt { get; init; }
+
+    /// <summary>test-series or previous-year.</summary>
+    public string Kind { get; init; } = SeriesKinds.TestSeries;
 }
 
 /// <summary>The id and public address of a series that was just created. From fn_series_create.</summary>
@@ -41,6 +44,7 @@ public sealed class SeriesOptionRecord
     public Guid Id { get; init; }
     public string Name { get; init; } = string.Empty;
     public string ExamCode { get; init; } = string.Empty;
+    public string Kind { get; init; } = SeriesKinds.TestSeries;
 }
 
 /// <summary>The totals above the series list. From fn_series_summary.</summary>
@@ -60,6 +64,9 @@ public sealed class SeriesTestRecord
     public DateTimeOffset? OpensAt { get; init; }
     public int QuestionCount { get; init; }
     public int DurationMinutes { get; init; }
+
+    /// <summary>Null when the test stays open.</summary>
+    public DateTimeOffset? ClosesAt { get; init; }
 }
 
 /// <summary>A coupon code. From fn_coupons_list and fn_coupons_find. EndsAt is the first moment it no longer works.</summary>

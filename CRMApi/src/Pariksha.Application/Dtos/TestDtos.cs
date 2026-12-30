@@ -69,7 +69,7 @@ public sealed record TestDraftDto
     /// <summary>full, chapter or sectional. Worked out from the sections when it is left out.</summary>
     public string? Kind { get; init; }
 
-    /// <summary>The last moment a student may start. By default the window is as long as one attempt.</summary>
+    /// <summary>The last moment a student may start. By default the test stays open.</summary>
     public DateTimeOffset? ClosesAt { get; init; }
 
     /// <summary>When true an attempt ends when the window closes, even if its own time is not up.</summary>
@@ -93,9 +93,32 @@ public sealed record SaveTestRequest
     public TestDraftDto Test { get; init; } = new();
 }
 
-public sealed record ScheduleTestRequest
+/// <summary>GET /admin/tests/my-subjects. What the signed-in person may make tests of.</summary>
+public sealed record MyTestSubjectsDto
 {
-    public TestDraftDto Test { get; init; } = new();
+    /// <summary>True for an Admin and the SuperAdmin. Subjects is empty then.</summary>
+    public bool All { get; init; }
+
+    /// <summary>A teacher's own subjects. Empty until an Admin chooses them.</summary>
+    public IReadOnlyList<TeacherSubjectDto> Subjects { get; init; } = [];
+}
+
+/// <summary>POST /admin/tests/{id}/request-changes. What has to change before the test can be approved.</summary>
+public sealed record RequestChangesRequest
+{
+    public string Note { get; init; } = string.Empty;
+}
+
+/// <summary>
+/// POST /admin/tests/{id}/publish. Times only: the test goes live exactly as it was approved.
+/// </summary>
+public sealed record PublishTestRequest
+{
+    /// <summary>When it opens. Leave it out to open it now.</summary>
+    public DateTimeOffset? OpensAt { get; init; }
+
+    /// <summary>The last moment a student may start. Leave it out to keep the test open.</summary>
+    public DateTimeOffset? ClosesAt { get; init; }
 }
 
 /// <summary>A test with its sections and questions, for the builder. The same shape as the React app's TestDetail.</summary>
@@ -136,6 +159,22 @@ public sealed record TestDetailDto
     public int MaxAttempts { get; init; }
     public string ResultsPolicy { get; init; } = string.Empty;
     public IReadOnlyList<Guid> BatchIds { get; init; } = [];
+
+    /// <summary>draft, submitted, changes-requested or approved.</summary>
+    public string ReviewStatus { get; init; } = string.Empty;
+
+    /// <summary>What the Admin asked to change, when the status is changes-requested.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewNote { get; init; }
+
+    /// <summary>Who approved it or sent it back. Empty when nobody has.</summary>
+    public string ReviewedBy { get; init; } = string.Empty;
+
+    /// <summary>When it was last sent for checking. Approving sends it back, so that nobody approves a version they have not read.</summary>
+    public DateTimeOffset? SubmittedAt { get; init; }
+
+    /// <summary>Whether the signed-in person may work on this test. False for a teacher of another subject.</summary>
+    public bool CanEdit { get; init; }
 }
 
 /// <summary>One row of the tests table. The same shape as the React app's AdminTestRow.</summary>
@@ -161,12 +200,15 @@ public sealed record AdminTestRowDto
 
     public int Registered { get; init; }
     public string UpdatedBy { get; init; } = string.Empty;
+
+    /// <summary>draft, submitted, changes-requested or approved.</summary>
+    public string ReviewStatus { get; init; } = string.Empty;
 }
 
 /// <summary>GET /admin/tests. The query string of the React app's TestListQuery.</summary>
 public sealed class TestListQuery
 {
-    /// <summary>draft, scheduled, live or ended. Empty or "all" for every status.</summary>
+    /// <summary>draft, to-check, approved, scheduled, live or ended. Empty or "all" for every status.</summary>
     public string? Status { get; set; }
 
     public string? SeriesId { get; set; }
@@ -219,4 +261,11 @@ public sealed record TestAccessDto
     /// <summary>The series to buy when the reason is not_entitled.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? SeriesId { get; init; }
+}
+
+/// <summary>POST /admin/tests/{id}/approve</summary>
+public sealed record ApproveTestRequest
+{
+    /// <summary>submittedAt of the test as the Admin has it on the screen. 409 TEST_CHANGED when it was sent again since.</summary>
+    public DateTimeOffset? SubmittedAt { get; init; }
 }

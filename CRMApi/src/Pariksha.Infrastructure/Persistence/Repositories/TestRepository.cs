@@ -115,6 +115,7 @@ public sealed class TestRepository : ITestRepository
                     resultsPolicy = test.ResultsPolicy,
                     sections = SectionsJson(test.Sections),
                     batchIds = test.BatchIds.ToArray(),
+                    reviewStatus = test.ReviewStatus,
                 },
                 cancellationToken);
 
@@ -137,6 +138,7 @@ public sealed class TestRepository : ITestRepository
         IReadOnlyList<Guid> sectionIds,
         IReadOnlyList<Guid> questionIds,
         string status,
+        string? reviewStatus,
         CancellationToken cancellationToken)
     {
         try
@@ -144,7 +146,7 @@ public sealed class TestRepository : ITestRepository
             var saved = await _db.ScalarAsync<bool>(
                 DbScope.ForTenant(tenantId),
                 "fn_tests_add_questions",
-                new { tenantId, userId, testId, sectionIds = sectionIds.ToArray(), questionIds = questionIds.ToArray(), status },
+                new { tenantId, userId, testId, sectionIds = sectionIds.ToArray(), questionIds = questionIds.ToArray(), status, reviewStatus },
                 cancellationToken);
 
             return saved ? Result.Success() : Errors.TestNotFound;
@@ -153,6 +155,53 @@ public sealed class TestRepository : ITestRepository
         {
             return Errors.TestLocked;
         }
+    }
+
+    public async Task<Result> ReviewAsync(
+        Guid tenantId, Guid userId, Guid testId, string action, string? note, DateTimeOffset now, DateTimeOffset? submittedAt, CancellationToken cancellationToken)
+    {
+        var code = await _db.ScalarAsync<string>(
+            DbScope.ForTenant(tenantId), "fn_tests_review", new { tenantId, userId, id = testId, action, note, now, submittedAt }, cancellationToken);
+
+        return code switch
+        {
+            "ok" => Result.Success(),
+            "not_found" => Errors.TestNotFound,
+            "open" => Errors.TestLocked,
+            "changed" => Errors.TestChanged,
+            "wrong_state" => Errors.TestReviewState,
+            _ => throw new InvalidOperationException($"fn_tests_review answered '{code}'."),
+        };
+    }
+
+    public async Task<Result> PublishAsync(
+        Guid tenantId, Guid userId, Guid testId, DateTimeOffset opensAt, DateTimeOffset? closesAt, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var code = await _db.ScalarAsync<string>(
+            DbScope.ForTenant(tenantId), "fn_tests_publish", new { tenantId, userId, id = testId, opensAt, closesAt, now }, cancellationToken);
+
+        return code switch
+        {
+            "ok" => Result.Success(),
+            "not_found" => Errors.TestNotFound,
+            "open" => Errors.TestLocked,
+            "not_approved" => Errors.TestNotApproved,
+            _ => throw new InvalidOperationException($"fn_tests_publish answered '{code}'."),
+        };
+    }
+
+    public async Task<Result> CloseAsync(Guid tenantId, Guid userId, Guid testId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var code = await _db.ScalarAsync<string>(
+            DbScope.ForTenant(tenantId), "fn_tests_close", new { tenantId, userId, id = testId, now }, cancellationToken);
+
+        return code switch
+        {
+            "ok" => Result.Success(),
+            "not_found" => Errors.TestNotFound,
+            "not_live" => Errors.TestNotLive,
+            _ => throw new InvalidOperationException($"fn_tests_close answered '{code}'."),
+        };
     }
 
     public Task<TestAccessContext?> GetAccessContextAsync(Guid tenantId, Guid testId, Guid studentId, CancellationToken cancellationToken) =>

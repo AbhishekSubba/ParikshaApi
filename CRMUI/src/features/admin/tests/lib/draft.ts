@@ -1,7 +1,6 @@
 import { getExamPreset } from '@/config/exams';
-import { scheduleBlockers, sectionsFromPreset } from '@/lib/testRules';
+import { sectionsFromPreset, testBlockers } from '@/lib/testRules';
 import { testDetailsSchema } from '@/schemas/test.schema';
-import { toLocalInput } from './istInput';
 import type { BuilderSection, ExamId, QuestionType, TestDetail, TestDraft, TestRules } from '@/types';
 
 export const defaultTestRules: TestRules = {
@@ -63,19 +62,18 @@ export function typeCounts(questionIds: string[], typeOf: (id: string) => Questi
   return counts;
 }
 
-export type FieldKey = 'name' | 'series' | 'opens' | 'duration' | 'language';
+export type FieldKey = 'name' | 'series' | 'duration' | 'language';
 
 /**
  * What is wrong with the top fields of a test, as translation keys. The name and the duration are checked by the form schema,
- * and the rest by the same rules the server uses to refuse scheduling, so the screen and the server never disagree.
+ * and the rest by the same rules the server uses to refuse an unfinished test, so the screen and the server never disagree.
  */
-export function fieldErrors(draft: TestDraft, now: Date): Partial<Record<FieldKey, string>> {
+export function fieldErrors(draft: TestDraft): Partial<Record<FieldKey, string>> {
   const errors: Partial<Record<FieldKey, string>> = {};
   const parsed = testDetailsSchema.safeParse({
     name: draft.name,
     seriesId: draft.seriesId,
     exam: draft.exam,
-    opensAt: toLocalInput(draft.opensAt),
     durationMinutes: draft.durationMinutes,
   });
   if (!parsed.success) {
@@ -84,10 +82,8 @@ export function fieldErrors(draft: TestDraft, now: Date): Partial<Record<FieldKe
       if (issue.path[0] === 'durationMinutes') errors.duration = issue.message;
     }
   }
-  for (const blocker of scheduleBlockers(draft, now)) {
+  for (const blocker of testBlockers(draft)) {
     if (blocker.code === 'series') errors.series = 'admin.tests.blocker.series';
-    if (blocker.code === 'opens') errors.opens = 'admin.tests.blocker.opens';
-    if (blocker.code === 'opens-past') errors.opens = 'admin.tests.blocker.opensPast';
     if (blocker.code === 'language') errors.language = 'admin.tests.blocker.language';
   }
   return errors;

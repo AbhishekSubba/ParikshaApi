@@ -8,10 +8,9 @@ export const env = {
   /** Base URL of the .NET REST API (used only when useMockApi is false). The http profile of Pariksha.Api listens on port 5001. */
   apiBaseUrl: (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5001/api/v1').replace(/\/+$/, ''),
   /**
-   * The institute's slug, sent as X-Tenant until someone is signed in (used only when useMockApi is false).
-   * "demo-institute" is the institute the API creates with Seed:DemoData. Only "npm run dev" has a default: a production build must set it.
+   * The OAuth client id of the Google sign-in button (it is public). Without it the button is not shown, so a production build needs it.
    */
-  tenantSlug: (import.meta.env.VITE_TENANT_SLUG ?? (import.meta.env.DEV ? 'demo-institute' : '')).trim().toLowerCase(),
+  googleClientId: (import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim(),
   /**
    * True to sign in by email through POST /auth/dev-login. The API only has that route in Development with Auth:EnableDevLogin=true.
    * On by default for "npm run dev" and never for a production build, unless VITE_DEV_LOGIN says otherwise.

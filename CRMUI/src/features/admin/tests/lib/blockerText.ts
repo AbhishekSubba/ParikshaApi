@@ -1,4 +1,4 @@
-import type { ScheduleBlocker } from '@/lib/testRules';
+import type { TestBlocker } from '@/lib/testRules';
 
 export interface BlockerMessage {
   /** A translation key. */
@@ -6,17 +6,15 @@ export interface BlockerMessage {
   values: Record<string, string | number>;
 }
 
-/** The sentence for something that stops a test from being scheduled, as a translation key with its numbers and names. */
-export function blockerMessage(blocker: ScheduleBlocker): BlockerMessage {
+/** The sentence for something that stops a test from being sent for checking, as a translation key with its numbers and names. */
+export function blockerMessage(blocker: TestBlocker): BlockerMessage {
   switch (blocker.code) {
     case 'name':
       return { key: 'admin.tests.blocker.name', values: {} };
     case 'series':
       return { key: 'admin.tests.blocker.series', values: {} };
-    case 'opens':
-      return { key: 'admin.tests.blocker.opens', values: {} };
-    case 'opens-past':
-      return { key: 'admin.tests.blocker.opensPast', values: {} };
+    case 'no-sections':
+      return { key: 'admin.tests.blocker.noSections', values: {} };
     case 'duration':
       return { key: 'admin.tests.blocker.duration', values: {} };
     case 'language':

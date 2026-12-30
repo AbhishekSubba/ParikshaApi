@@ -24,7 +24,8 @@ returns table (
     chapter_count integer,
     sectional_count integer,
     next_test_at timestamptz,
-    starts_at timestamptz)
+    starts_at timestamptz,
+    kind text)
 language plpgsql
 stable
 as $$
@@ -52,7 +53,8 @@ begin
            coalesce(a.chapter_count, 0)::integer,
            coalesce(a.sectional_count, 0)::integer,
            case when coalesce(a.opened_count, 0) > 0 then a.next_open else null end,
-           case when coalesce(a.opened_count, 0) = 0 then a.first_open else null end
+           case when coalesce(a.opened_count, 0) = 0 then a.first_open else null end,
+           s.kind
     from test_series s
     join exams e on e.id = s.exam_id
     left join lateral (

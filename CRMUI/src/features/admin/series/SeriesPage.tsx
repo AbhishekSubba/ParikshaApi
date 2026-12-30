@@ -7,6 +7,7 @@ import { DataTable, type DataColumn } from '@/components/common/DataTable';
 import { PageHeader } from '@/components/common/PageHeader';
 import { QueryState } from '@/components/common/QueryState';
 import { StatCard } from '@/components/common/StatCard';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getExamPreset } from '@/config/exams';
@@ -69,6 +70,7 @@ function Loaded({ data, selectedId, onSelect, onNew }: LoadedProps) {
             {row.name}
           </button>
           <p className="text-xs text-muted-foreground">{t('admin.series.examLine', { exam: t(`exam.family.${getExamPreset(row.exam).family}`), summary: row.testSummary })}</p>
+          {row.kind === 'previous-year' ? <Badge tone="success">{t('public.series.kind.previous-year')}</Badge> : null}
         </div>
       ),
     },
@@ -84,8 +86,8 @@ function Loaded({ data, selectedId, onSelect, onNew }: LoadedProps) {
         </Link>
       ),
     },
-    { id: 'price', header: t('admin.series.col.price'), align: 'right', sortValue: (row) => row.price, cell: (row) => <span className="tabular">{formatINR(row.price)}</span> },
-    { id: 'mrp', header: t('admin.series.col.mrp'), align: 'right', sortValue: (row) => row.mrp, cell: (row) => <span className="tabular text-muted-foreground">{formatINR(row.mrp)}</span> },
+    { id: 'price', header: t('admin.series.col.price'), align: 'right', sortValue: (row) => row.price, cell: (row) => <span className="tabular">{row.kind === 'previous-year' ? t('public.series.free') : formatINR(row.price)}</span> },
+    { id: 'mrp', header: t('admin.series.col.mrp'), align: 'right', sortValue: (row) => row.mrp, cell: (row) => <span className="tabular text-muted-foreground">{row.kind === 'previous-year' ? '–' : formatINR(row.mrp)}</span> },
     { id: 'enrolled', header: t('admin.series.col.enrolled'), align: 'right', sortValue: (row) => row.enrolled, cell: (row) => <span className="tabular">{formatNumber(row.enrolled)}</span> },
     { id: 'status', header: t('admin.series.col.status'), sortValue: (row) => row.status, cell: (row) => <SeriesStatusBadge status={row.status} /> },
     {
@@ -95,10 +97,12 @@ function Loaded({ data, selectedId, onSelect, onNew }: LoadedProps) {
       align: 'right',
       cell: (row) => (
         <div className="flex justify-end gap-1">
-          <Button variant="secondary" size="sm" onClick={() => setPricing(row)}>
-            {t('admin.series.editPricing')}
-            <span className="sr-only"> {row.name}</span>
-          </Button>
+          {row.kind === 'previous-year' ? null : (
+            <Button variant="secondary" size="sm" onClick={() => setPricing(row)}>
+              {t('admin.series.editPricing')}
+              <span className="sr-only"> {row.name}</span>
+            </Button>
+          )}
           <Button variant="ghost" size="sm" onClick={() => setEditing(row)}>
             {t('admin.series.edit.button')}
             <span className="sr-only"> {row.name}</span>
@@ -129,7 +133,7 @@ function Loaded({ data, selectedId, onSelect, onNew }: LoadedProps) {
         emptyAction={<Button onClick={onNew}>{t('admin.series.new.button')}</Button>}
       />
 
-      {selected ? <CouponList series={selected} onNew={() => setCouponFor(selected)} /> : null}
+      {selected && selected.kind !== 'previous-year' ? <CouponList series={selected} onNew={() => setCouponFor(selected)} /> : null}
 
       <PricingDialog series={fresh(pricing)} onClose={() => setPricing(null)} />
       <EditSeriesDialog series={fresh(editing)} onClose={() => setEditing(null)} />

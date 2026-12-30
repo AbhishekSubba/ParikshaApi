@@ -8,7 +8,7 @@ using Pariksha.Application.Services;
 namespace Pariksha.Api.Controllers;
 
 /// <summary>
-/// Razorpay tells us about payments here. The request has no sign-in and no X-Tenant header: the institute is in the address, and
+/// Razorpay tells us about payments here. The request has no sign-in: the institute is in the address, and
 /// the signature, made with that institute's webhook secret, is the proof that Razorpay sent it. This is what gives a student their
 /// series when they paid and then closed the browser.
 /// </summary>

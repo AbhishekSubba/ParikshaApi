@@ -6,6 +6,7 @@ import { ErrorState } from '@/components/common/ErrorState';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useExitPath } from '@/hooks/useExitPath';
 import { AttemptRunner } from './AttemptRunner';
 import { useAttemptSession } from './queries';
 
@@ -37,10 +38,11 @@ function AttemptSkeleton() {
 export function AttemptPage() {
   const { t } = useTranslation();
   const { attemptId } = useParams<{ attemptId: string }>();
+  const exit = useExitPath();
   const query = useAttemptSession(attemptId);
   useDocumentTitle(t('exam.attempt.pageTitle'));
 
-  if (!attemptId) return <Navigate to={paths.student.mySeries} replace />;
+  if (!attemptId) return <Navigate to={exit} replace />;
 
   if (query.isPending) return <AttemptSkeleton />;
 
@@ -52,7 +54,7 @@ export function AttemptPage() {
       <div className="flex min-h-dvh flex-col items-center justify-center gap-2 bg-background p-4">
         <ErrorState error={query.error} title={t('exam.attempt.loadError')} onRetry={() => void query.refetch()} />
         <Button asChild variant="ghost">
-          <Link to={paths.student.mySeries}>{t('exam.instructions.back')}</Link>
+          <Link to={exit}>{t('exam.instructions.back')}</Link>
         </Button>
       </div>
     );

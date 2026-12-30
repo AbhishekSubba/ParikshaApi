@@ -13,15 +13,15 @@ declare
 begin
   perform set_config('app.tenant_id', ta::text, true);
 
-  first_id := fn_audit_record(ta, owner_a, 'InstituteAdmin', 'admin-staff.create', 'admin-staff', null, 'POST', 'api/v1/admin/staff', 201, '203.0.113.7', 'Mozilla/5.0');
+  first_id := fn_audit_record(ta, owner_a, 'Admin', 'admin-staff.create', 'admin-staff', null, 'POST', 'api/v1/admin/staff', 201, '203.0.113.7', 'Mozilla/5.0');
   assert first_id is not null;
   perform fn_audit_record(ta, teacher, 'Teacher', 'admin-questions.update', 'admin-questions', rec, 'put', 'api/v1/admin/questions/{id}', 200, null, null);
-  perform fn_audit_record(ta, owner_a, 'InstituteAdmin', 'admin-staff.update', 'admin-staff', teacher, 'PUT', 'api/v1/admin/staff/{id}', 200, '203.0.113.7', 'Mozilla/5.0');
-  perform fn_audit_record(ta, owner_a, 'InstituteAdmin', 'crm-payments.export-ledger', 'crm-payments', null, 'GET', 'api/v1/crm/payments/export', 200, null, null);
+  perform fn_audit_record(ta, owner_a, 'Admin', 'admin-staff.update', 'admin-staff', teacher, 'PUT', 'api/v1/admin/staff/{id}', 200, '203.0.113.7', 'Mozilla/5.0');
+  perform fn_audit_record(ta, owner_a, 'Admin', 'crm-payments.export-ledger', 'crm-payments', null, 'GET', 'api/v1/crm/payments/export', 200, null, null);
 
   select * into r from fn_audit_list(ta, null, null, null, null, null, null, 0, 20) where id = first_id;
   assert r.actor_name = 'Kota Owner', 'the name is looked up: ' || coalesce(r.actor_name, 'null');
-  assert r.actor_role = 'InstituteAdmin' and r.action = 'admin-staff.create' and r.method = 'POST' and r.status_code = 201;
+  assert r.actor_role = 'Admin' and r.action = 'admin-staff.create' and r.method = 'POST' and r.status_code = 201;
   assert r.entity_type = 'admin-staff' and r.entity_id is null and r.ip = '203.0.113.7' and r.path = 'api/v1/admin/staff';
   assert r.total = 4, 'four rows in all: ' || r.total;
 
@@ -57,7 +57,7 @@ begin
 
   -- the method is stored in upper case and long text is cut, not refused
   assert (select method from fn_audit_list(ta, teacher, null, null, null, null, null, 0, 20)) = 'PUT';
-  perform fn_audit_record(ta, owner_a, 'InstituteAdmin', repeat('a', 300), repeat('b', 200), null, 'POST', repeat('/x', 400), 200, repeat('9', 90), repeat('u', 500));
+  perform fn_audit_record(ta, owner_a, 'Admin', repeat('a', 300), repeat('b', 200), null, 'POST', repeat('/x', 400), 200, repeat('9', 90), repeat('u', 500));
   select * into r from fn_audit_list(ta, null, repeat('a', 10), null, null, null, null, 0, 1);
   assert length(r.action) = 120 and length(r.entity_type) = 80 and length(r.path) = 300 and length(r.ip) = 45, 'long text is cut';
   assert (select length(user_agent) from audit_logs where id = r.id) = 200;
@@ -78,13 +78,13 @@ begin
   assert (select count(*) from audit_logs) = 0, 'institute B sees nothing of A';
   assert (select count(*) from fn_audit_list(tb, null, null, null, null, null, null, 0, 20)) = 0;
   assert (select count(*) from fn_audit_list(ta, null, null, null, null, null, null, 0, 20)) = 0, 'asking for the rows of A as B returns nothing';
-  perform fn_audit_record(tb, owner_b, 'InstituteAdmin', 'admin-staff.create', 'admin-staff', null, 'POST', 'api/v1/admin/staff', 201, null, null);
+  perform fn_audit_record(tb, owner_b, 'Admin', 'admin-staff.create', 'admin-staff', null, 'POST', 'api/v1/admin/staff', 201, null, null);
   assert (select count(*) from audit_logs) = 1;
   assert (select actor_name from audit_logs) = 'Pune Head';
 
   -- B cannot write a row into A
   begin
-    perform fn_audit_record(ta, owner_b, 'InstituteAdmin', 'admin-staff.create', null, null, 'POST', 'p', 201, null, null);
+    perform fn_audit_record(ta, owner_b, 'Admin', 'admin-staff.create', null, null, 'POST', 'p', 201, null, null);
   exception when insufficient_privilege then failed := true; end;
   assert failed, 'a row for another institute is refused';
 
@@ -102,17 +102,17 @@ begin
   -- bad values are refused by the table
   failed := false;
   begin
-    perform fn_audit_record(tb, owner_b, 'InstituteAdmin', 'a.b', null, null, 'TRACE', 'p', 200, null, null);
+    perform fn_audit_record(tb, owner_b, 'Admin', 'a.b', null, null, 'TRACE', 'p', 200, null, null);
   exception when check_violation then failed := true; end;
   assert failed, 'only the methods the API uses';
   failed := false;
   begin
-    perform fn_audit_record(tb, owner_b, 'InstituteAdmin', 'a.b', null, null, 'POST', 'p', 99, null, null);
+    perform fn_audit_record(tb, owner_b, 'Admin', 'a.b', null, null, 'POST', 'p', 99, null, null);
   exception when check_violation then failed := true; end;
   assert failed, 'a real status code';
   failed := false;
   begin
-    perform fn_audit_record(tb, owner_b, 'InstituteAdmin', '', null, null, 'POST', 'p', 200, null, null);
+    perform fn_audit_record(tb, owner_b, 'Admin', '', null, null, 'POST', 'p', 200, null, null);
   exception when check_violation then failed := true; end;
   assert failed, 'an action has a name';
 end $$;

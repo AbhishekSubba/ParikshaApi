@@ -5,7 +5,7 @@ import { mix, pick } from '../papers/helpers';
 import { plainText } from '../text';
 import { allQuestions } from './bank';
 import { getBatch } from './people';
-import { findTest, detailOf } from './tests';
+import { findTest } from './tests';
 
 const toppers = [
   ['Ishaan Kulkarni', 'Pune'],
@@ -64,8 +64,8 @@ export function analyticsFor(query: AnalyticsQuery): TestAnalytics {
     throw new ApiError(409, { code: 'TEST_NOT_FINISHED', message: 'Results appear here once the test has ended.' });
   }
 
-  const detail = detailOf(record);
-  const totalMarks = detail.totalMarks;
+  const detail = record.draft;
+  const totalMarks = marksForQuestions(detail.exam, neededQuestions(detail.sections));
   const isDesignTest = record.id === 'jm-t07';
   const seed = mix(record.id.length, ...record.id.split('').map((letter) => letter.charCodeAt(0)));
 

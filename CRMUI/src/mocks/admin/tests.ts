@@ -3,10 +3,10 @@ import { getExamPreset } from '@/config/exams';
 import {
   marksForQuestions,
   neededQuestions,
-  scheduleBlockers,
   sectionAccepts,
   sectionsFromPreset,
-  type ScheduleBlocker,
+  testBlockers,
+  type TestBlocker,
 } from '@/lib/testRules';
 import type {
   AddQuestionsToTestResult,
@@ -16,16 +16,23 @@ import type {
   ExamId,
   Id,
   IsoDate,
+  MyTestSubjects,
   Paged,
+  PublishTestRequest,
   QuestionListItem,
   QuestionType,
+  ReviewStatus,
   TestDetail,
   TestDraft,
   TestListQuery,
   TestRules,
   TestStatus,
+  User,
 } from '@/types';
+import { isAdmin } from '@/lib/permissions';
+import { teacherSubjects } from '../crm/staff';
 import { istAt } from '../dates';
+import { deletedIds } from '../deleted';
 import { mix } from '../papers/helpers';
 import { allQuestions, originalQuestions, toListItem } from './bank';
 import { daysFromToday } from './dates';
@@ -137,7 +144,7 @@ interface Plan {
   /** Students registered for the first test that has not opened. */
   registered: number;
   /** Tests that are still drafts, and how many questions each section has so far. */
-  drafts?: Record<number, { fill: number[]; updatedBy: string; updatedDaysAgo: number; undated?: boolean }>;
+  drafts?: Record<number, { fill: number[]; updatedBy: string; updatedDaysAgo: number; undated?: boolean; review?: ReviewStatus }>;
 }
 
 const plans: Plan[] = [
@@ -156,6 +163,8 @@ const plans: Plan[] = [
       // Mathematics is three numerical questions short, as on the design board.
       9: { fill: [25, 25, 22], updatedBy: 'Rajesh Kulkarni', updatedDaysAgo: 0 },
       10: { fill: [25, 14, 0], updatedBy: 'Anita Choudhury', updatedDaysAgo: 1 },
+      // Complete, and waiting for an admin to check it.
+      11: { fill: [25, 25, 25], updatedBy: 'Rajesh Kulkarni', updatedDaysAgo: 0, review: 'submitted' },
     },
   },
   {
@@ -302,7 +311,7 @@ function recordsFromPlan(plan: Plan): TestRecord[] {
       : status === 'ended'
         ? opens.slice(0, 10)
         : daysFromToday(-(1 + (mix(n, 3) % 9)));
-    return { id: testId(plan, n), status, registered: registeredFor(plan, n, status), updatedBy: author, updatedAt, draft };
+    return { id: testId(plan, n), status, registered: registeredFor(plan, n, status), updatedBy: author, updatedAt, draft, ...(draftInfo?.review ? { review: draftInfo.review } : {}) };
   });
 }
 
@@ -334,10 +343,21 @@ function baseRecords(): TestRecord[] {
   return base;
 }
 
+/** A scheduled test whose time has come is live, as the server's clock would say. */
+function withTime(record: TestRecord): TestRecord {
+  return record.status === 'scheduled' && record.draft.opensAt && Date.parse(record.draft.opensAt) <= Date.now() ? { ...record, status: 'live' } : record;
+}
+
+const reviewOf = (record: TestRecord): ReviewStatus => record.review ?? (record.status === 'draft' ? 'draft' : 'approved');
+
 /** Every test, with this browser's changes applied. Tests made here come first. */
-export function allTests(): TestRecord[] {
+export function allTests(withDeleted = false): TestRecord[] {
   const { created, edited } = overlay().tests;
-  return [...created, ...baseRecords()].map((record) => edited[record.id] ?? record);
+  const gone = withDeleted ? new Set<Id>() : deletedIds('tests');
+  const goneSeries = withDeleted ? new Set<Id>() : deletedIds('series');
+  return [...created, ...baseRecords()]
+    .map((record) => withTime(edited[record.id] ?? record))
+    .filter((record) => !gone.has(record.id) && !goneSeries.has(record.draft.seriesId));
 }
 
 export function findTest(id: Id): TestRecord | undefined {
@@ -365,6 +385,7 @@ export function toRow(record: TestRecord): AdminTestRow {
     addedQuestions: draft.sections.reduce((sum, section) => sum + section.questionIds.length, 0),
     registered: record.registered,
     updatedBy: record.updatedBy,
+    reviewStatus: reviewOf(record),
   };
 }
 
@@ -382,7 +403,11 @@ function byImportance(a: TestRecord, b: TestRecord): number {
 export function listTests(query: TestListQuery): Paged<AdminTestRow> {
   const needle = (query.search ?? '').trim().toLowerCase();
   const found = allTests()
-    .filter((record) => (query.status ? record.status === query.status : true))
+    .filter((record) => {
+      if (query.status === 'to-check') return record.status === 'draft' && reviewOf(record) === 'submitted';
+      if (query.status === 'approved') return record.status === 'draft' && reviewOf(record) === 'approved';
+      return query.status ? record.status === query.status : true;
+    })
     .filter((record) => (query.seriesId ? record.draft.seriesId === query.seriesId : true))
     .filter((record) => (needle.length === 0 ? true : record.draft.name.toLowerCase().includes(needle) || record.id.toLowerCase().includes(needle)))
     .sort(byImportance);
@@ -391,7 +416,7 @@ export function listTests(query: TestListQuery): Paged<AdminTestRow> {
   return { items: found.slice((page - 1) * pageSize, page * pageSize).map(toRow), total: found.length, page, pageSize };
 }
 
-export function detailOf(record: TestRecord): TestDetail {
+export function detailOf(record: TestRecord, me: User): TestDetail {
   const byId = new Map(allQuestions().map((question) => [question.id, question] as const));
   const questions: QuestionListItem[] = [];
   for (const section of record.draft.sections) {
@@ -409,15 +434,49 @@ export function detailOf(record: TestRecord): TestDetail {
     totalMarks: marksForQuestions(record.draft.exam, neededQuestions(record.draft.sections)),
     questions,
     marking: preset.marking,
+    ...(record.closesAt ? { closesAt: record.closesAt } : {}),
+    reviewStatus: reviewOf(record),
+    ...(record.reviewNote ? { reviewNote: record.reviewNote } : {}),
+    reviewedBy: record.reviewedBy ?? '',
+    submittedAt: record.submittedAt ?? null,
+    canEdit: refusalFor(me, record.draft) === null,
   };
 }
 
-export function getTest(id: Id): TestDetail {
+function recordOrThrow(id: Id): TestRecord {
   const record = findTest(id);
   if (!record) {
     throw new ApiError(404, { code: 'TEST_NOT_FOUND', message: 'We could not find this test. It may have been deleted.' });
   }
-  return detailOf(record);
+  return record;
+}
+
+export function getTest(id: Id, me: User): TestDetail {
+  return detailOf(recordOrThrow(id), me);
+}
+
+// ------------------------------------------------------------------ A teacher's own subjects
+
+export function mySubjects(me: User): MyTestSubjects {
+  return isAdmin(me.role) ? { all: true, subjects: [] } : { all: false, subjects: teacherSubjects(me.id) };
+}
+
+/** The same rule as the server: every section of the test has to take one of the teacher's subjects. */
+function refusalFor(me: User, draft: TestDraft): ApiError | null {
+  const mine = mySubjects(me);
+  if (mine.all) return null;
+  if (mine.subjects.length === 0) {
+    return new ApiError(403, { code: 'NO_SUBJECTS_YET', message: 'An admin has not chosen your subjects yet. Ask them to do it under Staff and roles.' });
+  }
+  const family = getExamPreset(draft.exam).family;
+  const own = mine.subjects.filter((subject) => subject.exam === family);
+  const fits = own.length > 0 && draft.sections.every((section) => own.some((subject) => sectionAccepts(section.subject, subject.name)));
+  return fits ? null : new ApiError(403, { code: 'TEST_NOT_YOUR_SUBJECT', message: 'This test has questions or sections outside your subjects. Ask an admin if one of your subjects is missing.' });
+}
+
+function checkMine(me: User, draft: TestDraft): void {
+  const refusal = refusalFor(me, draft);
+  if (refusal) throw refusal;
 }
 
 // ------------------------------------------------------------------ Writing
@@ -437,11 +496,13 @@ function checkName(draft: TestDraft): void {
   }
 }
 
-function writeRecord(id: Id | null, draft: TestDraft, status: TestStatus, author: string): TestRecord {
+function writeRecord(id: Id | null, draft: TestDraft, status: TestStatus, author: string, changes: Partial<TestRecord> = {}): TestRecord {
   const state = overlay().tests;
   const existing = id ? findTest(id) : undefined;
-  if (existing && (existing.status === 'live' || existing.status === 'ended')) throw lockedError();
+  if (existing && existing.status === 'ended') throw lockedError();
   const record: TestRecord = {
+    ...existing,
+    ...changes,
     id: existing?.id ?? nextId(),
     status,
     registered: existing?.registered ?? 0,
@@ -456,60 +517,114 @@ function writeRecord(id: Id | null, draft: TestDraft, status: TestStatus, author
   return record;
 }
 
-/**
- * Saves the builder's fields. A draft stays a draft. A scheduled test stays scheduled
- * while it is complete and goes back to draft when the change leaves it short of questions.
- */
-export function saveTest(id: Id | null, draft: TestDraft, author: string): TestDetail {
-  checkName(draft);
-  const existing = id ? findTest(id) : undefined;
-  const stillReady = scheduleBlockers(draft, new Date()).length === 0;
-  const status: TestStatus = existing?.status === 'scheduled' && stillReady ? 'scheduled' : 'draft';
-  return detailOf(writeRecord(id, draft, status, author));
+/** An admin's change keeps a test where it was. A teacher's change to a test that was sent or approved starts the checking again. */
+function reviewAfterChange(existing: TestRecord | undefined, me: User): ReviewStatus {
+  if (!existing) return 'draft';
+  const current = reviewOf(existing);
+  return isAdmin(me.role) || current === 'changes-requested' ? current : 'draft';
 }
 
-function blockerMessage(blocker: ScheduleBlocker): string {
+/** Saves the builder's fields. A scheduled test stays scheduled while it is complete and still approved. */
+export function saveTest(id: Id | null, draft: TestDraft, me: User): TestDetail {
+  checkName(draft);
+  checkMine(me, draft);
+  const existing = id ? recordOrThrow(id) : undefined;
+  if (existing) {
+    checkMine(me, existing.draft);
+    if (existing.status === 'live' || existing.status === 'ended') throw lockedError();
+  }
+  const review = reviewAfterChange(existing, me);
+  const staysScheduled = existing?.status === 'scheduled' && review === 'approved' && testBlockers(draft).length === 0;
+  return detailOf(writeRecord(id, draft, staysScheduled ? 'scheduled' : 'draft', me.name, { review }), me);
+}
+
+function blockerMessage(blocker: TestBlocker): string {
   switch (blocker.code) {
     case 'name':
       return 'Give the test a name.';
     case 'series':
       return 'Choose the test series this test belongs to.';
-    case 'opens':
-      return 'Choose a date and time for the test to open.';
-    case 'opens-past':
-      return 'The opening time has already passed. Choose a later time.';
     case 'duration':
       return 'Enter a duration of at least 5 minutes.';
     case 'language':
       return 'Choose at least one language.';
+    case 'no-sections':
+      return 'Add a section with questions.';
     case 'section-time':
       return `Set a time limit for ${blocker.sectionName}.`;
     case 'questions': {
       const only = blocker.sections.length === 1 ? blocker.sections[0] : undefined;
       const where = only ? `${only.name} ` : '';
-      return `Add ${blocker.missing} more ${where}${blocker.missing === 1 ? 'question' : 'questions'} to schedule this test.`;
+      return `Add ${blocker.missing} more ${where}${blocker.missing === 1 ? 'question' : 'questions'} to finish this test.`;
     }
   }
 }
 
-/** Saves the test and opens it for registration. Refused while anything is missing. */
-export function scheduleTest(id: Id | null, draft: TestDraft, author: string): TestDetail {
-  checkName(draft);
-  const blockers = scheduleBlockers(draft, new Date());
+/** A test this person may take the next step with. Students cannot see it yet. */
+function openForStep(id: Id, me: User): TestRecord {
+  const record = recordOrThrow(id);
+  checkMine(me, record.draft);
+  if (record.status === 'live' || record.status === 'ended') throw lockedError();
+  return record;
+}
+
+function checkComplete(record: TestRecord): void {
+  const blockers = testBlockers(record.draft);
   if (blockers.length > 0) {
-    throw new ApiError(422, {
-      code: 'TEST_NOT_READY',
-      message: 'This test is not ready to schedule yet.',
-      details: { test: blockers.map(blockerMessage) },
-    });
+    throw new ApiError(422, { code: 'TEST_NOT_READY', message: 'This test is not ready yet.', details: { test: blockers.map(blockerMessage) } });
   }
-  return detailOf(writeRecord(id, draft, 'scheduled', author));
+}
+
+const wrongState = (): ApiError => new ApiError(409, { code: 'TEST_REVIEW_STATE', message: 'This test has moved on since you opened it. Load the page again to see where it stands.' });
+
+export function submitTest(id: Id, me: User): TestDetail {
+  const record = openForStep(id, me);
+  checkComplete(record);
+  if (!['draft', 'changes-requested'].includes(reviewOf(record))) throw wrongState();
+  return detailOf(writeRecord(id, record.draft, 'draft', me.name, { review: 'submitted', submittedAt: new Date().toISOString(), reviewNote: undefined, reviewedBy: undefined }), me);
+}
+
+export function approveTest(id: Id, submittedAt: string | null, me: User): TestDetail {
+  const record = openForStep(id, me);
+  if ((record.submittedAt ?? null) !== submittedAt) {
+    throw new ApiError(409, { code: 'TEST_CHANGED', message: 'This test was changed after you opened it. Load the page again and check the new version.' });
+  }
+  checkComplete(record);
+  if (reviewOf(record) !== 'submitted') throw wrongState();
+  return detailOf(writeRecord(id, record.draft, 'draft', record.updatedBy, { review: 'approved', reviewNote: undefined, reviewedBy: me.name }), me);
+}
+
+export function requestChanges(id: Id, note: string, me: User): TestDetail {
+  const record = openForStep(id, me);
+  if (note.trim().length === 0) throw new ApiError(422, { code: 'VALIDATION_FAILED', message: 'Some fields need your attention.', details: { note: ['Write what has to change.'] } });
+  if (!['submitted', 'approved'].includes(reviewOf(record))) throw wrongState();
+  return detailOf(writeRecord(id, record.draft, 'draft', record.updatedBy, { review: 'changes-requested', reviewNote: note.trim(), reviewedBy: me.name }), me);
+}
+
+export function publishTest(id: Id, request: PublishTestRequest, me: User): TestDetail {
+  const record = openForStep(id, me);
+  if (reviewOf(record) !== 'approved') throw new ApiError(409, { code: 'TEST_NOT_APPROVED', message: 'An admin has to approve this test before it can go live.' });
+  checkComplete(record);
+  const later = request.opensAt !== undefined && Date.parse(request.opensAt) > Date.now();
+  const opensAt = later && request.opensAt ? request.opensAt : new Date().toISOString();
+  if (request.closesAt && Date.parse(request.closesAt) < Date.parse(opensAt) + record.draft.durationMinutes * 60_000) {
+    throw new ApiError(422, { code: 'VALIDATION_FAILED', message: 'Some fields need your attention.', details: { closesAt: ['Leave enough time for one whole attempt before the test closes.'] } });
+  }
+  return detailOf(writeRecord(id, { ...record.draft, opensAt }, later ? 'scheduled' : 'live', me.name, { review: 'approved', closesAt: request.closesAt }), me);
+}
+
+export function closeTest(id: Id, me: User): TestDetail {
+  const record = recordOrThrow(id);
+  checkMine(me, record.draft);
+  if (record.status !== 'live') throw new ApiError(409, { code: 'TEST_NOT_LIVE', message: 'Only a live test can be ended.' });
+  return detailOf(writeRecord(id, record.draft, 'ended', me.name, { closesAt: new Date().toISOString() }), me);
 }
 
 /** Puts questions from the bank into the sections of a test that has not opened, one section at a time. */
-export function addQuestionsToTest(testId: Id, questionIds: Id[], author: string): AddQuestionsToTestResult {
+export function addQuestionsToTest(testId: Id, questionIds: Id[], me: User): AddQuestionsToTestResult {
   const record = findTest(testId);
   if (!record) throw new ApiError(404, { code: 'TEST_NOT_FOUND', message: 'We could not find this test. It may have been deleted.' });
+  checkMine(me, record.draft);
   if (record.status === 'live' || record.status === 'ended') throw lockedError();
 
   const family = getExamPreset(record.draft.exam).family;
@@ -541,8 +656,9 @@ export function addQuestionsToTest(testId: Id, questionIds: Id[], author: string
   }
 
   if (result.added > 0) {
-    const stillReady = record.status === 'scheduled' && scheduleBlockers({ ...record.draft, sections }, new Date()).length === 0;
-    writeRecord(testId, { ...record.draft, sections }, stillReady ? 'scheduled' : 'draft', author);
+    const review = reviewAfterChange(record, me);
+    const staysScheduled = record.status === 'scheduled' && review === 'approved' && testBlockers({ ...record.draft, sections }).length === 0;
+    writeRecord(testId, { ...record.draft, sections }, staysScheduled ? 'scheduled' : 'draft', me.name, { review });
   }
   return result;
 }

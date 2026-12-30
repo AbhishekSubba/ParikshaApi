@@ -1,9 +1,10 @@
 import type { Id, IsoDate, IsoDateTime, PageQuery, Paged, RichText } from './common';
 import type { Difficulty, ExamFamily, ExamId, MarkingScheme, QuestionType, TimingMode } from './exam';
 import type { NumericAnswer, QuestionFigure, QuestionOption, QuestionStatus } from './question';
-import type { Coupon, SeriesStatus, TestSeries } from './series';
+import type { Coupon, SeriesKind, SeriesStatus, TestSeries } from './series';
 import type { Batch, Student, StudentStatus } from './student';
-import type { TestRules, TestStatus } from './test';
+import type { ReviewStatus, TestListStatus, TestRules, TestStatus } from './test';
+import type { TeacherSubject } from './staff';
 
 // ------------------------------------------------------------------ Taxonomy
 
@@ -160,10 +161,11 @@ export interface AdminTestRow {
   addedQuestions: number;
   registered: number;
   updatedBy: string;
+  reviewStatus: ReviewStatus;
 }
 
 export interface TestListQuery extends PageQuery {
-  status?: TestStatus;
+  status?: TestListStatus;
   seriesId?: Id;
 }
 
@@ -202,14 +204,37 @@ export interface TestDetail extends TestDraft {
   questions: QuestionListItem[];
   /** The marks for one question of each type, taken from the exam pattern. */
   marking: Partial<Record<QuestionType, MarkingScheme>>;
+  /** The last moment a student may start. Left out when the test stays open. */
+  closesAt?: IsoDateTime;
+  reviewStatus: ReviewStatus;
+  /** What an admin asked to change. */
+  reviewNote?: string;
+  /** Who approved it or sent it back. Empty when nobody has. */
+  reviewedBy: string;
+  /** When it was last sent for checking. An approval names it, so nobody approves a version they have not read. */
+  submittedAt?: IsoDateTime | null;
+  /** False for a teacher of another subject. */
+  canEdit: boolean;
+}
+
+/** What the signed-in person may make tests of. */
+export interface MyTestSubjects {
+  /** True for an admin and the super admin. */
+  all: boolean;
+  /** A teacher's own subjects. Empty until an admin chooses them. */
+  subjects: TeacherSubject[];
 }
 
 export interface SaveTestRequest {
   test: TestDraft;
 }
 
-export interface ScheduleTestRequest {
-  test: TestDraft;
+/** Times only: a test goes live exactly as it was approved. */
+export interface PublishTestRequest {
+  /** Left out: it opens now. */
+  opensAt?: IsoDateTime;
+  /** Left out: it stays open. */
+  closesAt?: IsoDateTime;
 }
 
 export interface AddQuestionsToTestRequest {
@@ -240,6 +265,7 @@ export interface SeriesOption {
   id: Id;
   name: string;
   exam: ExamId;
+  kind: SeriesKind;
 }
 
 export interface AdminSeriesSummary {
@@ -270,6 +296,8 @@ export interface UpdateSeriesRequest {
 export interface CreateSeriesRequest {
   name: string;
   exam: ExamId;
+  /** The price, MRP and validity of previous-year papers are ignored: they are free. */
+  kind: SeriesKind;
   price: number;
   mrp: number;
   validityMonths: number;

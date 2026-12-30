@@ -363,6 +363,11 @@ public sealed class PaymentService : IPaymentService
             return Errors.SeriesNotFound;
         }
 
+        if (series.Kind == SeriesKinds.PreviousYear)
+        {
+            return Errors.ValidationField("seriesSlug", "These papers are free. There is nothing to pay.");
+        }
+
         Guid? couponId = null;
         var code = Pricing.NormalizeCode(request.CouponCode);
         if (code.Length > 0)

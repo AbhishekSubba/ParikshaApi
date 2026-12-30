@@ -13,6 +13,7 @@ import type {
   UpdatePricingRequest,
   UpdateSeriesRequest,
 } from '@/types';
+import { deletedIds } from '../deleted';
 import { seriesList } from '../series';
 import { daysFromToday, todayIst } from './dates';
 import { overlay, persist, type SeriesChanges } from './store';
@@ -31,7 +32,7 @@ const baseCoupons: Record<Id, Coupon[]> = {
   'ser-ssc-cgl-tier-1': [{ code: 'SSCSAVE50', amountOff: 50, used: 212 }],
 };
 
-/** Money the institute took in this year, for the line above the table. It does not come from the series list. */
+/** Money taken in this year, for the line above the table. It does not come from the series list. */
 const EARNED_THIS_YEAR = 3_840_000;
 
 function slugify(text: string): string {
@@ -61,14 +62,15 @@ function withChanges<T extends TestSeries>(series: T): T {
 }
 
 /** Every series, with changes made in this browser. */
-export function adminSeries(): AdminSeries[] {
+export function adminSeries(withDeleted = false): AdminSeries[] {
   const base = seriesList.map((series) => ({ ...withChanges(series), coupons: couponsOf(series.id) }));
   const created = overlay().series.created.map((series) => ({
     ...withChanges(series),
     testCount: testCountOfCreated(series.id),
     coupons: couponsOf(series.id),
   }));
-  return [...created, ...base];
+  const gone = withDeleted ? new Set<Id>() : deletedIds('series');
+  return [...created, ...base].filter((series) => !gone.has(series.id));
 }
 
 export function listAdminSeries(): AdminSeriesList {
@@ -109,6 +111,7 @@ export function updatePricing(id: Id, request: UpdatePricingRequest): AdminSerie
   const series = findAdminSeries(id);
   if (!series) throw notFound();
   const details = pricingProblems(request);
+  if (series.kind === 'previous-year') details.price = ['Previous-year papers are free for everyone, so they have no price.'];
   if (!Number.isInteger(request.freeTestCount) || request.freeTestCount < 0 || request.freeTestCount > Math.max(series.testCount, 1)) {
     details.freeTestCount = [`Choose between 0 and ${Math.max(series.testCount, 1)} free tests.`];
   }
@@ -140,7 +143,8 @@ export function updateSeries(id: Id, request: UpdateSeriesRequest): AdminSeries 
 }
 
 export function createSeries(request: CreateSeriesRequest): AdminSeries {
-  const details = pricingProblems(request);
+  const isFree = request.kind === 'previous-year';
+  const details = isFree ? {} : pricingProblems(request);
   if (request.name.trim().length < 5) details.name = ['Use at least 5 characters.'];
   const slug = slugify(request.name);
   if (slug.length === 0 || adminSeries().some((series) => series.slug === slug)) {
@@ -154,12 +158,13 @@ export function createSeries(request: CreateSeriesRequest): AdminSeries {
     slug,
     name: request.name.trim(),
     exam: request.exam,
+    kind: request.kind,
     tagline: `Practice papers in the ${preset.shortName} pattern.`,
     testCount: 0,
     freeTestCount: 0,
-    price: request.price,
-    mrp: request.mrp,
-    validityMonths: request.validityMonths,
+    price: isFree ? 0 : request.price,
+    mrp: isFree ? 0 : request.mrp,
+    validityMonths: isFree ? 36 : request.validityMonths,
     status: 'draft',
     enrolled: 0,
     features: [`Papers in the ${preset.shortName} pattern`, 'Rank and percentile after every test', 'Written solution for every question'],
@@ -230,13 +235,14 @@ export function publicDetailForCreated(slug: string): TestSeriesDetail | undefin
   const { created, edited } = overlay().tests;
   const records = new Map([...created, ...Object.values(edited)].map((record) => [record.id, record] as const));
   const tests: SeriesTestPreview[] = [...records.values()]
-    .filter((record) => record.draft.seriesId === series.id && record.draft.opensAt)
+    .filter((record) => record.draft.seriesId === series.id && record.draft.opensAt && record.status !== 'draft')
     .map((record, index) => ({
       id: record.id,
       name: record.draft.name,
       kind: 'full' as const,
-      isFree: index < plain.freeTestCount,
+      isFree: plain.kind === 'previous-year' || index < plain.freeTestCount,
       opensAt: record.draft.opensAt ?? new Date().toISOString(),
+      closesAt: record.closesAt ?? null,
       questionCount: record.draft.sections.reduce((sum, section) => sum + section.questionCount, 0),
       durationMinutes: record.draft.durationMinutes,
     }));

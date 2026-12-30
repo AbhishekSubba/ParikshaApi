@@ -1,5 +1,6 @@
 -- Appends questions to the sections of a test that has not opened. The two arrays line up: question i goes
--- into section i. p_status is the status the service decided the test has afterwards.
+-- into section i. p_status is the status the service decided the test has afterwards,
+-- and p_review_status where it stands in the checking (null: no change).
 -- Returns false for an unknown test. Raises PK020 when the test has opened.
 select app_drop_routine('fn_tests_add_questions');
 
@@ -9,7 +10,8 @@ create function fn_tests_add_questions(
     p_test_id uuid,
     p_section_ids uuid[],
     p_question_ids uuid[],
-    p_status text)
+    p_status text,
+    p_review_status text default null)
 returns boolean
 language plpgsql
 as $$
@@ -46,7 +48,9 @@ begin
     end loop;
 
     update tests t
-    set status = p_status,
+    -- Whether it may stay scheduled is decided on the row as it is now, under the lock.
+    set status = case when coalesce(p_review_status, t.review_status) = 'approved' then p_status else 'draft' end,
+        review_status = coalesce(p_review_status, t.review_status),
         updated_by = p_user_id
     where t.id = p_test_id;
 

@@ -12,3 +12,6 @@ export * from './whatsapp';
 export * from './staff';
 export * from './result';
 export * from './admin';
+export * from './platform';
+export * from './guest';
+export * from './application';

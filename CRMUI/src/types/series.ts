@@ -1,6 +1,9 @@
 import type { Id, IsoDate, IsoDateTime } from './common';
 import type { ExamId } from './exam';
 
+/** "previous-year" papers are free for everyone. A "test-series" is sold. */
+export type SeriesKind = 'test-series' | 'previous-year';
+
 export type SeriesStatus = 'draft' | 'published' | 'archived';
 
 export interface TestSeries {
@@ -9,6 +12,7 @@ export interface TestSeries {
   slug: string;
   name: string;
   exam: ExamId;
+  kind: SeriesKind;
   tagline: string;
   testCount: number;
   freeTestCount: number;
@@ -39,6 +43,8 @@ export interface SeriesTestPreview {
   /** Free tests can be attempted without buying. */
   isFree: boolean;
   opensAt: IsoDateTime;
+  /** When it stops taking new students. Null when it stays open. */
+  closesAt: IsoDateTime | null;
   questionCount: number;
   durationMinutes: number;
 }

@@ -4,7 +4,7 @@ import { Logo } from '@/components/common/Logo';
 import { LanguageToggle } from '@/components/common/LanguageToggle';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { Button } from '@/components/ui/button';
-import { INSTITUTE_NAME, SUPPORT_EMAIL } from '@/config/constants';
+import { APP_NAME, SUPPORT_EMAIL } from '@/config/constants';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/cn';
 import { homePathFor } from '../guards';
@@ -17,9 +17,9 @@ function linkClass({ isActive }: { isActive: boolean }): string {
   );
 }
 
-export function PublicLayout() {
+export function PublicLayout({ padded = false }: { padded?: boolean }) {
   const { t } = useTranslation();
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -40,24 +40,35 @@ export function PublicLayout() {
             <NavLink to={paths.pricing} className={linkClass}>
               {t('nav.pricing')}
             </NavLink>
+            {!user || user.role === 'student' || user.role === 'applicant' ? (
+              <NavLink to={paths.teach} className={linkClass}>
+                {t('nav.teach')}
+              </NavLink>
+            ) : null}
           </nav>
           <div className="ml-auto flex items-center gap-1">
             <LanguageToggle />
             <ThemeToggle />
-            <Button asChild>
-              <Link to={user ? homePathFor(user.role) : paths.login}>{user ? t('nav.openApp') : t('nav.logIn')}</Link>
-            </Button>
+            {user?.role === 'applicant' ? (
+              <Button variant="secondary" onClick={signOut}>
+                {t('common.signOut')}
+              </Button>
+            ) : (
+              <Button asChild>
+                <Link to={user ? homePathFor(user.role) : paths.login}>{user ? t('nav.openApp') : t('nav.logIn')}</Link>
+              </Button>
+            )}
           </div>
         </div>
       </header>
 
-      <main id="main" className="flex-1">
+      <main id="main" className={padded ? 'mx-auto w-full max-w-5xl flex-1 px-4 py-6' : 'flex-1'}>
         <Outlet />
       </main>
 
       <footer className="border-t bg-card">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-sm text-muted-foreground">
-          <p>{INSTITUTE_NAME}</p>
+          <p>{APP_NAME}</p>
           <a href={`mailto:${SUPPORT_EMAIL}`} className="inline-flex min-h-11 items-center font-semibold text-primary-text underline-offset-4 hover:underline">
             {SUPPORT_EMAIL}
           </a>

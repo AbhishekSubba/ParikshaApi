@@ -8,7 +8,7 @@ namespace Pariksha.Api.Controllers;
 
 /// <summary>Series, prices, coupons and manual access. Only the institute admin. The same routes as the React app's adminSeries.api.ts.</summary>
 [Route("api/v1/admin/series")]
-[Authorize(Roles = Roles.InstituteAdmin)]
+[Authorize(Roles = Roles.AdminList)]
 public sealed class AdminSeriesController : ApiControllerBase
 {
     private readonly ISeriesService _series;

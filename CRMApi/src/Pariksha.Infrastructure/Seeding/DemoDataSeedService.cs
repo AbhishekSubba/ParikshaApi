@@ -8,14 +8,12 @@ using Pariksha.Domain.Identity;
 namespace Pariksha.Infrastructure.Seeding;
 
 /// <summary>
-/// Fills the demo institute with students, batches, fees, receipts, leads, test series and WhatsApp templates, once, so every screen
+/// Fills the platform with demo students, batches, fees, receipts, leads, test series and WhatsApp templates, once, so every screen
 /// of the React app has something to show. It runs after the sample questions are added (so the demo test can use them), only when
 /// demo data is on, and never in Production. A second start finds the batches and changes nothing.
 /// </summary>
 public sealed class DemoDataSeedService : IHostedService
 {
-    private const string DemoSlug = "demo-institute";
-
     private readonly IServiceScopeFactory _scopes;
     private readonly SeedOptions _options;
     private readonly IHostEnvironment _environment;
@@ -51,7 +49,7 @@ public sealed class DemoDataSeedService : IHostedService
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // Demo data is a convenience, so a problem here must not stop the API.
-            _logger.LogWarning(exception, "Could not add the demo data to the demo institute. The API keeps starting.");
+            _logger.LogWarning(exception, "Could not add the demo data. The API keeps starting.");
         }
     }
 
@@ -59,7 +57,7 @@ public sealed class DemoDataSeedService : IHostedService
 
     private async Task SeedAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
-        var tenant = await services.GetRequiredService<ITenantRepository>().GetBySlugAsync(DemoSlug, cancellationToken);
+        var tenant = await services.GetRequiredService<ITenantRepository>().GetPlatformAsync(cancellationToken);
         if (tenant is null)
         {
             return;
@@ -84,14 +82,20 @@ public sealed class DemoDataSeedService : IHostedService
         {
             case "ok":
                 _logger.LogInformation(
-                    "Added demo data to the demo institute '{Slug}': {Students} students, {Batches} batches, {Payments} payments, {Leads} leads, {Tests} test.",
-                    DemoSlug, result.Students, result.Batches, result.Payments, result.Leads, result.Tests);
+                    "Added demo data: {Students} students, {Batches} batches, {Payments} payments, {Leads} leads, {Tests} test.",
+                    result.Students, result.Batches, result.Payments, result.Leads, result.Tests);
                 break;
             case "already_seeded":
                 break;
             default:
-                _logger.LogWarning("The demo data was not added to the demo institute '{Slug}': {Code}.", DemoSlug, result.Code);
+                _logger.LogWarning("The demo data was not added: {Code}.", result.Code);
                 break;
+        }
+
+        var papers = await services.GetRequiredService<IDemoDataRepository>().SeedPreviousYearAsync(tenant.Id, admin.Id, _clock.UtcNow, cancellationToken);
+        if (papers > 0)
+        {
+            _logger.LogInformation("Added {Count} sample previous-year papers.", papers);
         }
     }
 }

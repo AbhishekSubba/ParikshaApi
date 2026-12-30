@@ -29,6 +29,10 @@ public record TestSeriesDto
 
     public string Name { get; init; } = string.Empty;
     public string Exam { get; init; } = string.Empty;
+
+    /// <summary>test-series, or previous-year for papers that are free for everyone.</summary>
+    public string Kind { get; init; } = string.Empty;
+
     public string Tagline { get; init; } = string.Empty;
     public int TestCount { get; init; }
     public int FreeTestCount { get; init; }
@@ -70,6 +74,9 @@ public sealed record SeriesOptionDto
     public Guid Id { get; init; }
     public string Name { get; init; } = string.Empty;
     public string Exam { get; init; } = string.Empty;
+
+    /// <summary>test-series or previous-year.</summary>
+    public string Kind { get; init; } = string.Empty;
 }
 
 public sealed record AdminSeriesSummaryDto
@@ -100,6 +107,10 @@ public sealed record SeriesTestPreviewDto
     public bool IsFree { get; init; }
 
     public DateTimeOffset OpensAt { get; init; }
+
+    /// <summary>When it stops taking new students. Null when it stays open.</summary>
+    public DateTimeOffset? ClosesAt { get; init; }
+
     public int QuestionCount { get; init; }
     public int DurationMinutes { get; init; }
 }
@@ -131,6 +142,10 @@ public sealed record CreateSeriesRequest
 {
     public string Name { get; init; } = string.Empty;
     public string Exam { get; init; } = string.Empty;
+
+    /// <summary>test-series (the default) or previous-year. A previous-year series is free, so its price and MRP are ignored.</summary>
+    public string? Kind { get; init; }
+
     public decimal Price { get; init; }
     public decimal Mrp { get; init; }
     public int ValidityMonths { get; init; }
@@ -198,6 +213,6 @@ public sealed record GrantSeriesResult
     /// <summary>Students who already had it and now have it for longer.</summary>
     public int Extended { get; init; }
 
-    /// <summary>Emails that are not students of this institute.</summary>
+    /// <summary>Emails that no student has signed up with.</summary>
     public IReadOnlyList<string> NotFound { get; init; } = [];
 }

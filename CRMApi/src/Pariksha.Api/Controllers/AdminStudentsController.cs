@@ -31,7 +31,7 @@ public sealed class AdminStudentsController : ApiControllerBase
 
     /// <summary>Adds one student. They sign in with the Gmail address given here. Only the institute admin.</summary>
     [HttpPost]
-    [Authorize(Roles = Roles.InstituteAdmin)]
+    [Authorize(Roles = Roles.AdminList)]
     public async Task<IActionResult> Add([FromBody] AddStudentRequest request, CancellationToken cancellationToken) =>
         RespondCreated(await _students.AddAsync(request, cancellationToken), student => $"/api/v1/admin/students/{student.Id}");
 }

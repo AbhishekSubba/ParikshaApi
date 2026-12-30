@@ -13,6 +13,7 @@ import { cn } from '@/lib/cn';
 import { useAuth } from '@/hooks/useAuth';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatNumber } from '@/lib/format';
+import { isAdmin } from '@/lib/permissions';
 import type { Batch } from '@/types';
 import { useBatch, useBatches, useSeriesOptions } from '../queries';
 import { AddToBatchDialog } from './components/AddToBatchDialog';
@@ -57,7 +58,7 @@ export function BatchesPage() {
 
   const { user } = useAuth();
   // Teachers can look at their batches. Opening a batch and adding students belong to the institute admin.
-  const canManage = user?.role === 'admin';
+  const canManage = isAdmin(user?.role);
   const [params, setParams] = useSearchParams();
   const list = useBatches();
   const series = useSeriesOptions();

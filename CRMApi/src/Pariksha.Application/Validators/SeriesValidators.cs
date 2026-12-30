@@ -38,9 +38,17 @@ public sealed class CreateSeriesRequestValidator : AbstractValidator<CreateSerie
         RuleFor(request => request.Exam)
             .Must(ExamPatterns.IsKnown).WithMessage("Choose an exam: JEE Main, JEE Advanced, NEET UG, UPSC Prelims, SSC CGL or Bank PO.");
 
-        RuleFor(request => request.Price).IsSellingPrice();
-        RuleFor(request => request.Mrp).IsMrpFor<CreateSeriesRequest>(request => request.Price);
-        RuleFor(request => request.ValidityMonths).IsValidityMonths();
+        RuleFor(request => request.Kind)
+            .Must(SeriesKinds.IsValid).WithMessage("Choose a test series or previous-year papers.")
+            .When(request => request.Kind is not null);
+
+        // Previous-year papers are free, so only a test series needs a price.
+        When(request => request.Kind != SeriesKinds.PreviousYear, () =>
+        {
+            RuleFor(request => request.Price).IsSellingPrice();
+            RuleFor(request => request.Mrp).IsMrpFor<CreateSeriesRequest>(request => request.Price);
+            RuleFor(request => request.ValidityMonths).IsValidityMonths();
+        });
     }
 }
 

@@ -1,15 +1,5 @@
 namespace Pariksha.Application.Dtos;
 
-/// <summary>What the login page needs. Safe to show to anyone.</summary>
-public sealed record PublicInstituteDto
-{
-    public string Slug { get; init; } = string.Empty;
-    public string Name { get; init; } = string.Empty;
-    public string? LogoUrl { get; init; }
-    public string? PrimaryColor { get; init; }
-    public string DefaultLanguage { get; init; } = "en";
-}
-
 public sealed record InstituteDto
 {
     public Guid Id { get; init; }
@@ -37,7 +27,7 @@ public sealed record InstituteDto
     public DateTimeOffset CreatedAt { get; init; }
 }
 
-/// <summary>PUT /institute. Slug, plan and status cannot be changed here.</summary>
+/// <summary>PUT /platform/profile. Slug, plan and status cannot be changed here.</summary>
 public sealed record UpdateInstituteRequest(
     string Name,
     string LegalName,
@@ -54,25 +44,3 @@ public sealed record UpdateInstituteRequest(
     string? Gstin,
     string Timezone,
     string DefaultLanguage);
-
-/// <summary>POST /platform/tenants. Creates the institute and invites its first admin.</summary>
-public sealed record CreateTenantRequest(
-    string Slug,
-    string Name,
-    string LegalName,
-    string Plan,
-    string ContactEmail,
-    string? ContactPhone,
-    string AddressLine1,
-    string? AddressLine2,
-    string City,
-    string StateCode,
-    string Pincode,
-    bool GstRegistered,
-    string? Gstin,
-    int TrialDays,
-    string AdminName,
-    string AdminEmail);
-
-/// <summary>PUT /platform/tenants/{id}</summary>
-public sealed record UpdateTenantRequest(string Plan, string Status, DateTimeOffset? TrialEndsAt);

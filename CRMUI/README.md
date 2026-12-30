@@ -1,6 +1,6 @@
 # Pariksha
 
-Test series portal with a built-in CRM for coaching institutes in India (JEE, NEET, UPSC, SSC, Banking).
+Test series portal for students all over India, with a built-in CRM (JEE, NEET, UPSC, SSC, Banking).
 This is the **frontend** (`CRMUI`). The .NET 10 backend is in `../CRMApi`. By default all data comes from mock files in `src/mocks/`, behind a mock API layer in `src/api/` that is shaped like the REST API in `CRMApi`. See "Run against the real local API" below to use the real backend.
 
 ## Run it
@@ -24,15 +24,18 @@ The email on file decides the role.
 | Email | Role | Lands on |
 | --- | --- | --- |
 | aarav.sharma27@gmail.com | Student | /app |
-| neha.verma@pariksha-demo.in | Institute admin | /admin |
+| owner@pariksha-demo.in | Super admin | /platform |
+| neha.verma@pariksha-demo.in | Admin | /admin |
 | rajesh.kulkarni.phy@gmail.com | Teacher (Physics) | /admin |
 | kavita.joshi.counsel@gmail.com | Counsellor | /crm/leads |
 | sunil.rane.accounts@gmail.com | Accounts | /crm/fees |
 
-Any other email shows the "we could not find your account" screen.
+Any other email becomes a new student. To try applying to teach, sign in with a new email and open `/teach`.
 
 ## Public pages
 
+- `/teach`: apply to teach, with a degree as a PDF, JPG or PNG.
+- `/series?kind=previous-year`: free papers. A visitor can take five of them without signing in.
 - `/` landing, `/series` list (filter with `/series?exam=jee`, `neet`, `upsc`, `ssc`, `banking`), `/series/jee-main-2027` detail, `/pricing`.
 - Mock dates are counted from today, so "Next test" always looks current.
 
@@ -74,19 +77,19 @@ src/
 | --- | --- | --- |
 | `VITE_USE_MOCK_API` | `false` | `true` brings back the mock data from `src/mocks` (no API needed) |
 | `VITE_API_BASE_URL` | `http://localhost:5001/api/v1` | the `http` profile of `Pariksha.Api` |
-| `VITE_TENANT_SLUG` | `demo-institute` | sent as `X-Tenant` until someone signs in (afterwards the institute is inside the access token) |
+| `VITE_GOOGLE_CLIENT_ID` | empty | shows the real Google sign-in button. The same client id as `Google:ClientId` in the API |
 | `VITE_DEV_LOGIN` | `true` | the sign-in dialog calls `POST /auth/dev-login` (email only, no Google). A production build defaults to `false` |
 
 1. Start the API first: PostgreSQL running, `database/install_all.sql` run, then F5 on `Pariksha.Api` in Visual Studio (profile `http`). The API needs `Auth:EnableDevLogin=true` and `Seed:DemoData=true` in its user secrets (see `CRMApi/README.md`).
 2. Check `http://localhost:5001/swagger` opens.
 3. `npm run dev`, open `http://localhost:5173` (the API only accepts calls from exactly this address, so keep the port: Vite stops with an error if 5173 is taken).
-4. **Log in** and choose one of the demo accounts: `demo.student1@example.com` (student), `demo.admin@example.com` (admin), `demo.teacher@example.com`, `demo.counsellor@example.com`, `demo.accounts@example.com`.
+4. **Log in** and choose one of the demo accounts (or type your `Seed:SuperAdminEmail` under **Use another account** to be the super admin): `demo.student1@example.com` (student), `demo.admin@example.com` (admin), `demo.teacher@example.com`, `demo.counsellor@example.com`, `demo.accounts@example.com`.
 
 What the app does with the API: it sends the access token as `Authorization: Bearer`, renews it by itself with `POST /auth/refresh` when it expires (15 minutes by default) and repeats the failed call, tells the API on sign-out, and returns to the sign-in page when the session cannot be renewed. Errors keep the API's shape `{ code, message, details }`.
 
 To go back to the mock data, create `.env.local` with the line `VITE_USE_MOCK_API=true` and restart `npm run dev`. If you switch between the two, sign out first: a mock session is not valid for the API.
 
-Debugging tips: open the browser's **Network** tab and filter by `Fetch/XHR`. A `CORS error` means the page is not at `http://localhost:5173`. A `400 TENANT_MISMATCH` means the saved session belongs to a different institute than `VITE_TENANT_SLUG`. `404 ACCOUNT_NOT_FOUND` at sign-in means that email is not on the institute's list. The real Google sign-in button is not built into this UI yet, so keep `VITE_DEV_LOGIN=true` for local testing.
+Debugging tips: open the browser's **Network** tab and filter by `Fetch/XHR`. A `CORS error` means the page is not at `http://localhost:5173`. Without a Google client id, keep `VITE_DEV_LOGIN=true` for local testing.
 
 Functions in `src/api/` each have a `!env.useMockApi` branch that calls `http.get/post/...`. The types in `src/types/` are the contract.
 
@@ -129,7 +132,7 @@ Functions in `src/api/` each have a `!env.useMockApi` branch that calls `http.ge
 1. Sign in as `neha.verma@pariksha-demo.in` (admin) for every screen, or `rajesh.kulkarni.phy@gmail.com` (teacher) for the dashboard, question bank, tests, batches and analytics. Series and students are for the admin only.
 2. **Question bank**: filter, select rows and use **Add to test**, **Change topic**, **Duplicate** or **Archive**. **New question** opens the editor with a formula button, a student preview and a publish checklist.
 3. **Import from Excel**: upload an `.xlsx` or `.csv` that follows the template, or use **Try a sample file** to see an error report with 8 failed rows. Valid rows are added as drafts. The template and the error report download as `.csv`, which Excel opens.
-4. **Tests**: create a test, add questions from the bank, choose one timer for the whole test or one per section, then **Schedule test**. The page tells you exactly what is missing. A live or ended test cannot be edited.
+4. **Tests**: create a test, add questions from the bank, choose one timer for the whole test or one per section, then **Send for checking**. An admin approves it, and then a teacher or an admin makes it live. The page tells you exactly what is missing. A live or ended test cannot be edited.
 5. **Test series and pricing**, **Students** (add one, or import from Excel; students sign in with the Gmail address you enter) and **Batches** (add students by Gmail address) all work against the mock data.
 6. **Results and analytics** shows tests that have ended. **Export summary** saves the numbers on screen as a `.csv`.
 7. Everything you change is kept in this browser only. To reset the admin demo data, run `localStorage.removeItem('exams.mock.adminData'); localStorage.removeItem('exams.mock.questionBank')` in the console, then reload.
@@ -142,5 +145,5 @@ Functions in `src/api/` each have a `!env.useMockApi` branch that calls `http.ge
 4. **Follow-ups**: your own follow-ups for the week, with late ones listed first. Admins can switch to another counsellor or to everyone. **Mark done** closes one, and **Call now** opens the lead with the call form ready.
 5. **Fees**: filter by batch or status, open a student to see every instalment, then **Record payment**. Cheques and bank transfers need a reference number. **Export CSV** saves the list on screen. **Remind all overdue** opens WhatsApp with the overdue group already chosen (`/crm/whatsapp?campaign=overdue`).
 6. **WhatsApp**: write a template and send it for approval. A real approval takes a day or two, so the demo approves it after about 45 seconds and the page checks every 10 seconds. A message is only sent to families who agreed to WhatsApp, and the confirmation says how many will be skipped.
-7. **Staff and roles**: invite someone by Gmail address, change a role, or remove access. You cannot change your own role. The table underneath shows what each role may do, and the menus and routes follow the same table (`src/lib/permissions.ts`).
+7. **Staff and roles**: answer applications to teach, choose a teacher's subjects, invite someone by Gmail address, change a role, or remove access. Only the super admin changes admins. You cannot change your own role. The table underneath shows what each role may do, and the menus and routes follow the same table (`src/lib/permissions.ts`).
 8. Everything you change is kept in this browser only. To reset the CRM demo data, run `localStorage.removeItem('exams.mock.crmData')` in the browser console and reload.

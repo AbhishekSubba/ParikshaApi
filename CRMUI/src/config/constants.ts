@@ -1,11 +1,11 @@
 export const APP_NAME = 'Pariksha';
 
-/** Replace with the real institute name when it is known. */
-export const INSTITUTE_NAME = '[YOUR INSTITUTE NAME]';
 export const SUPPORT_EMAIL = 'support@pariksha-demo.in';
 
 export const STORAGE_KEYS = {
   session: 'exams.session',
+  /** The key of a browser that takes papers without signing in. */
+  guest: 'exams.guest',
   theme: 'exams.theme',
   language: 'exams.language',
   /** Set to "1" to make every mock API call fail, so error states can be tested. */
@@ -22,6 +22,8 @@ export const STORAGE_KEYS = {
   mockAdmin: 'exams.mock.adminData',
   /** Leads, follow-ups, payments, WhatsApp templates and staff the CRM changed in the demo build. */
   mockCrm: 'exams.mock.crmData',
+  /** What the super admin deleted in the demo build, and who signed up in it. */
+  mockPlatform: 'exams.mock.platform',
 } as const;
 
 /** The copy of an attempt kept on the device until the server has every answer. */

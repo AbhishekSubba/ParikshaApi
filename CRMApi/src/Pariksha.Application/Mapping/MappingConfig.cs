@@ -48,7 +48,6 @@ public static class MappingConfig
                 .Map(dto => dto.Exam, subject => subject.Family);
 
             config.NewConfig<Tenant, InstituteDto>();
-            config.NewConfig<Tenant, PublicInstituteDto>();
 
             _registered = true;
         }

@@ -3,7 +3,6 @@
 ### The dev login only exists when scripts/setup-dev.ps1 has set Auth:EnableDevLogin=true.
 
 @host = http://localhost:5001
-@tenant = demo-institute
 
 ### Is the API up?
 GET {{host}}/api/v1/health
@@ -11,9 +10,8 @@ GET {{host}}/api/v1/health
 ### Can it reach the database?
 GET {{host}}/api/v1/health/ready
 
-### Login page branding. No sign-in needed. X-Tenant names the institute.
-GET {{host}}/api/v1/institute/public
-X-Tenant: {{tenant}}
+### Every published series. No sign-in needed.
+GET {{host}}/api/v1/series
 
 ### Sign in as the demo teacher (development only)
 # @name devLogin

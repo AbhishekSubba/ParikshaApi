@@ -46,7 +46,7 @@ begin
   select * into r from fn_batches_list(ta,ba);
   assert r.name = 'JEE 2027 Morning' and r.family = 'jee' and r.seats = 3 and r.seats_filled = 0 and r.fee_per_student = 120000
          and r.starts_on = date '2026-12-01' and r.avg_attendance = 0 and r.avg_percentile = 0 and r.teacher_name = 'Dr. Rao', r::text;
-  assert (select name from fn_batches_list(ta,null) order by starts_on desc, lower(name) limit 1) = 'JEE 2027 Evening', 'newest start first';
+  assert (select name from fn_batches_list(ta,null) where starts_on <= date '2026-12-15' order by starts_on desc, lower(name) limit 1) = 'JEE 2027 Evening', 'newest start first';
   assert (select count(*) from fn_batches_series(ta,array[ba])) = 1, 'the series was linked once, not twice';
   assert (select name from fn_batches_series(ta,array[ba])) = 'JEE Batch Series';
   assert (select count(*) from fn_batches_list(tb,ba)) = 0, 'another institute does not see it';

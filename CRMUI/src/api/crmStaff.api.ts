@@ -1,12 +1,20 @@
 import { env } from '@/config/env';
-import { inviteStaff as saveInvite, listStaff as listFromStore, removeStaff as saveRemove, updateStaff as saveUpdate } from '@/mocks/crm/staff';
-import type { Id, InviteStaffRequest, StaffMember, UpdateStaffRequest } from '@/types';
+import {
+  inviteStaff as saveInvite,
+  listStaff as listFromStore,
+  removeStaff as saveRemove,
+  setTeacherSubjects as saveSubjects,
+  subjectChoices,
+  teacherSubjects,
+  updateStaff as saveUpdate,
+} from '@/mocks/crm/staff';
+import type { Id, InviteStaffRequest, StaffMember, SubjectChoice, TeacherSubject, UpdateStaffRequest } from '@/types';
 import { requirePermission } from './crmGuard';
 import { http } from './http';
 import { simulate } from './mock';
 
 /**
- * Everyone who works at the institute and can sign in.
+ * Everyone who works on the platform and can sign in.
  *
  * .NET: GET /api/v1/crm/staff
  *   200: StaffMember[]
@@ -38,7 +46,8 @@ export async function inviteStaff(request: InviteStaffRequest): Promise<StaffMem
  * .NET: PUT /api/v1/crm/staff/{id}
  *   body:    UpdateStaffRequest
  *   200:     StaffMember
- *   409:     { code: "CANNOT_CHANGE_OWN_ROLE" } | { code: "LAST_ADMIN" }
+ *   403:     { code: "ONLY_SUPER_ADMIN" }        an admin is changed by the super admin only
+ *   409:     { code: "CANNOT_CHANGE_OWN_ROLE" }
  */
 export async function updateStaff(id: Id, request: UpdateStaffRequest): Promise<StaffMember> {
   if (!env.useMockApi) return http.put<StaffMember>(`/crm/staff/${encodeURIComponent(id)}`, request);
@@ -53,7 +62,7 @@ export async function updateStaff(id: Id, request: UpdateStaffRequest): Promise<
  *
  * .NET: DELETE /api/v1/crm/staff/{id}
  *   204: no content
- *   409: { code: "CANNOT_REMOVE_SELF" } | { code: "LAST_ADMIN" }
+ *   409: { code: "CANNOT_REMOVE_SELF" }
  */
 export async function removeStaff(id: Id): Promise<void> {
   if (!env.useMockApi) return http.delete<void>(`/crm/staff/${encodeURIComponent(id)}`);
@@ -61,4 +70,47 @@ export async function removeStaff(id: Id): Promise<void> {
     () => saveRemove(id, requirePermission('manage-staff')),
     { minMs: 400, maxMs: 800 },
   );
+}
+
+/**
+ * Every subject there is, with its id, to choose a teacher's from.
+ *
+ * .NET: GET /api/v1/admin/taxonomy/manage
+ *   200: SubjectChoice[]
+ */
+export async function listSubjectChoices(): Promise<SubjectChoice[]> {
+  if (!env.useMockApi) return http.get<SubjectChoice[]>('/admin/taxonomy/manage');
+  return simulate(() => {
+    requirePermission('manage-staff');
+    return subjectChoices();
+  });
+}
+
+/**
+ * The subjects a teacher makes tests of. With none, the teacher cannot make a test yet.
+ *
+ * .NET: GET /api/v1/crm/staff/{id}/subjects
+ *   200: { subjects: TeacherSubject[] }
+ */
+export async function getTeacherSubjects(id: Id): Promise<TeacherSubject[]> {
+  if (!env.useMockApi) return (await http.get<{ subjects: TeacherSubject[] }>(`/crm/staff/${encodeURIComponent(id)}/subjects`)).subjects;
+  return simulate(() => {
+    requirePermission('manage-staff');
+    return teacherSubjects(id);
+  });
+}
+
+/**
+ * Replaces a teacher's subjects.
+ *
+ * .NET: PUT /api/v1/crm/staff/{id}/subjects
+ *   body: { subjectIds: Id[] }
+ *   200:  { subjects: TeacherSubject[] }
+ */
+export async function setTeacherSubjects(id: Id, subjectIds: Id[]): Promise<TeacherSubject[]> {
+  if (!env.useMockApi) return (await http.put<{ subjects: TeacherSubject[] }>(`/crm/staff/${encodeURIComponent(id)}/subjects`, { subjectIds })).subjects;
+  return simulate(() => {
+    requirePermission('manage-staff');
+    return saveSubjects(id, subjectIds);
+  });
 }

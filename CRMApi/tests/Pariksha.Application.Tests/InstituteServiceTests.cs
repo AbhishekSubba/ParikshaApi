@@ -11,15 +11,13 @@ namespace Pariksha.Application.Tests;
 public sealed class InstituteServiceTests
 {
     private readonly ITenantRepository _tenants = Substitute.For<ITenantRepository>();
-    private readonly ITenantContext _tenantContext = Substitute.For<ITenantContext>();
     private readonly ICurrentUser _currentUser = Substitute.For<ICurrentUser>();
     private readonly InstituteService _service;
 
     public InstituteServiceTests()
     {
         _currentUser.TenantId.Returns(TestData.TenantId);
-        _tenantContext.TenantId.Returns(TestData.TenantId);
-        _service = new InstituteService(_tenants, _tenantContext, _currentUser, new UpdateInstituteRequestValidator());
+        _service = new InstituteService(_tenants, _currentUser, new UpdateInstituteRequestValidator());
     }
 
     private static UpdateInstituteRequest ValidUpdate(Func<UpdateInstituteRequest, UpdateInstituteRequest>? change = null)
@@ -45,36 +43,13 @@ public sealed class InstituteServiceTests
     }
 
     [Fact]
-    public async Task The_public_view_needs_an_institute_from_the_header()
-    {
-        _tenantContext.TenantId.Returns((Guid?)null);
-
-        var result = await _service.GetPublicAsync(CancellationToken.None);
-
-        Assert.Equal("TENANT_REQUIRED", result.Error.Code);
-    }
-
-    [Fact]
-    public async Task The_public_view_shows_only_what_the_login_page_needs()
-    {
-        _tenants.GetAsync(TestData.TenantId, Arg.Any<CancellationToken>()).Returns(TestData.ExistingTenant());
-
-        var result = await _service.GetPublicAsync(CancellationToken.None);
-
-        Assert.True(result.IsSuccess);
-        Assert.Equal("kota-classes", result.Value.Slug);
-        Assert.Equal("Kota Classes", result.Value.Name);
-        Assert.Equal("en", result.Value.DefaultLanguage);
-    }
-
-    [Fact]
     public async Task The_signed_in_institute_must_exist()
     {
         _tenants.GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns((Tenant?)null);
 
         var result = await _service.GetCurrentAsync(CancellationToken.None);
 
-        Assert.Equal("INSTITUTE_NOT_FOUND", result.Error.Code);
+        Assert.Equal("PLATFORM_NOT_FOUND", result.Error.Code);
     }
 
     [Fact]
@@ -167,6 +142,6 @@ public sealed class InstituteServiceTests
 
         var result = await _service.UpdateCurrentAsync(ValidUpdate(), CancellationToken.None);
 
-        Assert.Equal("INSTITUTE_NOT_FOUND", result.Error.Code);
+        Assert.Equal("PLATFORM_NOT_FOUND", result.Error.Code);
     }
 }

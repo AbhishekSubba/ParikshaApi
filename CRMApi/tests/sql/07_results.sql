@@ -51,7 +51,7 @@ begin
       'rules', jsonb_build_array(
         jsonb_build_object('question_type','numerical','marks_correct',4,'marks_negative',0,'unattempted_marks',-0.5,'partial_marking',false,'partial_marks_per_option',null)),
       'question_ids', jsonb_build_array(q4, q5)));
-  assert fn_tests_save(ta,u,tt,true,null,'jee-main','Results test one','full',60,5,100,'scheduled',opens,opens + interval '7 hours',false,'free',array['en','hi'],'overall',true,true,true,3,true,false,2,'immediate',sections,null);
+  assert fn_tests_save(ta,u,tt,true,null,'jee-main','Results test one','full',60,5,100,'scheduled',opens,opens + interval '7 hours',false,'free',array['en','hi'],'overall',true,true,true,3,true,false,2,'immediate',sections,null,'approved');
 
   t0 := opens + interval '10 minutes';
   for i in 1..4 loop
@@ -367,11 +367,11 @@ begin
   perform fn_series_create(ta,u,s1,'jee-main','results-series','Results series','','',array[]::text[],100,200,6,0);
   update tests set series_id = s1 where id = tt;
 
-  insert into tests (id, tenant_id, series_id, exam_id, name, duration_minutes, status, opens_at, closes_at, question_count, total_marks)
-  values (t3, ta, s1, exam, 'Results test upcoming', 60, 'scheduled', now_ts + interval '3 days', now_ts + interval '4 days', 5, 100),
-         (t4, ta, s1, exam, 'Results test live', 60, 'live', now_ts - interval '1 hour', now_ts + interval '5 hours', 5, 100),
-         (t5, ta, s1, exam, 'Results test running', 60, 'live', now_ts - interval '1 hour', now_ts + interval '5 hours', 5, 100),
-         (t6, ta, s1, exam, 'Results test missed', 60, 'closed', now_ts - interval '3 days', now_ts - interval '2 days', 5, 100);
+  insert into tests (id, tenant_id, series_id, exam_id, name, duration_minutes, status, opens_at, closes_at, question_count, total_marks, review_status)
+  values (t3, ta, s1, exam, 'Results test upcoming', 60, 'scheduled', now_ts + interval '3 days', now_ts + interval '4 days', 5, 100, 'approved'),
+         (t4, ta, s1, exam, 'Results test live', 60, 'live', now_ts - interval '1 hour', now_ts + interval '5 hours', 5, 100, 'approved'),
+         (t5, ta, s1, exam, 'Results test running', 60, 'live', now_ts - interval '1 hour', now_ts + interval '5 hours', 5, 100, 'approved'),
+         (t6, ta, s1, exam, 'Results test missed', 60, 'closed', now_ts - interval '3 days', now_ts - interval '2 days', 5, 100, 'approved');
   insert into series_subscriptions (tenant_id, student_id, series_id, source, valid_from, valid_until)
   values (ta, r1, s1, 'manual', now_ts - interval '1 day', now_ts + interval '30 days'),
          (ta, r3, s1, 'manual', now_ts - interval '1 day', now_ts + interval '30 days');

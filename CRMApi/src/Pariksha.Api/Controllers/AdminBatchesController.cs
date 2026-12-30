@@ -31,7 +31,7 @@ public sealed class AdminBatchesController : ApiControllerBase
 
     /// <summary>Opens a batch. Only the institute admin.</summary>
     [HttpPost]
-    [Authorize(Roles = Roles.InstituteAdmin)]
+    [Authorize(Roles = Roles.AdminList)]
     public async Task<IActionResult> Create([FromBody] CreateBatchRequest request, CancellationToken cancellationToken) =>
         RespondCreated(await _batches.CreateAsync(request, cancellationToken), batch => $"/api/v1/admin/batches/{batch.Id}");
 
@@ -40,7 +40,7 @@ public sealed class AdminBatchesController : ApiControllerBase
     /// A student moves from their old batch and gets the series of the new one. Only the institute admin.
     /// </summary>
     [HttpPost("{id:guid}/students")]
-    [Authorize(Roles = Roles.InstituteAdmin)]
+    [Authorize(Roles = Roles.AdminList)]
     public async Task<IActionResult> AddStudents(Guid id, [FromBody] AddStudentsToBatchRequest request, CancellationToken cancellationToken) =>
         Respond(await _batches.AddStudentsAsync(id, request, cancellationToken));
 }

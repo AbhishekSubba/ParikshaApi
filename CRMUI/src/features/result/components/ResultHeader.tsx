@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
-import { paths } from '@/app/paths';
+import { useExitPath } from '@/hooks/useExitPath';
 import { formatDateTime } from '@/lib/format';
 import { durationLabel } from '@/features/student/lib/labels';
 import type { ResultReport } from '@/types';
@@ -16,6 +16,7 @@ export interface ResultHeaderProps {
 
 export function ResultHeader({ report, onPrint }: ResultHeaderProps) {
   const { t } = useTranslation();
+  const exit = useExitPath();
 
   async function share(): Promise<void> {
     const url = window.location.href;
@@ -37,7 +38,7 @@ export function ResultHeader({ report, onPrint }: ResultHeaderProps) {
   return (
     <header className="space-y-3">
       <Link
-        to={paths.student.mySeries}
+        to={exit}
         className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-primary-text hover:underline print:hidden"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />

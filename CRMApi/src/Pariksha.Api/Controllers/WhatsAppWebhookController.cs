@@ -10,7 +10,7 @@ namespace Pariksha.Api.Controllers;
 
 /// <summary>
 /// The WhatsApp provider tells us here whether a message was delivered or read, and what families wrote back (including "STOP"). The
-/// request has no sign-in and no X-Tenant header: the institute is in the address, and the signature, made over the exact bytes of
+/// request has no sign-in: the institute is in the address, and the signature, made over the exact bytes of
 /// the body with the platform's WhatsApp__WebhookSecret, is the proof that the provider sent it.
 /// </summary>
 [Route("api/v1/webhooks/whatsapp")]

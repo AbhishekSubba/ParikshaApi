@@ -1,4 +1,5 @@
 -- Starts a series as a draft. The slug is made unique here: "jee-main-2027", then "jee-main-2027-2".
+-- p_kind is test-series or previous-year. A previous-year series is free for everyone, so its price must be 0.
 -- Raises PK021 for an unknown exam code.
 select app_drop_routine('fn_series_create');
 
@@ -15,7 +16,8 @@ create function fn_series_create(
     p_price numeric,
     p_mrp numeric,
     p_validity_months integer,
-    p_free_test_count integer)
+    p_free_test_count integer,
+    p_kind text default 'test-series')
 returns table (id uuid, slug text)
 language plpgsql
 as $$
@@ -36,9 +38,9 @@ begin
     end loop;
 
     insert into test_series (id, tenant_id, exam_id, slug, name, tagline, description_html, features, status,
-                             price, mrp, validity_months, free_test_count, display_order, created_by, updated_by)
+                             price, mrp, validity_months, free_test_count, kind, display_order, created_by, updated_by)
     values (p_id, p_tenant_id, v_exam_id, v_slug, btrim(p_name), coalesce(p_tagline, ''), coalesce(p_description_html, ''),
-            coalesce(p_features, array[]::text[]), 'draft', p_price, p_mrp, p_validity_months, p_free_test_count,
+            coalesce(p_features, array[]::text[]), 'draft', p_price, p_mrp, p_validity_months, p_free_test_count, p_kind,
             coalesce((select max(s.display_order) from test_series s where s.tenant_id = p_tenant_id), 0) + 1,
             p_user_id, p_user_id);
 

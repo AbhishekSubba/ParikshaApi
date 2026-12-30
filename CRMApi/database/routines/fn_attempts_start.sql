@@ -17,6 +17,8 @@
 --   limit_reached    the student has used all the attempts
 --   empty            the test has no questions
 --   language         the test is not offered in that language
+--   guest_not_allowed  a visitor who has not signed in may only take previous-year papers
+--   guest_limit        the visitor has started as many papers as fn_guest_paper_limit() allows
 select app_drop_routine('fn_attempts_start');
 
 create function fn_attempts_start(
@@ -87,6 +89,25 @@ begin
     if not (p_language = any (t.languages)) then
         return query select 'language'::text, null::uuid, null::timestamptz, null::integer;
         return;
+    end if;
+
+    -- A browser that has not signed in: previous-year papers only, and only so many of them. The second lock is per visitor, so two
+    -- papers started at the same moment are counted one after the other.
+    if exists (select 1 from users g where g.id = p_student_id and g.tenant_id = p_tenant_id and g.role = 'Guest') then
+        perform pg_advisory_xact_lock(hashtextextended('guest:' || p_student_id::text, 12));
+
+        if t.access_mode = 'batches'
+           or not exists (select 1 from test_series s
+                          where s.id = t.series_id and s.kind = 'previous-year' and s.status = 'published' and s.deleted_at is null) then
+            return query select 'guest_not_allowed'::text, null::uuid, null::timestamptz, null::integer;
+            return;
+        end if;
+
+        if v_used = 0 and (select count(distinct a.test_id) from attempts a
+                           where a.student_id = p_student_id and a.tenant_id = p_tenant_id) >= fn_guest_paper_limit() then
+            return query select 'guest_limit'::text, null::uuid, null::timestamptz, null::integer;
+            return;
+        end if;
     end if;
 
     v_deadline := p_now + make_interval(mins => t.duration_minutes);

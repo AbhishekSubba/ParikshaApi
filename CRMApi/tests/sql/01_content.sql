@@ -388,7 +388,7 @@ do $$
 declare ta uuid := '00000000-0000-7000-8000-0000000000a1'; t1 uuid := '00000000-0000-7000-8000-0000000000c1'; s1 uuid; s2 uuid; n int; allowed uuid[];
 begin
   perform set_config('app.tenant_id', ta::text, true);
-  assert fn_teacher_subjects_allowed(ta, t1) is null, 'no rows means unrestricted';
+  assert fn_teacher_subjects_allowed(ta, t1) = '{}', 'no rows means nothing yet';
   select subject_id into s1 from fn_taxonomy_resolve(ta,'jee','Physics','x');
   select subject_id into s2 from fn_taxonomy_resolve(ta,'neet','Physics','x');
   select count(*) into n from fn_teacher_subjects_replace(ta, t1, array[s1, s2, gen_random_uuid()]);
@@ -398,7 +398,7 @@ begin
   select count(*) into n from fn_teacher_subjects_replace(ta, t1, array[s1]);
   assert n = 1;
   select count(*) into n from fn_teacher_subjects_replace(ta, t1, array[]::uuid[]);
-  assert n = 0 and fn_teacher_subjects_allowed(ta, t1) is null;
+  assert n = 0 and fn_teacher_subjects_allowed(ta, t1) = '{}';
   -- removing a subject drops it from the list
   perform fn_teacher_subjects_replace(ta, t1, array[s1]);
   -- another institute's subject is never added

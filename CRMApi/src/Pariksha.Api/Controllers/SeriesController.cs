@@ -6,7 +6,7 @@ using Pariksha.Application.Services;
 
 namespace Pariksha.Api.Controllers;
 
-/// <summary>The public series pages. Send X-Tenant: slug. No sign-in needed. The same routes as the React app's series.api.ts.</summary>
+/// <summary>The public series pages. No sign-in needed. The same routes as the React app's series.api.ts.</summary>
 [Route("api/v1/series")]
 [AllowAnonymous]
 [EnableRateLimiting(RateLimitPolicies.Catalogue)]

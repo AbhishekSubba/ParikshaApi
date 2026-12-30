@@ -1,6 +1,6 @@
 import { STORAGE_KEYS } from '@/config/constants';
 import { readJson, writeJson } from '@/lib/storage';
-import type { AdminSeries, Batch, Coupon, Id, IsoDate, Student, TestDraft, TestStatus } from '@/types';
+import type { AdminSeries, Batch, Coupon, Id, IsoDate, IsoDateTime, ReviewStatus, Student, TestDraft, TestStatus } from '@/types';
 
 /** A test as stored: the builder's fields plus what the server adds. */
 export interface TestRecord {
@@ -9,6 +9,12 @@ export interface TestRecord {
   registered: number;
   updatedBy: string;
   updatedAt: IsoDate;
+  /** Where it stands in the checking. Left out: approved for a test students can see, otherwise a draft. */
+  review?: ReviewStatus;
+  reviewNote?: string;
+  reviewedBy?: string;
+  submittedAt?: string;
+  closesAt?: IsoDateTime;
   draft: TestDraft;
 }
 

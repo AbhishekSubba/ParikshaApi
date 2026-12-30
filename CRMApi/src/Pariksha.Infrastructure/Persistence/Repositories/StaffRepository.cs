@@ -55,44 +55,30 @@ public sealed class StaffRepository : IStaffRepository
         }
     }
 
-    public async Task<Result<StaffMember>> UpdateAsync(Guid tenantId, Guid id, string role, string area, CancellationToken cancellationToken)
+    public async Task<Result<StaffMember>> UpdateAsync(Guid tenantId, Guid id, string role, string area, bool bySuperAdmin, CancellationToken cancellationToken)
     {
-        try
-        {
-            var updated = await _db.QueryFirstOrDefaultAsync<StaffMember>(
-                DbScope.ForTenant(tenantId),
-                "fn_staff_update",
-                new { tenantId, id, role, area },
-                cancellationToken);
+        var updated = await _db.QueryFirstOrDefaultAsync<StaffMember>(
+            DbScope.ForTenant(tenantId),
+            "fn_staff_update",
+            new { tenantId, id, role, area, bySuperAdmin },
+            cancellationToken);
 
-            if (updated is null)
-            {
-                return Errors.StaffNotFound;
-            }
-
-            return updated;
-        }
-        catch (PostgresException exception) when (PostgresErrors.IsLastAdmin(exception))
+        if (updated is null)
         {
-            return Errors.LastAdmin;
+            return Errors.StaffNotFound;
         }
+
+        return updated;
     }
 
-    public async Task<Result> RemoveAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
+    public async Task<Result> RemoveAsync(Guid tenantId, Guid id, bool bySuperAdmin, CancellationToken cancellationToken)
     {
-        try
-        {
-            var removed = await _db.ScalarAsync<bool>(
-                DbScope.ForTenant(tenantId),
-                "fn_staff_remove",
-                new { tenantId, id },
-                cancellationToken);
+        var removed = await _db.ScalarAsync<bool>(
+            DbScope.ForTenant(tenantId),
+            "fn_staff_remove",
+            new { tenantId, id, bySuperAdmin },
+            cancellationToken);
 
-            return removed ? Result.Success() : Errors.StaffNotFound;
-        }
-        catch (PostgresException exception) when (PostgresErrors.IsLastAdmin(exception))
-        {
-            return Errors.LastAdmin;
-        }
+        return removed ? Result.Success() : Errors.StaffNotFound;
     }
 }

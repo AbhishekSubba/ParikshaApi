@@ -1,6 +1,6 @@
 -- Everything the service needs to decide whether a student may start a test now. Returns no row for an
 -- unknown test. is_free is true for a free test, and for the first free_test_count tests of its series by
--- opening date. subscription_valid_until is set when the student holds an active subscription to the series.
+-- opening date, and for every test of a published previous-year series. subscription_valid_until is set when the student holds an active subscription to the series.
 select app_drop_routine('fn_tests_access_context');
 
 create function fn_tests_access_context(p_tenant_id uuid, p_test_id uuid, p_student_id uuid)
@@ -35,6 +35,8 @@ begin
            t.max_attempts::integer,
            t.submit_grace_seconds::integer,
            (t.access_mode = 'free')
+               or exists (select 1 from test_series py
+                          where py.id = t.series_id and py.kind = 'previous-year' and py.status = 'published' and py.deleted_at is null)
                or (t.series_id is not null
                    and t.opens_at is not null
                    and (select count(*)

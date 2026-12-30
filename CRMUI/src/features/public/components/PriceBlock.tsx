@@ -19,7 +19,7 @@ export function PriceBlock({ price, mrp, size = 'md', className }: PriceBlockPro
     <p className={cn('flex flex-wrap items-baseline gap-x-3 gap-y-1', className)}>
       <span className={cn('tabular font-bold', size === 'lg' ? 'text-3xl' : 'text-2xl')}>
         <span className="sr-only">{t('public.series.price')}: </span>
-        {formatINR(price)}
+        {price === 0 ? t('public.series.free') : formatINR(price)}
       </span>
       {percent > 0 ? (
         <>

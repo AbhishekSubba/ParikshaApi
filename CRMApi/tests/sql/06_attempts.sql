@@ -41,7 +41,7 @@ begin
         jsonb_build_object('question_type','numerical','marks_correct',4,'marks_negative',0,'unattempted_marks',0,'partial_marking',false,'partial_marks_per_option',null)),
       'question_ids', jsonb_build_array(qn, qp)));
   -- max 2 attempts, grace 10 seconds, three tab switches allowed
-  assert fn_tests_save(ta,u,t1,true,null,'jee-main','Attempts test one','full',60,4,15,'scheduled',opens,opens + interval '6 hours',false,'free',array['en','hi'],'overall',true,true,true,3,true,false,2,'immediate',sections,null);
+  assert fn_tests_save(ta,u,t1,true,null,'jee-main','Attempts test one','full',60,4,15,'scheduled',opens,opens + interval '6 hours',false,'free',array['en','hi'],'overall',true,true,true,3,true,false,2,'immediate',sections,null,'approved');
   -- a different mark for one question, set the way the test builder does
   update test_questions set marks_correct = 5 where test_id = t1 and question_id = qs;
 
@@ -409,8 +409,8 @@ begin
   sections := jsonb_build_array(jsonb_build_object('id', sec3, 'name', 'All', 'subject_name', 'Physics', 'display_order', 1, 'question_count', 2,
     'rules', '[]'::jsonb, 'question_ids', jsonb_build_array(qs, qn)));
   -- the window is 20 minutes and the test is 60: the attempt ends with the window
-  assert fn_tests_save(ta,u,t2,true,null,'jee-main','Window test','full',60,2,8,'scheduled',opens,closes,true,'free',array['en'],'overall',false,false,true,3,true,false,5,'immediate',sections,null);
-  assert fn_tests_save(ta,u,t3,true,null,'jee-main','Empty test','full',60,0,0,'scheduled',opens,null,false,'free',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null);
+  assert fn_tests_save(ta,u,t2,true,null,'jee-main','Window test','full',60,2,8,'scheduled',opens,closes,true,'free',array['en'],'overall',false,false,true,3,true,false,5,'immediate',sections,null,'approved');
+  assert fn_tests_save(ta,u,t3,true,null,'jee-main','Empty test','full',60,0,0,'scheduled',opens,null,false,'free',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null,'approved');
   assert fn_tests_save(ta,u,t4,true,null,'jee-main','Draft test','full',60,0,0,'draft',null,null,false,'free',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null);
 
   assert (select code from fn_attempts_start(ta,t3,s1,'en',opens + interval '1 minute')) = 'empty';

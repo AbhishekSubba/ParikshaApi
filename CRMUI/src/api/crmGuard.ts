@@ -7,7 +7,7 @@ import { currentUser } from './session';
 export function requirePermission(...permissions: Permission[]): User {
   const user = currentUser();
   if (!permissions.some((permission) => can(user.role, permission))) {
-    throw new ApiError(403, { code: 'FORBIDDEN', message: 'Your account does not have access to this. Ask the institute admin if you need it.' });
+    throw new ApiError(403, { code: 'FORBIDDEN', message: 'Your account does not have access to this. Ask an admin if you need it.' });
   }
   return user;
 }

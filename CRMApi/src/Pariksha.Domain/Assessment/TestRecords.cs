@@ -15,6 +15,7 @@ public sealed class TestRow
     public int AddedQuestions { get; init; }
     public int Registered { get; init; }
     public string? UpdatedByName { get; init; }
+    public string ReviewStatus { get; init; } = ReviewStatuses.Draft;
     public long TotalCount { get; init; }
 }
 
@@ -51,6 +52,10 @@ public sealed class TestRecord
     public string ResultsPolicy { get; init; } = string.Empty;
     public int Registered { get; init; }
     public string? UpdatedByName { get; init; }
+    public string ReviewStatus { get; init; } = ReviewStatuses.Draft;
+    public string? ReviewNote { get; init; }
+    public string? ReviewedByName { get; init; }
+    public DateTimeOffset? SubmittedAt { get; init; }
 }
 
 /// <summary>A section of a test. From fn_tests_sections.</summary>

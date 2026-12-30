@@ -77,6 +77,8 @@ export interface CrmOverlay {
     invited: Omit<StaffMember, 'isYou'>[];
     changes: Record<Id, { role: StaffRole; area: string }>;
     removed: Id[];
+    /** A teacher's own subjects, once somebody chose them here. */
+    subjects?: Record<Id, Id[]>;
   };
 }
 

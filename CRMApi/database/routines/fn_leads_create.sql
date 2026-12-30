@@ -41,7 +41,7 @@ begin
 
     if not exists (select 1 from users u
                    where u.id = p_counsellor_id and u.tenant_id = p_tenant_id and u.deleted_at is null
-                     and u.role in ('Counsellor', 'InstituteAdmin')) then
+                     and u.role in ('Counsellor', 'Admin')) then
         return query select 'counsellor_not_found'::text, null::text;
         return;
     end if;

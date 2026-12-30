@@ -30,7 +30,7 @@ public sealed class AuditServiceTests
         string? ip = "203.0.113.7") =>
         new(method, "api/v1/admin/staff", status, controller, action, entityId, new ClientInfo(ip, "Mozilla/5.0"));
 
-    private static ICurrentUser Admin() => CrmTestData.SignedIn(TestData.AdminId, TestData.TenantId, Roles.InstituteAdmin);
+    private static ICurrentUser Admin() => CrmTestData.SignedIn(TestData.AdminId, TestData.TenantId, Roles.Admin);
 
     private static AuditRecord Row(long total = 1) => new()
     {
@@ -39,7 +39,7 @@ public sealed class AuditServiceTests
         CreatedAt = new DateTimeOffset(2026, 12, 5, 9, 0, 0, TimeSpan.Zero),
         ActorId = TestData.AdminId,
         ActorName = "Kota Owner",
-        ActorRole = Roles.InstituteAdmin,
+        ActorRole = Roles.Admin,
         Action = "admin-staff.create",
         EntityType = "admin-staff",
         Method = "POST",
@@ -59,7 +59,7 @@ public sealed class AuditServiceTests
             Arg.Is<AuditEntry>(entry =>
                 entry.TenantId == TestData.TenantId
                 && entry.ActorId == TestData.AdminId
-                && entry.ActorRole == Roles.InstituteAdmin
+                && entry.ActorRole == Roles.Admin
                 && entry.Action == "admin-staff.create"
                 && entry.EntityType == "admin-staff"
                 && entry.EntityId == RecordId
@@ -80,14 +80,14 @@ public sealed class AuditServiceTests
     }
 
     [Fact]
-    public async Task The_platform_owner_is_written_without_an_institute()
+    public async Task The_super_admin_is_written_down_like_everyone_else()
     {
-        var owner = CrmTestData.SignedIn(Guid.NewGuid(), null, Roles.SuperAdmin);
+        var owner = CrmTestData.SignedIn(Guid.NewGuid(), TestData.TenantId, Roles.SuperAdmin);
 
-        await Service(owner).RecordAsync(Request(controller: "PlatformTenants"), CancellationToken.None);
+        await Service(owner).RecordAsync(Request(controller: "Platform"), CancellationToken.None);
 
         await _repository.Received(1).RecordAsync(
-            Arg.Is<AuditEntry>(entry => entry.TenantId == null && entry.ActorRole == Roles.SuperAdmin && entry.Action == "platform-tenants.create"),
+            Arg.Is<AuditEntry>(entry => entry.TenantId == TestData.TenantId && entry.ActorRole == Roles.SuperAdmin && entry.Action == "platform.create"),
             Arg.Any<CancellationToken>());
     }
 
@@ -138,7 +138,7 @@ public sealed class AuditServiceTests
     [Fact]
     public async Task Staff_without_an_institute_are_not_written_down()
     {
-        var odd = CrmTestData.SignedIn(Guid.NewGuid(), null, Roles.InstituteAdmin);
+        var odd = CrmTestData.SignedIn(Guid.NewGuid(), null, Roles.Admin);
 
         await Service(odd).RecordAsync(Request(), CancellationToken.None);
 
@@ -212,21 +212,9 @@ public sealed class AuditServiceTests
     }
 
     [Fact]
-    public async Task The_platform_owner_reads_the_platforms_own_log()
-    {
-        var owner = CrmTestData.SignedIn(Guid.NewGuid(), null, Roles.SuperAdmin);
-        _repository.ListAsync(Arg.Any<Guid?>(), Arg.Any<AuditFilter>(), Arg.Any<CancellationToken>()).Returns(new[] { Row() });
-
-        var result = await Service(owner).ListAsync(new AuditQuery(), CancellationToken.None);
-
-        Assert.True(result.IsSuccess);
-        await _repository.Received(1).ListAsync(Arg.Is<Guid?>(tenant => tenant == null), Arg.Any<AuditFilter>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task Staff_without_an_institute_cannot_read_the_log()
     {
-        var odd = CrmTestData.SignedIn(Guid.NewGuid(), null, Roles.InstituteAdmin);
+        var odd = CrmTestData.SignedIn(Guid.NewGuid(), null, Roles.Admin);
 
         var result = await Service(odd).ListAsync(new AuditQuery(), CancellationToken.None);
 

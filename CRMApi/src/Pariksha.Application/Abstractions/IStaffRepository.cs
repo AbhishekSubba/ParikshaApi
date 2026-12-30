@@ -14,9 +14,9 @@ public interface IStaffRepository
     /// <summary>Fails with a validation error when the email is already used anywhere on the platform.</summary>
     Task<Result<StaffMember>> CreateAsync(Guid tenantId, NewStaff staff, CancellationToken cancellationToken);
 
-    /// <summary>Fails with STAFF_NOT_FOUND or LAST_ADMIN.</summary>
-    Task<Result<StaffMember>> UpdateAsync(Guid tenantId, Guid id, string role, string area, CancellationToken cancellationToken);
+    /// <summary>Fails with STAFF_NOT_FOUND. bySuperAdmin false also refuses to make or unmake an Admin, checked on the locked row.</summary>
+    Task<Result<StaffMember>> UpdateAsync(Guid tenantId, Guid id, string role, string area, bool bySuperAdmin, CancellationToken cancellationToken);
 
-    /// <summary>Fails with STAFF_NOT_FOUND or LAST_ADMIN. Also revokes the person's refresh tokens.</summary>
-    Task<Result> RemoveAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+    /// <summary>Fails with STAFF_NOT_FOUND, also for an Admin when bySuperAdmin is false. It revokes the person's refresh tokens.</summary>
+    Task<Result> RemoveAsync(Guid tenantId, Guid id, bool bySuperAdmin, CancellationToken cancellationToken);
 }

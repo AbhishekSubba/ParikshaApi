@@ -8,7 +8,7 @@ public sealed class UserAccount
 {
     public Guid Id { get; init; }
 
-    /// <summary>Null only for a SuperAdmin.</summary>
+    /// <summary>The platform's own row. Null only for a SuperAdmin made before that row existed.</summary>
     public Guid? TenantId { get; init; }
 
     public string Email { get; init; } = string.Empty;

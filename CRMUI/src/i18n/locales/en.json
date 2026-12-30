@@ -67,15 +67,20 @@
     "crm": "CRM",
     "module": "Module",
     "main": "Main navigation",
-    "openMenu": "Open menu"
+    "openMenu": "Open menu",
+    "teach": "Teach with us",
+    "platform": "Platform",
+    "overview": "Overview",
+    "manageAll": "Delete and restore",
+    "audit": "Activity log"
   },
   "auth": {
     "title": "Log in to your account",
-    "subtitle": "Use the Google account you gave your institute. We will match it to your profile.",
+    "subtitle": "Use your Google account. If you are new, we create your student account when you sign in.",
     "continueWithGoogle": "Continue with Google",
     "whatHappensNext": "What happens next",
     "step1": "Choose your Google account.",
-    "step2": "We check the email against your institute's records.",
+    "step2": "We open your account, or create a student account if you are new.",
     "step3": "You go straight to your own home page.",
     "privacy": "We only read your name, email and profile photo. We never post anything or see your password.",
     "terms": "By continuing you agree to the Terms and the Privacy Policy.",
@@ -84,12 +89,10 @@
     "useAnother": "Use another account",
     "emailLabel": "Email address",
     "signIn": "Sign in",
-    "notFoundTitle": "We could not find your account",
-    "notFoundMessage": "This email is not on your institute's list yet.",
-    "tryAnother": "Try a different Google account",
-    "contactInstitute": "Contact your institute",
-    "notFoundHelp": "Already admitted? Your institute may have saved a different email. Ask the front desk to add this one to your student profile.",
-    "signedInAs": "Signed in as {{name}}"
+    "signedInAs": "Signed in as {{name}}",
+    "testAccount": "Use a test account",
+    "googleFailed": "Google sign-in could not be loaded. Check your connection, turn off any ad blocker and load the page again.",
+    "notConfigured": "Sign-in is not set up on this site yet. Please come back later."
   },
   "exam": {
     "family": {
@@ -201,8 +204,8 @@
       "title": "You left the test page",
       "withLimit": "This is warning {{count}} of {{limit}}. When it reaches {{limit}}, the test submits itself.",
       "last": "This is your last warning ({{count}} of {{limit}}). If you leave again, the test submits itself.",
-      "noLimit_one": "You left the test page once. Your institute can see this.",
-      "noLimit_other": "You have left the test page {{count}} times. Your institute can see this.",
+      "noLimit_one": "You left the test page once. This is recorded with your attempt.",
+      "noLimit_other": "You have left the test page {{count}} times. This is recorded with your attempt.",
       "back": "Back to the test",
       "limitTitle": "Too many warnings",
       "limitText": "You left the test page too many times. Submitting your test now."
@@ -213,7 +216,7 @@
     },
     "instructions": {
       "title": "Before you begin",
-      "back": "Back to my tests",
+      "back": "Back",
       "intro": "Read these rules once. The test follows exactly these.",
       "facts": {
         "duration": "Time",
@@ -254,7 +257,16 @@
       "viewResult": "View result",
       "dialogTitle": "Instructions",
       "dialogNote": "The timer keeps running while you read.",
-      "backToTest": "Back to the test"
+      "backToTest": "Back to the test",
+      "cannot": {
+        "signIn": "Sign in to take this test. Without signing in you can take previous-year papers.",
+        "not_entitled": "This test is part of a paid series that you have not joined.",
+        "closed": "This test has closed, so it can no longer be started.",
+        "other": "This test cannot be started right now.",
+        "browse": "See other tests",
+        "limit_reached": "You have already used every attempt this test allows.",
+        "no_questions": "This test has no questions yet."
+      }
     }
   },
   "public": {
@@ -307,7 +319,7 @@
     },
     "series": {
       "title": "Test series",
-      "subtitle": "Every series starts with one free sample test. Prices include GST.",
+      "subtitle": "Previous-year papers are free. Test series start with a free sample, and prices include GST.",
       "filterLabel": "Filter by exam",
       "resultCount_one": "{{count}} series",
       "resultCount_other": "{{count}} series",
@@ -321,7 +333,15 @@
       "emptyDescription": "We add new series every few weeks. Try another exam, or see everything we offer.",
       "showAll": "Show all series",
       "price": "Price",
-      "mrp": "MRP"
+      "mrp": "MRP",
+      "free": "Free",
+      "viewPapers": "See the papers",
+      "kindFilter": "Filter by type",
+      "kind": {
+        "all": "Everything",
+        "previous-year": "Previous-year papers",
+        "test-series": "Test series"
+      }
     },
     "seriesDetail": {
       "back": "All test series",
@@ -377,7 +397,13 @@
       "faq3Q": "Can I take a test on my phone?",
       "faq3A": "Yes. The test screen is built for a 360px phone and your answers are saved as you go.",
       "faq4Q": "What if I want a refund?",
-      "faq4A": "Ask within 7 days of paying, as long as you have attempted fewer than 3 tests."
+      "faq4A": "Ask within 7 days of paying, as long as you have attempted fewer than 3 tests.",
+      "freeForAll": "Free for everyone. Start any open paper below.",
+      "askToJoin": "Ask to join by email",
+      "signInToJoin": "Sign in to join",
+      "payLater": "Paying online is coming soon. Until then, write to us and we will add the series to your account.",
+      "start": "Start",
+      "closed": "Closed"
     },
     "pricing": {
       "title": "Simple pricing",
@@ -530,7 +556,7 @@
       "downloadCredit": "Download credit note",
       "tryAgain": "Try again",
       "demoDownload": "This is a demo build. In the real app the server prepares the file for you.",
-      "help": "Payment issue? Write to the institute from Profile, then Help and support.",
+      "help": "Payment issue? Write to us from Profile, then Help and support.",
       "emptyTitle": "No payments yet",
       "emptyText": "When you buy a test series it will show up here, with its invoice.",
       "browse": "Browse test series"
@@ -593,6 +619,7 @@
       "scoreNote": "+{{gained}} gained · −{{lost}} lost",
       "rank": "Rank",
       "rankNote": "of {{total}} students · See leaderboard",
+      "rankOnly": "of {{total}} students",
       "percentile": "Percentile",
       "percentileNote_one": "Better than {{formatted}} student",
       "percentileNote_other": "Better than {{formatted}} students",
@@ -876,9 +903,9 @@
         "colRegistered": "Registered",
         "colQuestions": "Questions",
         "colStatus": "Status",
-        "liveEnds": "Live now, ends {{time}}",
         "emptyTitle": "No tests are scheduled",
-        "emptyText": "Create a test and schedule it, and it will show up here."
+        "emptyText": "Create a test and schedule it, and it will show up here.",
+        "liveSince": "Live since {{when}}"
       },
       "attention": {
         "title": "Needs your attention",
@@ -909,7 +936,10 @@
         "table": "Test attempts on each day",
         "colDay": "Day",
         "colAttempts": "Attempts"
-      }
+      },
+      "toCheck_one": "{{count}} test is waiting for your check",
+      "toCheck_other": "{{count}} tests are waiting for your check",
+      "openToCheck": "Check them"
     },
     "questions": {
       "summary": "{{total}} questions · {{published}} published · {{drafts}} drafts",
@@ -1225,7 +1255,10 @@
         "mrpHint": "The price struck through to show the discount.",
         "validity": "Valid for (months)",
         "freeTests": "Free tests",
-        "freeTestsHint": "How many tests anyone can try before buying."
+        "freeTestsHint": "How many tests anyone can try before buying.",
+        "kind": "Type",
+        "kindFree": "Free for everyone, also without signing in (5 papers per browser).",
+        "kindPaid": "Students see it and join it for the price below."
       },
       "edit": {
         "button": "Edit",
@@ -1344,7 +1377,7 @@
       }
     },
     "tests": {
-      "description": "Build tests from the question bank, schedule them and add them to a test series.",
+      "description": "Build tests from the question bank. An admin checks each one before it goes live.",
       "create": "Create test",
       "createTitle": "Create test",
       "editTitle": "Edit test",
@@ -1356,7 +1389,9 @@
         "draft": "Draft",
         "scheduled": "Scheduled",
         "live": "Live",
-        "ended": "Ended"
+        "ended": "Ended",
+        "to-check": "To check",
+        "approved": "Approved"
       },
       "statusFilter": "Status",
       "search": "Search tests",
@@ -1398,7 +1433,6 @@
       "patternOption_one": "{{name}}, {{count}} question",
       "patternOption_other": "{{name}}, {{count}} questions",
       "patternLocked": "The pattern cannot be changed once questions are added.",
-      "opensOn": "Opens on",
       "opensHelp": "Date and time in Indian time.",
       "duration": "Duration (minutes)",
       "language": "Language of the test",
@@ -1480,30 +1514,74 @@
       "blocker": {
         "name": "Give the test a name.",
         "series": "Choose a test series.",
-        "opens": "Choose when the test opens.",
-        "opensPast": "The opening time has already passed. Choose a later time.",
         "duration": "Enter how long the test runs, in minutes.",
         "language": "Choose at least one language.",
         "sectionTime": "Enter the time for {{section}}.",
-        "questionsOne_one": "Add {{count}} more {{section}} question to schedule this test.",
-        "questionsOne_other": "Add {{count}} more {{section}} questions to schedule this test.",
-        "questionsMany_one": "Add {{count}} more question to schedule this test.",
-        "questionsMany_other": "Add {{count}} more questions to schedule this test."
+        "questionsOne_one": "Add {{count}} more {{section}} question to finish this test.",
+        "questionsOne_other": "Add {{count}} more {{section}} questions to finish this test.",
+        "questionsMany_one": "Add {{count}} more question to finish this test.",
+        "questionsMany_other": "Add {{count}} more questions to finish this test.",
+        "noSections": "Add a section with questions."
       },
       "lockedLive": "This test is live, so its questions and timing cannot be changed.",
       "lockedEnded": "This test has ended, so it cannot be changed.",
-      "ready": "Everything is ready. You can schedule this test.",
+      "ready": "Everything is ready. Send the test for checking.",
       "scheduledFor": "Scheduled for {{when}}.",
       "fixFields": "Fix the highlighted fields and try again.",
-      "notReady": "This test is not ready to be scheduled yet.",
+      "notReady": "This test is not finished yet.",
       "saveDraft": "Save draft",
       "saveChanges": "Save changes",
-      "schedule": "Schedule test",
       "backToDraft": "The test is back to a draft.",
       "changesSaved": "Changes saved.",
       "draftSaved": "Draft saved.",
       "scheduledToast": "The test is scheduled for {{when}}.",
-      "viewResults": "View results"
+      "viewResults": "View results",
+      "review": {
+        "submitted": "To check",
+        "approved": "Approved",
+        "changes-requested": "Changes needed",
+        "changesBy": "{{name}} asked for changes:",
+        "waiting": "This test is waiting for an admin to check it. A teacher who changes it has to send it again.",
+        "approvedBy": "Approved by {{name}}. It can go live now."
+      },
+      "notYours": "This test is outside your subjects, so you can only read it.",
+      "closesOn": "It closes on {{when}}.",
+      "staysOpen": "It stays open until someone ends it.",
+      "questionCountOf": "Number of questions in {{section}}",
+      "removeSection": "Remove the section {{section}}",
+      "addSection": "Add a section:",
+      "sendForCheck": "Send for checking",
+      "submittedToast": "The test was sent to an admin for checking.",
+      "approve": "Approve",
+      "approvedToast": "The test is approved. It can go live now.",
+      "requestChanges": "Ask for changes",
+      "changesText": "The test goes back to the teacher with your note.",
+      "changesLabel": "What has to change?",
+      "changesEmpty": "Write what has to change.",
+      "sendBack": "Send back",
+      "sentBackToast": "The test was sent back with your note.",
+      "makeLive": "Make live",
+      "changeTime": "Change the time",
+      "liveToast": "The test is live.",
+      "endTest": "End test",
+      "endTitle": "End this test now?",
+      "endText": "No one can start it any more, and it cannot be opened again.",
+      "endedToast": "The test has ended.",
+      "noSubjectsTitle": "Your subjects are not set yet",
+      "noSubjectsText": "You can make tests of your own subjects. Ask an admin to choose them under Staff and roles.",
+      "publish": {
+        "title": "Make the test live",
+        "text": "Students see and take it as it was approved.",
+        "when": "When should it open?",
+        "now": "Now",
+        "later": "At a later time",
+        "opens": "Opens on",
+        "opensProblem": "Choose a time that is still to come.",
+        "closes": "Closes on (optional)",
+        "closesHint": "Leave it empty and the test stays open.",
+        "closesProblem": "Leave enough time for one whole attempt before the test closes.",
+        "schedule": "Schedule"
+      }
     },
     "validation": {
       "subject": "Choose a subject.",
@@ -1915,7 +1993,7 @@
       "waiting": "Waiting for approval",
       "waitingSince": "Waiting since {{date}}",
       "changesNeeded": "Changes needed",
-      "sender": "Sent from the institute number",
+      "sender": "Sent from our WhatsApp number",
       "filledFrom": "Values are filled in for each student when the message is sent.",
       "rejectedBecause": "Not approved:",
       "inReviewNote": "Submitted on {{date}}. It can be used once WhatsApp approves it.",
@@ -2044,7 +2122,7 @@
       "editHint": "Changes apply the next time they open the app.",
       "name": "Full name",
       "email": "Gmail address",
-      "emailHint": "The invitation is sent here.",
+      "emailHint": "They sign in with this Google account.",
       "role": "Role",
       "ownRole": "You cannot change your own role.",
       "area": "Subject or area (optional)",
@@ -2066,8 +2144,8 @@
         "accounts": "Accounts"
       },
       "roleNote": {
-        "admin": "Full access to everything, including staff and settings.",
-        "teacher": "Questions, tests and student results.",
+        "admin": "Everything except the platform screens. Checks tests and approves teachers.",
+        "teacher": "Questions, tests of their own subjects and student results.",
         "counsellor": "Leads, follow-ups and WhatsApp messages.",
         "accounts": "Fee collection and revenue."
       },
@@ -2081,7 +2159,11 @@
         "see-revenue": "See revenue",
         "send-whatsapp": "Send WhatsApp messages",
         "manage-staff": "Manage staff"
-      }
+      },
+      "subjects": "Subjects for tests",
+      "subjectsHint": "The teacher makes tests of these subjects only. With none chosen, they cannot make tests yet.",
+      "subjectsFailed": "The person was added, but their subjects were not saved. Open them again and choose the subjects.",
+      "onlySuperAdmin": "Changed by the super admin"
     },
     "validation": {
       "leadName": "Enter the student's name (2 to 80 letters).",
@@ -2120,6 +2202,180 @@
       "emailEmpty": "Enter an email address.",
       "gmail": "Enter a Gmail address that ends in @gmail.com.",
       "area": "Keep this under 60 characters."
+    },
+    "applications": {
+      "title": "Applications to teach",
+      "waiting": "{{count}} waiting",
+      "loadFailed": "We could not load the applications",
+      "none": "No application is waiting.",
+      "showDecided": "Show answered ones",
+      "hideDecided": "Hide answered ones",
+      "qualification": "Degree: {{text}}",
+      "subjects": "Teaches: {{text}}",
+      "applied": "Applied {{when}}",
+      "document": "Download degree ({{size}})",
+      "approve": "Approve",
+      "approveTitle": "Make {{name}} a teacher?",
+      "approveText": "Choose the subjects they make tests of. You can change them later.",
+      "asksFor": "They wrote: {{subjects}}",
+      "approved": "{{name}} is a teacher now.",
+      "reject": "Reject",
+      "rejectTitle": "Reject the application of {{name}}?",
+      "rejectText": "They read your reason and can apply again.",
+      "reason": "Reason",
+      "reasonEmpty": "Write a short reason.",
+      "rejected": "The application of {{name}} was rejected.",
+      "status": {
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "pending": "Waiting"
+      }
+    }
+  },
+  "guest": {
+    "left_one": "{{count}} of {{limit}} free papers left",
+    "left_other": "{{count}} of {{limit}} free papers left",
+    "leftText": "You can take these without signing in. Sign in to keep your results and take more.",
+    "noneLeft": "You have used your {{limit}} free papers",
+    "noneLeftText": "Sign in with Google to keep going. Previous-year papers stay free.",
+    "signIn": "Sign in",
+    "openFailed": "We could not open a free visit. Please try again."
+  },
+  "apply": {
+    "title": "Teach with us",
+    "subtitle": "Apply to write questions and tests. An admin reads every application before you can start.",
+    "signInFirst": "Sign in first",
+    "signInText": "We need a confirmed email address to answer you. After signing in you come back to this page.",
+    "qualification": "Highest qualification (degree)",
+    "qualificationHint": "For example, M.Sc. Physics, University of Delhi.",
+    "document": "Your degree as a file",
+    "documentHint": "PDF, JPG or PNG, up to {{size}} MB. Only an admin can open it.",
+    "subjects": "Subjects you teach",
+    "subjectsHint": "For example, Physics for JEE and NEET.",
+    "experience": "Teaching experience (optional)",
+    "phone": "Mobile number (optional)",
+    "note": "While your application waits, this account cannot take or see tests. If you also study here, apply with a different Google account.",
+    "submit": "Send application",
+    "sent": "Your application was sent.",
+    "waitingTitle": "Your application is waiting for an answer",
+    "waitingText": "An admin will read it and look at your degree. Come back to this page to see the answer.",
+    "waitingMeta": "{{qualification}} · sent {{when}}",
+    "checkAgain": "Check again",
+    "rejectedTitle": "Your last application was not accepted",
+    "rejectedText": "You can fix this and apply again.",
+    "problem": {
+      "qualification": "Write your highest qualification.",
+      "subjects": "Write the subjects you teach.",
+      "phone": "Enter a 10-digit mobile number that starts with 6, 7, 8 or 9.",
+      "noFile": "Choose the file of your degree.",
+      "fileType": "Upload a PDF, JPG or PNG file.",
+      "fileSize": "This file is larger than {{size}} MB. Choose a smaller one."
+    }
+  },
+  "platform": {
+    "overview": {
+      "description": "Everything on {{app}}, for all of India.",
+      "needsYou": "Needs an answer",
+      "group": {
+        "waiting": "Waiting",
+        "people": "People",
+        "content": "Tests and questions"
+      },
+      "teacherApplications": "Teacher applications",
+      "testsToCheck": "Tests to check",
+      "testsApproved": "Approved, not live yet",
+      "openLeads": "Open leads",
+      "students": "Students",
+      "studentsThisWeek": "New students this week",
+      "guestsThisWeek": "Visitors who took papers this week",
+      "admins": "Admins",
+      "teachers": "Teachers",
+      "counsellors": "Counsellors",
+      "accounts": "Accounts staff",
+      "testSeries": "Test series",
+      "previousYearSeries": "Previous-year collections",
+      "testsLive": "Live tests",
+      "testsScheduled": "Scheduled tests",
+      "testsDraft": "Draft tests",
+      "questions": "Questions",
+      "attemptsThisWeek": "Attempts this week"
+    },
+    "manage": {
+      "description": "Delete anything, and bring it back if it was a mistake.",
+      "kindLabel": "What to show",
+      "kind": {
+        "people": "People",
+        "tests": "Tests",
+        "series": "Series",
+        "questions": "Questions",
+        "batches": "Batches",
+        "leads": "Leads",
+        "coupons": "Coupons"
+      },
+      "search": "Search",
+      "showLabel": "In use or deleted",
+      "current": "In use",
+      "trash": "Deleted",
+      "caption": "Items with their type, date and actions",
+      "col": {
+        "name": "Name",
+        "tag": "Type or status",
+        "created": "Created",
+        "deleted": "Deleted",
+        "actions": "Actions"
+      },
+      "delete": "Delete",
+      "restore": "Restore",
+      "protected": "Protected",
+      "deleted": "{{name}} was deleted.",
+      "restored": "{{name}} is back.",
+      "deleteTitle": "Delete {{name}}?",
+      "restoreTitle": "Restore {{name}}?",
+      "restoreText": "It comes back as it was.",
+      "empty": "Nothing here",
+      "trashEmpty": "Nothing was deleted",
+      "emptyText": "Try another type or a different search.",
+      "kept": "Payments, receipts, attempts and the activity log are records, so they cannot be deleted.",
+      "effect": {
+        "people": "They are signed out and can no longer sign in. Their past work stays. You can restore them.",
+        "tests": "Students no longer see this test. You can restore it.",
+        "series": "The series and all its tests disappear for students. You can restore them together.",
+        "questions": "The question leaves the question bank. You can restore it.",
+        "batches": "The batch disappears from every list. You can restore it.",
+        "leads": "The lead disappears from the CRM. You can restore it.",
+        "coupons": "The coupon stops working. You can restore it."
+      }
+    },
+    "audit": {
+      "description": "Who changed what. These lines cannot be changed or deleted.",
+      "filter": "Action starts with",
+      "caption": "Changes, newest first",
+      "col": {
+        "when": "When",
+        "who": "Who",
+        "action": "What",
+        "result": "Result"
+      },
+      "done": "Done ({{code}})",
+      "refused": "Refused ({{code}})",
+      "empty": "No activity",
+      "emptyText": "Changes made by staff appear here."
+    },
+    "tag": {
+      "SuperAdmin": "Super admin",
+      "Admin": "Admin",
+      "Teacher": "Teacher",
+      "Counsellor": "Counsellor",
+      "Accounts": "Accounts",
+      "Student": "Student",
+      "Applicant": "Teacher applicant",
+      "superadmin": "Super admin",
+      "admin": "Admin",
+      "teacher": "Teacher",
+      "counsellor": "Counsellor",
+      "accounts": "Accounts",
+      "student": "Student",
+      "applicant": "Teacher applicant"
     }
   }
 }

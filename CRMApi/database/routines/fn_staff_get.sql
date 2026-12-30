@@ -19,5 +19,5 @@ as $$
     where u.tenant_id = p_tenant_id
       and u.id = p_id
       and u.deleted_at is null
-      and u.role in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts')
+      and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
 $$;

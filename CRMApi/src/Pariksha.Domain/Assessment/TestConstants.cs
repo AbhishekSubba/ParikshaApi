@@ -15,8 +15,14 @@ public static class TestStatuses
     /// <summary>What the React app calls a test whose window has closed.</summary>
     public const string Ended = "ended";
 
-    /// <summary>The statuses a person can ask the list for.</summary>
-    public static readonly IReadOnlyList<string> Filterable = [Draft, Scheduled, Live, Ended];
+    /// <summary>List filter: a draft that waits for an Admin to check it.</summary>
+    public const string ToCheck = "to-check";
+
+    /// <summary>List filter: a draft that an Admin approved, so it may go live.</summary>
+    public const string Approved = "approved";
+
+    /// <summary>What a person can ask the list for: a status, or a step of the checking.</summary>
+    public static readonly IReadOnlyList<string> Filterable = [Draft, ToCheck, Approved, Scheduled, Live, Ended];
 
     public static bool IsFilterable(string? value) => value is not null && Filterable.Contains(value, StringComparer.Ordinal);
 
@@ -24,6 +30,26 @@ public static class TestStatuses
 
     /// <summary>A live or finished test can no longer be changed.</summary>
     public static bool IsLocked(string status) => status is Live or Closed or Archived or Ended;
+}
+
+/// <summary>
+/// Where a test stands in the checking. A teacher or an Admin sends a draft, an Admin approves it or sends it back with a note, and only
+/// an approved test can go live.
+/// </summary>
+public static class ReviewStatuses
+{
+    public const string Draft = "draft";
+    public const string Submitted = "submitted";
+    public const string ChangesRequested = "changes-requested";
+    public const string Approved = "approved";
+}
+
+/// <summary>The steps fn_tests_review knows.</summary>
+public static class ReviewActions
+{
+    public const string Submit = "submit";
+    public const string Approve = "approve";
+    public const string RequestChanges = "request-changes";
 }
 
 public static class TestKinds
@@ -87,6 +113,7 @@ public static class TestLimits
     public const int MaxTabSwitchLimit = 20;
     public const int MaxAttempts = 10;
     public const int MaxBatchIds = 50;
+    public const int MaxReviewNoteLength = 1000;
 
     /// <summary>Most questions that can be added to a test in one call.</summary>
     public const int MaxAddQuestionIds = 500;

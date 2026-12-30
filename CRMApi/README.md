@@ -1,8 +1,8 @@
 # Pariksha API
 
-The .NET backend for Pariksha, the test-series portal and CRM for Indian coaching institutes. One institute is one tenant. The React app lives in `../CRMUI`.
+The .NET backend for Pariksha, the test-series portal and CRM for students all over India. There is one platform: every student sees every published series. The React app lives in `../CRMUI`.
 
-**All eight modules are in this folder:** Module 1 (tenancy and sign-in), Module 2 (the question bank, with Excel and CSV import), Module 3 (tests, series, pricing and access), Module 4 (attempts), Module 5 (results, the student home, the admin dashboard and key corrections), Module 6 (the CRM: leads, follow-ups, batches, fees, online payments, receipts and GST), Module 7 (WhatsApp templates, campaigns, reminders and replies) and Module 8 (the audit log, Excel reports, PDF receipts and the demo data). The solution builds with no errors and its unit tests and database tests pass; the API has not yet been run against a live PostgreSQL by me, so see "First run" at the end.
+**All nine modules are in this folder:** Module 1 (tenancy and sign-in), Module 2 (the question bank, with Excel and CSV import), Module 3 (tests, series, pricing and access), Module 4 (attempts), Module 5 (results, the student home, the admin dashboard and key corrections), Module 6 (the CRM: leads, follow-ups, batches, fees, online payments, receipts and GST), Module 7 (WhatsApp templates, campaigns, reminders and replies), Module 8 (the audit log, Excel reports, PDF receipts and the demo data) and Module 9 (one platform: visitors without sign-in, checking tests, teacher applications and the SuperAdmin's screens). The solution builds with no errors and its unit tests and database tests pass; the API has not yet been run against a live PostgreSQL by me, so see "First run" at the end.
 
 ## What you need
 
@@ -35,7 +35,7 @@ No Docker? Run `database/install_all.sql` by hand on your own PostgreSQL instead
 
 Open `http://localhost:5001/swagger`, or open `src/Pariksha.Api/Pariksha.Api.http` in Visual Studio or in VS Code with the REST Client extension.
 
-On the first start the API creates your SuperAdmin and creates the `demo-institute` institute with a few people. The development login signs in as any of them without Google:
+On the first start the API creates your SuperAdmin and creates the platform's own row and, with `Seed:DemoData` on, a few people. The development login signs in as any of them without Google:
 
 | Email | Role |
 |---|---|
@@ -52,18 +52,27 @@ Content-Type: application/json
 { "email": "demo.admin@example.com" }
 ```
 
-With `Seed:DemoData` on (Development only), the demo institute also gets ten more students, three batches, fee plans with 12 payments and receipts, nine leads in every stage, two published test series, a scheduled test and the six WhatsApp templates, once. The list is in `docs/module-8-endpoints.md`.
+With `Seed:DemoData` on (Development only), the platform also gets ten more students, three batches, fee plans with 12 payments and receipts, nine leads in every stage, two published test series, a scheduled test, seven free sample papers and the six WhatsApp templates, once. The list is in `docs/module-8-endpoints.md`.
 
 The development login exists only when the environment is `Development` **and** `Auth:EnableDevLogin` is `true`. The route is not even mapped otherwise.
 
 Everything in Docker instead: `docker compose up -d --build`. The API is then at `http://localhost:5001`.
 
-## How a request finds its institute
+## One platform
 
-1. Signed in: the `tenant_id` claim inside the access token.
-2. Not signed in (the login page): the `X-Tenant: <slug>` header, for example `X-Tenant: demo-institute`.
+The `tenants` table holds exactly one row, `pariksha`. The API makes it on its first start, and `PlatformContextMiddleware` gives it to every request, so no header or setting names an institute any more. `tenant_id` and row-level security are still there as a second barrier.
 
-If both are present and disagree, the answer is `400 TENANT_MISMATCH`. The database enforces the same boundary with row-level security, so a bug in the C# cannot show one institute's rows to another.
+| Role | What it does |
+|---|---|
+| SuperAdmin | the owner (`Seed:SuperAdminEmail`). Everything, and alone: adding, changing and removing Admins, deleting and restoring |
+| Admin | everything else: checks tests, approves teachers, series and prices, students, the CRM |
+| Teacher | questions and tests of the subjects an Admin chose |
+| Counsellor, Accounts | leads and follow-ups; fees |
+| Student | anyone who signs in with Google for the first time |
+| Applicant | someone who applied to teach and waits for an answer. Opens nothing but the application |
+| Guest | a browser that is not signed in. Five previous-year papers |
+
+`AccountCheckMiddleware` compares the role in the access token with the database, so a person who was removed or whose role changed loses the old rights at once. The details are in `docs/module-9-endpoints.md`.
 
 ## Configuration
 
@@ -77,7 +86,7 @@ Secrets are never in code or in git. They come from environment variables (Docke
 | `Google:ClientId` | `Google__ClientId` | for Google sign-in | the same client id the React app uses |
 | `Cors:AllowedOrigins:0` | `Cors__AllowedOrigins__0` | | the React origin, `http://localhost:5173` by default. Nothing else may call the API from a browser. |
 | `Seed:SuperAdminEmail` | `Seed__SuperAdminEmail` | first start | your Gmail. A SuperAdmin with it is created once. |
-| `Seed:DemoData` | `Seed__DemoData` | | creates `demo-institute` with its people, five sample questions, and the demo data of Module 8 (students, batches, fees, leads, series, a test). Ignored in Production. |
+| `Seed:DemoData` | `Seed__DemoData` | | creates the demo people, five sample questions, and the demo data of Module 8 (students, batches, fees, leads, series, tests, sample papers). Ignored in Production. |
 | `Seed:DemoAdminEmail` | `Seed__DemoAdminEmail` | | a **second** Gmail to be the demo admin. Default `demo.admin@example.com`. |
 | `Auth:EnableDevLogin` | `Auth__EnableDevLogin` | | development login on or off. Only works in Development. |
 | `Audit:RetentionDays` | `Audit__RetentionDays` | | how many days a row of the audit log is kept. Default 730; `0` keeps every row; otherwise at least 30 or the API refuses to start. The nightly clean-up needs Hangfire. |
@@ -142,7 +151,7 @@ Everything the React question bank, the question editor and the importer need. T
 
 **The answer-key lock.** Once students have attempted a test that uses a question, changing its correct answer, its marks or its options would change their results. The database refuses it (`QUESTION_LOCKED`), and the service does the safe thing instead: it saves the change as a **new question**, archives the old one, and returns the new one with `replaces` set to the old id. Fixing the wording, the solution or the topic is still allowed in place. A question is locked as soon as any attempt exists on a test that contains it (Module 4).
 
-**Teachers limited to some subjects.** An admin can limit a teacher to chosen subjects (`/crm/staff/{id}/subjects`). A limited teacher can add and change questions, and move them, only inside those subjects. A teacher with no list is not limited, and neither is anyone who is not a teacher.
+**Teachers limited to some subjects.** An admin can limit a teacher to chosen subjects (`/crm/staff/{id}/subjects`). A limited teacher can add and change questions, and move them, only inside those subjects. A teacher with no list can change nothing yet. Anyone who is not a teacher is not limited.
 
 **Import from Excel or CSV.** Two steps, as in the React app:
 
@@ -263,7 +272,7 @@ The endpoints, with example JSON, are in `docs/module-8-endpoints.md`.
 - **The audit log** records who changed what in an institute: every staff `POST`, `PUT`, `PATCH` and `DELETE` that succeeded, and the `GET`s that hand out personal data or the books (exports, phone reveals, downloads). One global result filter does it, so no service had to change. A row keeps the person (name as it was then), the action (`admin-staff.update`), the kind and id of the record, the route **as written in the code** (never the real address), the status code, the IP address and the browser. **Bodies, query strings and tokens are never stored.** Students' requests, failed requests, sign-in and the webhooks are not recorded.
 - **Best effort, at most once.** A row is written after the request has finished; if writing fails, the request still succeeded and a warning is logged. If you need a guarantee for one kind of change, write the row in the same transaction as the change (a later step, not done here).
 - **Append only.** An institute can add and read its rows and never change them (the table has no update grant), and the database refuses deletes outside the platform's own scope. Only the nightly job, which runs in that scope, deletes rows older than `Audit:RetentionDays`, at most 100,000 a night.
-- **Who reads it.** `GET /api/v1/admin/audit` for the InstituteAdmin, `GET /api/v1/platform/audit` for the SuperAdmin (the platform's own work: creating and changing institutes).
+- **Who reads it.** `GET /api/v1/admin/audit` for an Admin and the SuperAdmin.
 - **Excel reports** (`GET /api/v1/admin/reports/{type}`): students, leads, fee dues, the payments ledger and a GST summary. Each needs the permission of the screen it comes from. A report is built from the same data as the CSV export of that screen, so the two never disagree. Money and counts are real numbers; everything else is text, so a phone number or `007` is kept and nothing is ever a formula. At most 50,000 rows, built while the request waits (no job, no link).
 - **PDF receipts** (`GET /api/v1/crm/receipts/{id}/pdf`, and `GET /api/v1/me/receipts/{id}/pdf` for a student's own): a one-page A4 receipt, tax invoice or credit note made with QuestPDF from the saved receipt. Amounts are written with "INR" because the built-in font has no rupee sign.
 - **Demo data** is made once, by the function `fn_seed_demo_data`, when `Seed:DemoData` is on and the environment is not Production. It uses the same stored routines the application uses, so what it makes obeys every rule. The demo addresses (`demo.student3` to `demo.student12@example.com`) can belong to one institute only.

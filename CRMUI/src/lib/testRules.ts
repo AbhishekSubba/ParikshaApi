@@ -92,29 +92,23 @@ export function markingSummary(marking: Partial<Record<QuestionType, MarkingSche
   return parts.join(', ');
 }
 
-export type ScheduleBlocker =
+export type TestBlocker =
   | { code: 'name' }
   | { code: 'series' }
-  | { code: 'opens' }
-  | { code: 'opens-past' }
   | { code: 'duration' }
   | { code: 'language' }
+  | { code: 'no-sections' }
   | { code: 'section-time'; sectionName: string }
   | { code: 'questions'; missing: number; sections: SectionShortfall[] };
 
 /**
- * Everything that stops a test from being scheduled. An empty list means it is ready.
- * "now" is a parameter so a test can use a fixed time.
+ * Everything that stops a test from being sent for checking. An empty list means it is complete.
+ * When it opens is not part of it: that is chosen after an admin has approved the test.
  */
-export function scheduleBlockers(draft: TestDraft, now: Date): ScheduleBlocker[] {
-  const blockers: ScheduleBlocker[] = [];
+export function testBlockers(draft: TestDraft): TestBlocker[] {
+  const blockers: TestBlocker[] = [];
   if (draft.name.trim().length === 0) blockers.push({ code: 'name' });
   if (draft.seriesId.length === 0) blockers.push({ code: 'series' });
-  if (!draft.opensAt) {
-    blockers.push({ code: 'opens' });
-  } else if (new Date(draft.opensAt).getTime() <= now.getTime()) {
-    blockers.push({ code: 'opens-past' });
-  }
   if (!Number.isFinite(draft.durationMinutes) || draft.durationMinutes < 5) blockers.push({ code: 'duration' });
   if (draft.languages.length === 0) blockers.push({ code: 'language' });
   if (draft.timingMode === 'sectional') {
@@ -122,6 +116,7 @@ export function scheduleBlockers(draft: TestDraft, now: Date): ScheduleBlocker[]
       if (!section.durationMinutes || section.durationMinutes < 1) blockers.push({ code: 'section-time', sectionName: section.name });
     }
   }
+  if (draft.sections.length === 0) blockers.push({ code: 'no-sections' });
   const missing = shortfalls(draft.sections);
   if (missing.length > 0) {
     blockers.push({ code: 'questions', missing: missing.reduce((sum, item) => sum + item.missing, 0), sections: missing });

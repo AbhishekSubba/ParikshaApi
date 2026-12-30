@@ -94,6 +94,7 @@ public sealed class SeriesService : ISeriesService
         {
             Name = (request?.Name ?? string.Empty).Trim(),
             Exam = (request?.Exam ?? string.Empty).Trim(),
+            Kind = string.IsNullOrWhiteSpace(request?.Kind) ? SeriesKinds.TestSeries : request.Kind.Trim(),
         };
 
         var details = await DetailsOf(_createValidator, request, cancellationToken);
@@ -110,6 +111,7 @@ public sealed class SeriesService : ISeriesService
         }
 
         var pattern = ExamPatterns.Find(request.Exam)!;
+        var isPreviousYear = request.Kind == SeriesKinds.PreviousYear;
         var id = Guid.CreateVersion7();
         var created = await _series.CreateAsync(
             tenantId,
@@ -122,10 +124,11 @@ public sealed class SeriesService : ISeriesService
                 SeriesText.DefaultTagline(pattern.ShortName),
                 string.Empty,
                 SeriesText.DefaultFeatures(pattern.ShortName),
-                request.Price,
-                request.Mrp,
-                request.ValidityMonths,
-                0),
+                isPreviousYear ? 0m : request.Price,
+                isPreviousYear ? 0m : request.Mrp,
+                isPreviousYear ? SeriesLimits.MaxValidityMonths : request.ValidityMonths,
+                0,
+                request.Kind!),
             cancellationToken);
         if (created.IsFailure)
         {
@@ -192,6 +195,11 @@ public sealed class SeriesService : ISeriesService
             return Errors.SeriesNotFound;
         }
 
+        if (series.Kind == SeriesKinds.PreviousYear)
+        {
+            return Errors.ValidationField("price", "Previous-year papers are free for everyone, so they have no price.");
+        }
+
         var details = await DetailsOf(_pricingValidator, request, cancellationToken);
 
         var mostFree = Math.Max(series.TestCount, 1);
@@ -232,6 +240,11 @@ public sealed class SeriesService : ISeriesService
         if (series is null)
         {
             return Errors.SeriesNotFound;
+        }
+
+        if (series.Kind == SeriesKinds.PreviousYear)
+        {
+            return Errors.ValidationField("code", "Previous-year papers are free for everyone, so they need no coupon.");
         }
 
         var details = await DetailsOf(_couponValidator, request, cancellationToken);

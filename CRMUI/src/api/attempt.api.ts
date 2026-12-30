@@ -12,7 +12,7 @@ import type {
 } from '@/types';
 import { http } from './http';
 import { simulate } from './mock';
-import { currentUser } from './session';
+import { currentTaker } from './session';
 
 /**
  * Everything the instructions screen shows, and whether the student can start.
@@ -24,9 +24,9 @@ import { currentUser } from './session';
 export async function getTestBrief(testId: string): Promise<TestBrief> {
   if (!env.useMockApi) return http.get<TestBrief>(`/tests/${testId}/brief`);
   return simulate(() => {
-    currentUser();
+    const taker = currentTaker();
     syncTestStatuses();
-    return briefFor(testId);
+    return briefFor(testId, taker === null);
   });
 }
 
@@ -36,14 +36,14 @@ export async function getTestBrief(testId: string): Promise<TestBrief> {
  * .NET: POST /api/v1/tests/{testId}/attempts
  *   body: StartAttemptRequest
  *   201: StartAttemptResponse
- *   403: NOT_OPEN        the test window has not opened
+ *   403: NOT_OPEN | TEST_CLOSED | NOT_ENTITLED
+ *   403: GUEST_LIMIT_REACHED   a visitor has used the papers that need no sign-in
  *   409: ALREADY_SUBMITTED
  */
 export async function startAttempt(testId: string, request: StartAttemptRequest): Promise<StartAttemptResponse> {
   if (!env.useMockApi) return http.post<StartAttemptResponse>(`/tests/${testId}/attempts`, request);
   return simulate(() => {
-    currentUser();
-    return { attemptId: startAttemptFor(testId, request.language) };
+    return { attemptId: startAttemptFor(testId, request.language, currentTaker() === null) };
   });
 }
 
@@ -53,7 +53,6 @@ export async function startAttempt(testId: string, request: StartAttemptRequest)
  */
 export async function openTestForDemo(testId: string): Promise<void> {
   return simulate(() => {
-    currentUser();
     openEarly(testId);
   });
 }
@@ -69,7 +68,6 @@ export async function openTestForDemo(testId: string): Promise<void> {
 export async function getAttemptSession(attemptId: string): Promise<AttemptSession> {
   if (!env.useMockApi) return http.get<AttemptSession>(`/attempts/${attemptId}`);
   return simulate(() => {
-    currentUser();
     return sessionFor(attemptId);
   });
 }
@@ -88,7 +86,6 @@ export async function saveAnswers(attemptId: string, request: SaveAnswersRequest
     () => {
       // A phone that is offline cannot reach the server. fetch() fails with a TypeError, so the mock does too.
       if (!window.navigator.onLine) throw new TypeError('Failed to fetch');
-      currentUser();
       return { savedAt: saveFor(attemptId, request) };
     },
     { minMs: 120, maxMs: 350 },
@@ -107,7 +104,6 @@ export async function submitAttempt(attemptId: string, request: SubmitAttemptReq
   return simulate(
     () => {
       if (!window.navigator.onLine) throw new TypeError('Failed to fetch');
-      currentUser();
       return submitFor(attemptId, request);
     },
     { minMs: 400, maxMs: 800 },

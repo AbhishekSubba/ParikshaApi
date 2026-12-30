@@ -5,6 +5,7 @@ import { RichText } from '@/components/exam/RichText';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/api/errors';
+import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/cn';
 import { formatMarks, formatMinSec } from '@/lib/format';
 import { FigureViewer } from '@/features/attempt/components/FigureViewer';
@@ -30,6 +31,7 @@ const difficultyTone = { easy: 'success', medium: 'warning', hard: 'destructive'
 /** What opens under a row of the review: the question, both answers and the worked solution. */
 export function ReviewDetail({ attemptId, question, passage, passageSiblings, onGotoQuestion, onReport }: ReviewDetailProps) {
   const { t } = useTranslation();
+  const { user } = useAuth();
   const toggle = useToggleBookmark(attemptId);
   const look = outcomeLook[question.outcome];
   const saved = Boolean(question.bookmarkId);
@@ -77,23 +79,26 @@ export function ReviewDetail({ attemptId, question, passage, passageSiblings, on
         <RichText value={question.solution} className="mt-1.5 text-sm leading-6" />
       </div>
 
-      <div className="flex flex-wrap gap-2 print:hidden">
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-pressed={saved}
-          loading={toggle.isPending}
-          onClick={toggleBookmark}
-          className={cn(saved && 'border-primary bg-primary-soft text-primary-text')}
-        >
-          <Bookmark className={cn(saved && 'fill-current')} aria-hidden="true" />
-          {t(saved ? 'result.review.saved' : 'result.review.save')}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => onReport(question)}>
-          <Flag aria-hidden="true" />
-          {t('result.review.report')}
-        </Button>
-      </div>
+      {/* Saving and reporting need an account. */}
+      {user ? (
+        <div className="flex flex-wrap gap-2 print:hidden">
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-pressed={saved}
+            loading={toggle.isPending}
+            onClick={toggleBookmark}
+            className={cn(saved && 'border-primary bg-primary-soft text-primary-text')}
+          >
+            <Bookmark className={cn(saved && 'fill-current')} aria-hidden="true" />
+            {t(saved ? 'result.review.saved' : 'result.review.save')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => onReport(question)}>
+            <Flag aria-hidden="true" />
+            {t('result.review.report')}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

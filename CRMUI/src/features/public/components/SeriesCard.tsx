@@ -23,7 +23,10 @@ export function SeriesCard({ series }: { series: TestSeries }) {
   return (
     <article aria-labelledby={headingId} className="flex h-full flex-col gap-2.5 rounded-2xl border bg-card p-4 text-foreground sm:p-5">
       <div className="flex items-center justify-between gap-2">
-        <Badge tone="primary">{t(`exam.family.${family}`)}</Badge>
+        <span className="flex flex-wrap gap-1.5">
+          <Badge tone="primary">{t(`exam.family.${family}`)}</Badge>
+          {series.kind === 'previous-year' ? <Badge tone="success">{t('public.series.kind.previous-year')}</Badge> : null}
+        </span>
         <span className="text-xs text-muted-foreground">{languages}</span>
       </div>
       <h2 id={headingId} className="text-lg font-bold leading-6">
@@ -35,13 +38,7 @@ export function SeriesCard({ series }: { series: TestSeries }) {
       <div className="mt-auto flex gap-2 pt-2">
         <Button asChild className="flex-1">
           <Link to={paths.seriesDetail(series.slug)}>
-            {t('public.series.viewSeries')}
-            <span className="sr-only">: {series.name}</span>
-          </Link>
-        </Button>
-        <Button asChild variant="secondary">
-          <Link to={paths.login} state={{ from: paths.seriesDetail(series.slug) }}>
-            {t('public.series.freeSample')}
+            {t(series.kind === 'previous-year' ? 'public.series.viewPapers' : 'public.series.viewSeries')}
             <span className="sr-only">: {series.name}</span>
           </Link>
         </Button>

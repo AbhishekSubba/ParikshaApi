@@ -29,7 +29,7 @@ public sealed class StaffServiceTests
         _currentUser.IsAuthenticated.Returns(true);
         _currentUser.UserId.Returns(userId);
         _currentUser.TenantId.Returns(tenantId);
-        _currentUser.Role.Returns(Roles.InstituteAdmin);
+        _currentUser.Role.Returns(Roles.Admin);
     }
 
     private static InviteStaffRequest Invite(string name = "Priya Sharma", string email = "priya@gmail.com", string role = "teacher", string area = "Chemistry") =>
@@ -51,7 +51,7 @@ public sealed class StaffServiceTests
     [Fact]
     public async Task The_list_uses_react_role_names_and_marks_the_signed_in_person()
     {
-        var me = TestData.Staff(TestData.AdminId, Roles.InstituteAdmin, "Front office");
+        var me = TestData.Staff(TestData.AdminId, Roles.Admin, "Front office");
         var other = TestData.Staff(Guid.NewGuid(), Roles.Counsellor, "Admissions");
         IReadOnlyList<StaffMember> everyone = [me, other];
         _staff.ListAsync(TestData.TenantId, Arg.Any<CancellationToken>()).Returns(everyone);
@@ -110,7 +110,7 @@ public sealed class StaffServiceTests
     }
 
     [Theory]
-    [InlineData("admin", Roles.InstituteAdmin)]
+    [InlineData("admin", Roles.Admin)]
     [InlineData("teacher", Roles.Teacher)]
     [InlineData("counsellor", Roles.Counsellor)]
     [InlineData("accounts", Roles.Accounts)]
@@ -119,6 +119,7 @@ public sealed class StaffServiceTests
         _staff.CreateAsync(Arg.Any<Guid>(), Arg.Any<NewStaff>(), Arg.Any<CancellationToken>())
             .Returns(Result<StaffMember>.Success(TestData.Staff()));
 
+        _currentUser.Role.Returns(Roles.SuperAdmin);
         await _service.InviteAsync(Invite(role: clientRole), CancellationToken.None);
 
         await _staff.Received(1).CreateAsync(TestData.TenantId, Arg.Is<NewStaff>(staff => staff.Role == storedRole), Arg.Any<CancellationToken>());
@@ -127,7 +128,7 @@ public sealed class StaffServiceTests
     [Theory]
     [InlineData("student")]
     [InlineData("superadmin")]
-    [InlineData("InstituteAdmin")]
+    [InlineData("Admin")]
     [InlineData("")]
     public async Task A_role_that_is_not_a_staff_role_is_a_validation_error(string role)
     {
@@ -191,21 +192,21 @@ public sealed class StaffServiceTests
     [Fact]
     public async Task You_cannot_change_your_own_role()
     {
-        StaffExists(TestData.Staff(TestData.AdminId, Roles.InstituteAdmin, "Front office"));
+        StaffExists(TestData.Staff(TestData.AdminId, Roles.Admin, "Front office"));
 
         var result = await _service.UpdateAsync(TestData.AdminId, new UpdateStaffRequest("teacher", "Front office"), CancellationToken.None);
 
         Assert.Equal("CANNOT_CHANGE_OWN_ROLE", result.Error.Code);
-        await _staff.DidNotReceiveWithAnyArgs().UpdateAsync(default, default, default!, default!, default);
+        await _staff.DidNotReceiveWithAnyArgs().UpdateAsync(default, default, default!, default!, default, default);
     }
 
     [Fact]
     public async Task You_can_change_your_own_area_when_the_role_stays_the_same()
     {
-        var me = TestData.Staff(TestData.AdminId, Roles.InstituteAdmin, "Front office");
+        var me = TestData.Staff(TestData.AdminId, Roles.Admin, "Front office");
         StaffExists(me);
-        _staff.UpdateAsync(TestData.TenantId, TestData.AdminId, Roles.InstituteAdmin, "Accounts desk", Arg.Any<CancellationToken>())
-            .Returns(Result<StaffMember>.Success(TestData.Staff(TestData.AdminId, Roles.InstituteAdmin, "Accounts desk")));
+        _staff.UpdateAsync(TestData.TenantId, TestData.AdminId, Roles.Admin, "Accounts desk", Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Result<StaffMember>.Success(TestData.Staff(TestData.AdminId, Roles.Admin, "Accounts desk")));
 
         var result = await _service.UpdateAsync(TestData.AdminId, new UpdateStaffRequest("admin", " Accounts desk "), CancellationToken.None);
 
@@ -219,7 +220,7 @@ public sealed class StaffServiceTests
     {
         var other = TestData.Staff(Guid.NewGuid(), Roles.Teacher, "Physics");
         StaffExists(other);
-        _staff.UpdateAsync(TestData.TenantId, other.Id, Roles.Counsellor, "Admissions", Arg.Any<CancellationToken>())
+        _staff.UpdateAsync(TestData.TenantId, other.Id, Roles.Counsellor, "Admissions", Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Result<StaffMember>.Success(TestData.Staff(other.Id, Roles.Counsellor, "Admissions")));
 
         var result = await _service.UpdateAsync(other.Id, new UpdateStaffRequest("counsellor", "Admissions"), CancellationToken.None);
@@ -227,20 +228,6 @@ public sealed class StaffServiceTests
         Assert.True(result.IsSuccess);
         Assert.Equal("counsellor", result.Value.Role);
         Assert.False(result.Value.IsYou);
-    }
-
-    [Fact]
-    public async Task Demoting_the_last_admin_is_stopped_by_the_database_guard_and_reported()
-    {
-        var other = TestData.Staff(Guid.NewGuid(), Roles.InstituteAdmin, "Owner");
-        StaffExists(other);
-        _staff.UpdateAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Result<StaffMember>.Failure(Errors.LastAdmin));
-
-        var result = await _service.UpdateAsync(other.Id, new UpdateStaffRequest("teacher", "Physics"), CancellationToken.None);
-
-        Assert.Equal("LAST_ADMIN", result.Error.Code);
-        Assert.Equal(ErrorType.Conflict, result.Error.Type);
     }
 
     [Fact]
@@ -260,32 +247,62 @@ public sealed class StaffServiceTests
         var result = await _service.RemoveAsync(TestData.AdminId, CancellationToken.None);
 
         Assert.Equal("CANNOT_REMOVE_SELF", result.Error.Code);
-        await _staff.DidNotReceiveWithAnyArgs().RemoveAsync(default, default, default);
+        await _staff.DidNotReceiveWithAnyArgs().RemoveAsync(default, default, default, default);
     }
 
     [Fact]
     public async Task Removing_someone_else_goes_to_the_repository()
     {
         var someone = Guid.NewGuid();
-        _staff.RemoveAsync(TestData.TenantId, someone, Arg.Any<CancellationToken>()).Returns(Result.Success());
+        _staff.RemoveAsync(TestData.TenantId, someone, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
 
         var result = await _service.RemoveAsync(someone, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        await _staff.Received(1).RemoveAsync(TestData.TenantId, someone, Arg.Any<CancellationToken>());
+        await _staff.Received(1).RemoveAsync(TestData.TenantId, someone, Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [InlineData("LAST_ADMIN")]
-    [InlineData("STAFF_NOT_FOUND")]
-    public async Task A_repository_refusal_when_removing_is_passed_on(string code)
+    [Fact]
+    public async Task A_repository_refusal_when_removing_is_passed_on()
     {
-        var error = code == "LAST_ADMIN" ? Errors.LastAdmin : Errors.StaffNotFound;
-        _staff.RemoveAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Result.Failure(error));
+        _staff.RemoveAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Result.Failure(Errors.StaffNotFound));
 
         var result = await _service.RemoveAsync(Guid.NewGuid(), CancellationToken.None);
 
-        Assert.Equal(code, result.Error.Code);
+        Assert.Equal("STAFF_NOT_FOUND", result.Error.Code);
+    }
+
+    // ---- Only the SuperAdmin touches admins ----
+
+    [Fact]
+    public async Task An_admin_cannot_add_change_or_remove_an_admin()
+    {
+        var other = TestData.Staff(Guid.NewGuid(), Roles.Admin, "Owner");
+        var teacher = TestData.Staff(Guid.NewGuid(), Roles.Teacher);
+        StaffExists(other);
+        StaffExists(teacher);
+
+        Assert.Equal("ONLY_SUPER_ADMIN", (await _service.InviteAsync(Invite(role: "admin"), CancellationToken.None)).Error.Code);
+        Assert.Equal("ONLY_SUPER_ADMIN", (await _service.UpdateAsync(other.Id, new UpdateStaffRequest("teacher", "Physics"), CancellationToken.None)).Error.Code);
+        Assert.Equal("ONLY_SUPER_ADMIN", (await _service.UpdateAsync(teacher.Id, new UpdateStaffRequest("admin", "Physics"), CancellationToken.None)).Error.Code);
+        Assert.Equal("ONLY_SUPER_ADMIN", (await _service.RemoveAsync(other.Id, CancellationToken.None)).Error.Code);
+        await _staff.DidNotReceiveWithAnyArgs().CreateAsync(default, default!, default);
+        await _staff.DidNotReceiveWithAnyArgs().UpdateAsync(default, default, default!, default!, default, default);
+        await _staff.DidNotReceiveWithAnyArgs().RemoveAsync(default, default, default, default);
+    }
+
+    [Fact]
+    public async Task The_super_admin_can_change_and_remove_an_admin()
+    {
+        _currentUser.Role.Returns(Roles.SuperAdmin);
+        _currentUser.UserId.Returns(Guid.NewGuid());
+        var admin = TestData.Staff(Guid.NewGuid(), Roles.Admin, "Owner");
+        StaffExists(admin);
+        _staff.UpdateAsync(TestData.TenantId, admin.Id, Roles.Teacher, "Physics", Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Result<StaffMember>.Success(TestData.Staff(admin.Id)));
+        _staff.RemoveAsync(TestData.TenantId, admin.Id, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+
+        Assert.True((await _service.UpdateAsync(admin.Id, new UpdateStaffRequest("teacher", "Physics"), CancellationToken.None)).IsSuccess);
+        Assert.True((await _service.RemoveAsync(admin.Id, CancellationToken.None)).IsSuccess);
     }
 
     [Fact]

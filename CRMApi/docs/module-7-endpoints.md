@@ -8,7 +8,7 @@ Message templates, campaigns to a group of students, one-off messages to a lead 
 
 | Role | Can |
 |---|---|
-| InstituteAdmin | everything in this module |
+| Admin | everything in this module |
 | Counsellor | the WhatsApp screen (templates, campaigns), a message to a lead |
 | Accounts | the fee reminder button only (policy `collect-fees`) |
 | Teacher, Student | nothing here |
@@ -189,7 +189,7 @@ Amounts are written with Indian digit grouping and a rupee sign, paise only when
 |---|---|---|
 | `POST /webhooks/whatsapp/{institute slug}` | Events, signed | `204` |
 
-The request carries no `X-Tenant` header: the institute is the slug in the address. The proof that WhatsApp sent it is the header **`X-Pariksha-Signature`**, the lowercase hex HMAC-SHA256 of the **exact bytes of the body** with the platform's `WhatsApp__WebhookSecret`. The signature is checked before the institute is looked up. A missing, wrong or unconfigured secret answers `401 WEBHOOK_SIGNATURE_INVALID`. The body is limited to 1 MB and 500 events, and the route is rate limited.
+The institute is the slug in the address. The proof that WhatsApp sent it is the header **`X-Pariksha-Signature`**, the lowercase hex HMAC-SHA256 of the **exact bytes of the body** with the platform's `WhatsApp__WebhookSecret`. The signature is checked before the institute is looked up. A missing, wrong or unconfigured secret answers `401 WEBHOOK_SIGNATURE_INVALID`. The body is limited to 1 MB and 500 events, and the route is rate limited.
 
 ```json
 {

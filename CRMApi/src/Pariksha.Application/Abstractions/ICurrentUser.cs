@@ -10,6 +10,6 @@ public interface ICurrentUser
     /// <summary>Null for a SuperAdmin and for anonymous requests.</summary>
     Guid? TenantId { get; }
 
-    /// <summary>The stored role name, for example "InstituteAdmin".</summary>
+    /// <summary>The stored role name, for example "Admin".</summary>
     string? Role { get; }
 }

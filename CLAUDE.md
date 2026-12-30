@@ -1,6 +1,6 @@
 # Pariksha
 
-Test-series portal with a built-in CRM for coaching institutes in India. One institute is one tenant.
+Test-series portal for students all over India, with a built-in CRM. There is one platform: `tenants` holds exactly one row, and `tenant_id` with row-level security stays as a second barrier. Roles: SuperAdmin, Admin, Teacher, Counsellor, Accounts, Student, and two stages: Applicant (applied to teach) and Guest (a browser that is not signed in).
 
 - `CRMApi`: ASP.NET Core on .NET 10, Dapper, PostgreSQL. Optional Redis. Hangfire jobs run inside the API.
 - `CRMUI`: React 18, TypeScript, Vite, Tailwind.
@@ -48,7 +48,7 @@ From `CRMUI`:
   - UI text: `CRMUI/src/i18n/locales/en.json` and `hi.json`, with the same keys.
   - Role permissions: `RolePermissions.cs` in `Pariksha.Domain` and `CRMUI/src/lib/permissions.ts`.
   - Exam patterns: `ExamPatterns.cs` in `Pariksha.Domain` and `CRMUI/src/config/exams.ts`.
-  - An endpoint and its page in `CRMApi/docs/`, where the module has one (modules 3 to 8).
+  - An endpoint and its page in `CRMApi/docs/`, where the module has one (modules 3 to 9).
 - **Unit tests use fakes for the database.** `dotnet test` proves nothing about SQL or row-level security. If `tests/sql/run.sh` was not run, say so.
 - **Secrets** live in environment variables or `dotnet user-secrets`. Never read or print them, or put them in a file. Every `VITE_` value is public in the browser.
 - **Student answer key.** Never send correct options or solutions to a student outside the test's results policy.

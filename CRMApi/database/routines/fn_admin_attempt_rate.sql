@@ -27,7 +27,7 @@ begin
                                      and s.status <> 'revoked'
                                      and s.valid_from <= t.opens_at
                                      and s.valid_until > t.opens_at) end), 0),
-           coalesce(sum((select count(distinct a.student_id) from attempts a where a.test_id = t.id)), 0)
+           coalesce(sum((select count(distinct a.student_id) from attempts a join users u on u.id = a.student_id and u.role <> 'Guest' where a.test_id = t.id)), 0)
     into v_eligible, v_attempted
     from tests t
     where t.tenant_id = p_tenant_id

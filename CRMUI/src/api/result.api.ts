@@ -18,16 +18,13 @@ import { currentUser } from './session';
 export async function getResult(attemptId: string): Promise<ResultReport> {
   if (!env.useMockApi) return http.get<ResultReport>(`/attempts/${encodeURIComponent(attemptId)}/result`);
   return simulate(
-    () => {
-      currentUser();
-      return resultFor(attemptId);
-    },
+    () => resultFor(attemptId),
     { minMs: 400, maxMs: 900 },
   );
 }
 
 /**
- * Tells the institute that a question or its solution looks wrong. The teacher team reads these in the question bank.
+ * Tells the teachers that a question or its solution looks wrong. They read these in the question bank.
  *
  * .NET: POST /api/v1/attempts/{attemptId}/questions/{questionId}/issues
  *   body: ReportIssueRequest

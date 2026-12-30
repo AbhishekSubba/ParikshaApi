@@ -66,6 +66,7 @@ begin
     select count(distinct a.student_id)::integer
     into v_registered
     from attempts a
+    join users u on u.id = a.student_id and u.role <> 'Guest'
     where a.tenant_id = p_tenant_id
       and a.test_id = p_test_id
       and (p_batch_id is null or a.student_id in (select s.student_id from fn_batch_students(p_tenant_id, p_batch_id) s));

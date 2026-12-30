@@ -4,6 +4,8 @@
 --   { id, name, subject_name, display_order, question_count, duration_minutes, max_attempt_questions,
 --     rules: [{ question_type, marks_correct, marks_negative, unattempted_marks, partial_marking, partial_marks_per_option }],
 --     question_ids: [uuid, ...] }
+-- p_review_status is where the test stands in the checking (see fn_tests_review). Null means draft for a new test and no change for an
+-- existing one. The table refuses a scheduled test that is not approved.
 -- Returns false for an unknown test. Raises PK020 when the test has opened.
 select app_drop_routine('fn_tests_save');
 
@@ -35,7 +37,8 @@ create function fn_tests_save(
     p_max_attempts integer,
     p_results_policy text,
     p_sections jsonb,
-    p_batch_ids uuid[])
+    p_batch_ids uuid[],
+    p_review_status text default null)
 returns boolean
 language plpgsql
 as $$
@@ -53,12 +56,12 @@ begin
         insert into tests (id, tenant_id, series_id, exam_id, name, kind, duration_minutes, question_count, total_marks,
                            status, opens_at, closes_at, end_at_window_close, access_mode, languages, timing_mode,
                            shuffle_questions, shuffle_options, warn_on_tab_switch, tab_switch_limit,
-                           show_answers_after_test, allow_pause, max_attempts, results_policy,
+                           show_answers_after_test, allow_pause, max_attempts, results_policy, review_status,
                            published_at, created_by, updated_by)
         values (p_id, p_tenant_id, p_series_id, v_exam_id, btrim(p_name), p_kind, p_duration_minutes, p_question_count, p_total_marks,
                 p_status, p_opens_at, p_closes_at, p_end_at_window_close, p_access_mode, p_languages, p_timing_mode,
                 p_shuffle_questions, p_shuffle_options, p_warn_on_tab_switch, p_tab_switch_limit,
-                p_show_answers_after_test, p_allow_pause, p_max_attempts, p_results_policy,
+                p_show_answers_after_test, p_allow_pause, p_max_attempts, p_results_policy, coalesce(p_review_status, 'draft'),
                 case when p_status = 'scheduled' then now() end, p_user_id, p_user_id);
     else
         perform 1 from tests t where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null for update;
@@ -93,6 +96,7 @@ begin
             allow_pause = p_allow_pause,
             max_attempts = p_max_attempts,
             results_policy = p_results_policy,
+            review_status = coalesce(p_review_status, t.review_status),
             published_at = case when p_status = 'scheduled' then coalesce(t.published_at, now()) else t.published_at end,
             updated_by = p_user_id
         where t.id = p_id;

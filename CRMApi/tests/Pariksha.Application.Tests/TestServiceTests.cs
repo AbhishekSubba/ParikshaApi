@@ -16,6 +16,7 @@ public sealed class TestServiceTests
 {
     private readonly ITestRepository _tests = Substitute.For<ITestRepository>();
     private readonly ISeriesRepository _series = Substitute.For<ISeriesRepository>();
+    private readonly ITeacherSubjectRepository _teacherSubjects = Substitute.For<ITeacherSubjectRepository>();
     private readonly ICurrentUser _currentUser = Substitute.For<ICurrentUser>();
     private readonly FakeClock _clock = new();
     private readonly TestService _service;
@@ -26,7 +27,7 @@ public sealed class TestServiceTests
         _currentUser.IsAuthenticated.Returns(true);
         _currentUser.UserId.Returns(TestData.AdminId);
         _currentUser.TenantId.Returns(TestData.TenantId);
-        _currentUser.Role.Returns(Roles.InstituteAdmin);
+        _currentUser.Role.Returns(Roles.Admin);
 
         _series.GetAsync(TestData.TenantId, SeriesId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<SeriesRecord?>(Series()));
@@ -50,17 +51,20 @@ public sealed class TestServiceTests
                 Arg.Any<IReadOnlyList<Guid>>(),
                 Arg.Any<IReadOnlyList<Guid>>(),
                 Arg.Any<string>(),
+                Arg.Any<string>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Success()));
 
         _service = new TestService(
             _tests,
             _series,
+            _teacherSubjects,
             _currentUser,
             _clock,
             new TestDraftValidator(),
             new TestListQueryValidator(),
-            new AddQuestionsToTestRequestValidator());
+            new AddQuestionsToTestRequestValidator(),
+            new RequestChangesRequestValidator());
     }
 
     /// <summary>The questions this institute has. A question that is not here is "not found".</summary>
@@ -231,8 +235,8 @@ public sealed class TestServiceTests
         Assert.False(saved.EndAtWindowClose);
         Assert.Empty(saved.BatchIds);
 
-        // The window lasts as long as one attempt.
-        Assert.Equal(Opens.AddMinutes(180), saved.ClosesAt);
+        // It stays open unless someone chooses an end.
+        Assert.Null(saved.ClosesAt);
     }
 
     [Fact]
@@ -423,121 +427,275 @@ public sealed class TestServiceTests
         AssertInvalid(result, "sections[0].questionIds");
     }
 
-    // ---- Scheduling ----
+    // ---- From draft to live ----
 
-    [Fact]
-    public async Task A_complete_test_is_scheduled()
+    /// <summary>The saved test has every question it needs, all published.</summary>
+    private void TheSavedTestIsComplete(string questionStatus = QuestionStatuses.Published)
+    {
+        var questions = SavedSections()
+            .SelectMany(section => Enumerable.Range(1, section.QuestionCount).Select(order => new TestQuestionRecord
+            {
+                SectionId = section.Id,
+                DisplayOrder = order,
+                Id = Guid.CreateVersion7(),
+                Family = ExamFamilies.Jee,
+                SubjectName = section.SubjectName,
+                Status = questionStatus,
+            }))
+            .ToList();
+        _tests.GetQuestionsAsync(TestData.TenantId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<TestQuestionRecord>>(questions));
+        _tests.ReviewAsync(default, default, default, default!, default, default, default, default).ReturnsForAnyArgs(Result.Success());
+        _tests.PublishAsync(default, default, default, default, default, default, default).ReturnsForAnyArgs(Result.Success());
+        _tests.CloseAsync(default, default, default, default, default).ReturnsForAnyArgs(Result.Success());
+    }
+
+    private void SignedInAsTeacherOf(params string[] subjects)
+    {
+        _currentUser.UserId.Returns(TestData.TeacherId);
+        _currentUser.Role.Returns(Roles.Teacher);
+        IReadOnlyList<TeacherSubjectRecord> own = subjects
+            .Select(name => new TeacherSubjectRecord { SubjectId = Guid.NewGuid(), Family = ExamFamilies.Jee, Name = name })
+            .ToList();
+        _teacherSubjects.ListAsync(TestData.TenantId, TestData.TeacherId, Arg.Any<CancellationToken>()).Returns(own);
+        _tests.SaveAsync(TestData.TenantId, TestData.TeacherId, Arg.Do<TestWrite>(write => _saved = write), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result.Success()));
+    }
+
+    /// <summary>A draft with a Physics section only, for a teacher of Physics.</summary>
+    private TestDraftDto PhysicsOnly()
     {
         var (draft, questions) = CompleteJeeMain();
         Knows(questions);
-
-        var result = await _service.ScheduleAsync(null, new ScheduleTestRequest { Test = draft }, CancellationToken.None);
-
-        Assert.True(result.IsSuccess);
-        var saved = Assert.IsType<TestWrite>(_saved);
-        Assert.True(saved.IsNew);
-        Assert.Equal(TestStatuses.Scheduled, saved.Status);
+        _tests.GetSectionsAsync(TestData.TenantId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<TestSectionRecord>>([SavedSections()[0]]));
+        return draft with { Sections = [draft.Sections[0]] };
     }
 
     [Fact]
-    public async Task A_test_that_already_exists_is_scheduled_under_its_own_id()
+    public async Task A_complete_draft_is_sent_for_checking()
     {
-        var (draft, questions) = CompleteJeeMain();
-        Knows(questions);
+        TheSavedTestIsComplete();
 
-        var result = await _service.ScheduleAsync(TestId, new ScheduleTestRequest { Test = draft }, CancellationToken.None);
+        var result = await _service.SubmitAsync(TestId, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        var saved = Assert.IsType<TestWrite>(_saved);
-        Assert.False(saved.IsNew);
-        Assert.Equal(TestId, saved.Id);
-        Assert.Equal(TestStatuses.Scheduled, saved.Status);
+        await _tests.Received(1).ReviewAsync(TestData.TenantId, TestData.AdminId, TestId, ReviewActions.Submit, null, Now, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task A_test_with_gaps_is_not_scheduled_and_the_problems_are_listed()
+    public async Task A_draft_with_gaps_is_not_sent_and_the_problems_are_listed()
     {
-        var draft = new TestDraftDto
+        var result = await _service.SubmitAsync(TestId, CancellationToken.None);
+
+        Assert.Equal("TEST_NOT_READY", result.Error.Code);
+        Assert.Contains("Add 6 more questions to finish this test.", result.Error.Details!["test"]);
+        await _tests.DidNotReceiveWithAnyArgs().ReviewAsync(default, default, default, default!, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task A_question_that_is_not_published_blocks_every_step()
+    {
+        TheSavedTestIsComplete(QuestionStatuses.Archived);
+        StoredTestIs(SavedTest(review: ReviewStatuses.Approved));
+
+        foreach (var step in new[]
         {
-            Name = "JEE Main Full Test 1",
-            Exam = "jee-main",
-            DurationMinutes = 180,
-            Languages = ["en"],
-            Sections = [new BuilderSectionDto { Id = "a", Name = "Physics", Subject = "Physics", QuestionCount = 25 }],
-        };
+            await _service.SubmitAsync(TestId, CancellationToken.None),
+            await _service.ApproveAsync(TestId, new ApproveTestRequest { SubmittedAt = Now }, CancellationToken.None),
+            await _service.PublishAsync(TestId, new PublishTestRequest(), CancellationToken.None),
+        })
+        {
+            Assert.Equal("TEST_NOT_READY", step.Error.Code);
+            Assert.Contains("6 questions in this test are not published. Publish them or remove them from the test.", step.Error.Details!["test"]);
+        }
+    }
 
-        var result = await _service.ScheduleAsync(null, new ScheduleTestRequest { Test = draft }, CancellationToken.None);
+    [Fact]
+    public async Task An_approval_names_the_version_that_was_read()
+    {
+        TheSavedTestIsComplete();
 
-        Assert.True(result.IsFailure);
-        Assert.Equal("TEST_NOT_READY", result.Error.Code);
-        var problems = result.Error.Details!["test"];
-        Assert.Contains("Choose the test series this test belongs to.", problems);
-        Assert.Contains("Choose a date and time for the test to open.", problems);
-        Assert.Contains("Add 25 more Physics questions to schedule this test.", problems);
+        Assert.True((await _service.ApproveAsync(TestId, new ApproveTestRequest { SubmittedAt = Now }, CancellationToken.None)).IsSuccess);
+        await _tests.Received(1).ReviewAsync(TestData.TenantId, TestData.AdminId, TestId, ReviewActions.Approve, null, Now, Now, Arg.Any<CancellationToken>());
+
+        _tests.ClearReceivedCalls();
+        Assert.Equal("TEST_CHANGED", (await _service.ApproveAsync(TestId, new ApproveTestRequest(), CancellationToken.None)).Error.Code);
+        await _tests.DidNotReceiveWithAnyArgs().ReviewAsync(default, default, default, default!, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task Only_an_admin_or_the_super_admin_verifies()
+    {
+        TheSavedTestIsComplete();
+        foreach (var role in new[] { Roles.Admin, Roles.SuperAdmin })
+        {
+            _currentUser.Role.Returns(role);
+            Assert.True((await _service.ApproveAsync(TestId, new ApproveTestRequest { SubmittedAt = Now }, CancellationToken.None)).IsSuccess, role);
+            Assert.True((await _service.RequestChangesAsync(TestId, new RequestChangesRequest { Note = "Fix Q3" }, CancellationToken.None)).IsSuccess, role);
+        }
+
+        _tests.ClearReceivedCalls();
+        SignedInAsTeacherOf("Physics", "Chemistry", "Mathematics");
+        Assert.Equal("FORBIDDEN", (await _service.ApproveAsync(TestId, new ApproveTestRequest { SubmittedAt = Now }, CancellationToken.None)).Error.Code);
+        Assert.Equal("FORBIDDEN", (await _service.RequestChangesAsync(TestId, new RequestChangesRequest { Note = "x" }, CancellationToken.None)).Error.Code);
+        await _tests.DidNotReceiveWithAnyArgs().ReviewAsync(default, default, default, default!, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task Sending_a_test_back_needs_a_note()
+    {
+        AssertInvalid(await _service.RequestChangesAsync(TestId, new RequestChangesRequest { Note = "  " }, CancellationToken.None), "note");
+    }
+
+    [Theory]
+    [InlineData(ReviewStatuses.Draft)]
+    [InlineData(ReviewStatuses.Submitted)]
+    [InlineData(ReviewStatuses.ChangesRequested)]
+    public async Task A_test_that_is_not_approved_cannot_go_live(string review)
+    {
+        TheSavedTestIsComplete();
+        StoredTestIs(SavedTest(review: review));
+
+        var result = await _service.PublishAsync(TestId, new PublishTestRequest(), CancellationToken.None);
+
+        Assert.Equal("TEST_NOT_APPROVED", result.Error.Code);
+        await _tests.DidNotReceiveWithAnyArgs().PublishAsync(default, default, default, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task An_approved_test_goes_live_now_and_stays_open_when_no_times_are_given()
+    {
+        TheSavedTestIsComplete();
+        StoredTestIs(SavedTest(review: ReviewStatuses.Approved));
+
+        Assert.True((await _service.PublishAsync(TestId, new PublishTestRequest(), CancellationToken.None)).IsSuccess);
+
+        await _tests.Received(1).PublishAsync(TestData.TenantId, TestData.AdminId, TestId, Now, null, Now, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task The_teacher_of_the_subject_can_put_an_approved_test_on_the_calendar()
+    {
+        TheSavedTestIsComplete();
+        StoredTestIs(SavedTest(review: ReviewStatuses.Approved));
+        SignedInAsTeacherOf("Physics", "Chemistry", "Mathematics");
+
+        var result = await _service.PublishAsync(TestId, new PublishTestRequest { OpensAt = Now.AddDays(1), ClosesAt = Now.AddDays(2) }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        await _tests.Received(1).PublishAsync(TestData.TenantId, TestData.TeacherId, TestId, Now.AddDays(1), Now.AddDays(2), Now, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_closing_time_must_leave_room_for_one_attempt()
+    {
+        TheSavedTestIsComplete();
+        StoredTestIs(SavedTest(review: ReviewStatuses.Approved));
+
+        AssertInvalid(await _service.PublishAsync(TestId, new PublishTestRequest { ClosesAt = Now.AddMinutes(179) }, CancellationToken.None), "closesAt");
+        Assert.True((await _service.PublishAsync(TestId, new PublishTestRequest { ClosesAt = Now.AddMinutes(180) }, CancellationToken.None)).IsSuccess);
+    }
+
+    // ---- A teacher's own subjects ----
+
+    [Fact]
+    public async Task A_teacher_makes_a_test_of_their_own_subject()
+    {
+        var draft = PhysicsOnly();
+        SignedInAsTeacherOf("Physics");
+
+        var result = await _service.CreateAsync(new SaveTestRequest { Test = draft }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(ReviewStatuses.Draft, Assert.IsType<TestWrite>(_saved).ReviewStatus);
+        Assert.True(result.Value.CanEdit);
+    }
+
+    [Fact]
+    public async Task A_teacher_cannot_make_open_send_or_publish_a_test_of_another_subject()
+    {
+        var (draft, questions) = CompleteJeeMain();
+        Knows(questions);
+        TheSavedTestIsComplete();
+        StoredTestIs(SavedTest(review: ReviewStatuses.Approved));
+        SignedInAsTeacherOf("Physics");
+
+        Assert.Equal("TEST_NOT_YOUR_SUBJECT", (await _service.CreateAsync(new SaveTestRequest { Test = draft }, CancellationToken.None)).Error.Code);
+        Assert.Equal("TEST_NOT_YOUR_SUBJECT", (await _service.SubmitAsync(TestId, CancellationToken.None)).Error.Code);
+        Assert.Equal("TEST_NOT_YOUR_SUBJECT", (await _service.PublishAsync(TestId, new PublishTestRequest(), CancellationToken.None)).Error.Code);
+        Assert.Equal("TEST_NOT_YOUR_SUBJECT", (await _service.CloseAsync(TestId, CancellationToken.None)).Error.Code);
+        Assert.Equal("TEST_NOT_YOUR_SUBJECT", (await _service.AddQuestionsAsync(TestId, new AddQuestionsToTestRequest { QuestionIds = [questions[0].Id] }, CancellationToken.None)).Error.Code);
+
+        // Sending only the Physics section does not take over a test that has other sections.
+        Assert.Equal("TEST_NOT_YOUR_SUBJECT", (await _service.UpdateAsync(TestId, new SaveTestRequest { Test = draft with { Sections = [draft.Sections[0]] } }, CancellationToken.None)).Error.Code);
         await _tests.DidNotReceiveWithAnyArgs().SaveAsync(default, default, default!, default);
+
+        // Reading is allowed, and says that it is not theirs to change.
+        Assert.False((await _service.GetAsync(TestId, CancellationToken.None)).Value.CanEdit);
     }
 
     [Fact]
-    public async Task An_opening_time_that_has_passed_blocks_scheduling()
+    public async Task Everyone_is_told_which_subjects_are_theirs()
+    {
+        Assert.True((await _service.GetMySubjectsAsync(CancellationToken.None)).Value.All);
+
+        SignedInAsTeacherOf("Physics");
+        var own = (await _service.GetMySubjectsAsync(CancellationToken.None)).Value;
+        Assert.False(own.All);
+        Assert.Equal(["Physics"], own.Subjects.Select(subject => subject.Name));
+    }
+
+    [Fact]
+    public async Task A_teacher_whose_subjects_were_never_chosen_cannot_make_a_test()
+    {
+        var draft = PhysicsOnly();
+        SignedInAsTeacherOf();
+
+        Assert.Equal("NO_SUBJECTS_YET", (await _service.CreateAsync(new SaveTestRequest { Test = draft }, CancellationToken.None)).Error.Code);
+    }
+
+    [Theory]
+    [InlineData(ReviewStatuses.Submitted, ReviewStatuses.Draft)]
+    [InlineData(ReviewStatuses.Approved, ReviewStatuses.Draft)]
+    [InlineData(ReviewStatuses.ChangesRequested, ReviewStatuses.ChangesRequested)]
+    public async Task A_teachers_change_starts_the_checking_again(string before, string after)
+    {
+        var draft = PhysicsOnly();
+        SignedInAsTeacherOf("Physics");
+        StoredTestIs(SavedTest(before == ReviewStatuses.Approved ? TestStatuses.Scheduled : TestStatuses.Draft, review: before));
+
+        Assert.True((await _service.UpdateAsync(TestId, new SaveTestRequest { Test = draft }, CancellationToken.None)).IsSuccess);
+
+        var saved = Assert.IsType<TestWrite>(_saved);
+        Assert.Equal(after, saved.ReviewStatus);
+        Assert.Equal(TestStatuses.Draft, saved.Status);
+    }
+
+    [Fact]
+    public async Task An_admins_change_keeps_the_approval()
     {
         var (draft, questions) = CompleteJeeMain();
         Knows(questions);
+        StoredTestIs(SavedTest(TestStatuses.Scheduled));
 
-        var result = await _service.ScheduleAsync(
-            null,
-            new ScheduleTestRequest { Test = draft with { OpensAt = Now.AddMinutes(-5) } },
-            CancellationToken.None);
+        await _service.UpdateAsync(TestId, new SaveTestRequest { Test = draft }, CancellationToken.None);
 
-        Assert.Equal("TEST_NOT_READY", result.Error.Code);
-        Assert.Contains("The opening time has already passed. Choose a later time.", result.Error.Details!["test"]);
+        var saved = Assert.IsType<TestWrite>(_saved);
+        Assert.Equal(ReviewStatuses.Approved, saved.ReviewStatus);
+        Assert.Equal(TestStatuses.Scheduled, saved.Status);
     }
 
     [Fact]
-    public async Task A_question_that_is_not_published_blocks_scheduling_but_not_saving()
-    {
-        var (draft, questions) = CompleteJeeMain();
-        var unpublished = Question("Physics", QuestionStatuses.Draft, id: questions[0].Id);
-        Knows(new[] { unpublished }.Concat(questions.Skip(1)));
-
-        var scheduled = await _service.ScheduleAsync(null, new ScheduleTestRequest { Test = draft }, CancellationToken.None);
-
-        Assert.Equal("TEST_NOT_READY", scheduled.Error.Code);
-        Assert.Contains(
-            "1 question in this test is not published. Publish it or remove it from the test.",
-            scheduled.Error.Details!["test"]);
-
-        var created = await _service.CreateAsync(new SaveTestRequest { Test = draft }, CancellationToken.None);
-        Assert.True(created.IsSuccess);
-    }
-
-    [Fact]
-    public async Task A_test_open_to_batches_needs_a_batch_to_be_scheduled()
+    public async Task Saving_never_makes_a_test_live_early()
     {
         var (draft, questions) = CompleteJeeMain();
         Knows(questions);
+        StoredTestIs(SavedTest(TestStatuses.Scheduled));
 
-        var result = await _service.ScheduleAsync(
-            null,
-            new ScheduleTestRequest { Test = draft with { AccessMode = AccessModes.Batches } },
-            CancellationToken.None);
+        await _service.UpdateAsync(TestId, new SaveTestRequest { Test = draft with { OpensAt = Now.AddMinutes(-1) } }, CancellationToken.None);
 
-        Assert.Equal("TEST_NOT_READY", result.Error.Code);
-        Assert.Contains("Choose at least one batch, or open the test to the whole series.", result.Error.Details!["test"]);
-    }
-
-    [Fact]
-    public async Task Sectional_timing_needs_a_time_limit_in_every_section_to_be_scheduled()
-    {
-        var (draft, questions) = CompleteJeeMain();
-        Knows(questions);
-
-        var result = await _service.ScheduleAsync(
-            null,
-            new ScheduleTestRequest { Test = draft with { TimingMode = TimingModes.Sectional } },
-            CancellationToken.None);
-
-        Assert.Equal("TEST_NOT_READY", result.Error.Code);
-        Assert.Contains("Set a time limit for Physics.", result.Error.Details!["test"]);
+        Assert.Equal(TestStatuses.Draft, Assert.IsType<TestWrite>(_saved).Status);
     }
 
     // ---- Updating ----
@@ -751,6 +909,7 @@ public sealed class TestServiceTests
             Arg.Is<IReadOnlyList<Guid>>(sections => sections.SequenceEqual(new[] { PhysicsSectionId, ChemistrySectionId })),
             Arg.Is<IReadOnlyList<Guid>>(added => added.SequenceEqual(new[] { PhysicsTwo, ChemistryOne })),
             TestStatuses.Draft,
+            Arg.Any<string>(),
             Arg.Any<CancellationToken>());
     }
 
@@ -767,7 +926,7 @@ public sealed class TestServiceTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(0, result.Value.Added);
-        await _tests.DidNotReceiveWithAnyArgs().AddQuestionsAsync(default, default, default, default!, default!, default!, default);
+        await _tests.DidNotReceiveWithAnyArgs().AddQuestionsAsync(default, default, default, default!, default!, default!, default!, default);
     }
 
     [Fact]
@@ -788,6 +947,7 @@ public sealed class TestServiceTests
             Arg.Any<IReadOnlyList<Guid>>(),
             Arg.Any<IReadOnlyList<Guid>>(),
             TestStatuses.Scheduled,
+            null,
             Arg.Any<CancellationToken>());
     }
 
@@ -809,6 +969,7 @@ public sealed class TestServiceTests
             Arg.Any<IReadOnlyList<Guid>>(),
             Arg.Any<IReadOnlyList<Guid>>(),
             TestStatuses.Draft,
+            Arg.Any<string>(),
             Arg.Any<CancellationToken>());
     }
 

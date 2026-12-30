@@ -7,7 +7,9 @@ import { paths } from '@/app/paths';
 import { EmptyState } from '@/components/common/EmptyState';
 import { QueryState } from '@/components/common/QueryState';
 import { Button } from '@/components/ui/button';
+import { GuestNotice } from '@/features/guest/GuestNotice';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useExitPath } from '@/hooks/useExitPath';
 import type { ResultReport } from '@/types';
 import { AutoSubmitNotice } from './components/AutoSubmitNotice';
 import { OutcomeSummary } from './components/OutcomeSummary';
@@ -42,6 +44,7 @@ function ResultBody({ report }: { report: ResultReport }) {
     <div className="space-y-6 print:space-y-4">
       <ResultHeader report={report} onPrint={print} />
       <AutoSubmitNotice reason={report.submitReason} tabSwitchCount={report.tabSwitchCount} />
+      <GuestNotice />
       <ResultNav />
 
       <ResultSection id="result-overview" title={t('result.nav.overview')}>
@@ -76,6 +79,7 @@ function ResultBody({ report }: { report: ResultReport }) {
 
 function NotFound() {
   const { t } = useTranslation();
+  const exit = useExitPath();
   return (
     <EmptyState
       icon={<FileQuestion />}
@@ -83,7 +87,7 @@ function NotFound() {
       description={t('result.notFoundText')}
       action={
         <Button asChild>
-          <Link to={paths.student.mySeries}>{t('result.notFoundAction')}</Link>
+          <Link to={exit}>{t('result.notFoundAction')}</Link>
         </Button>
       }
     />

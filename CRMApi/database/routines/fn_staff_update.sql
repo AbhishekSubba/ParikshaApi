@@ -1,8 +1,8 @@
--- Changes a staff member's role and area. Returns no row when the person is not staff of this institute.
--- Raises PK001 (last_admin) when the change would leave the institute without an InstituteAdmin.
+-- Changes a staff member's role and area. Returns no row when the person is not staff of this institute, or when p_by_super_admin is false and
+-- the change would make, change or keep back an Admin whose role somebody else has just changed: the row is looked at under its lock.
 select app_drop_routine('fn_staff_update');
 
-create function fn_staff_update(p_tenant_id uuid, p_id uuid, p_role text, p_area text)
+create function fn_staff_update(p_tenant_id uuid, p_id uuid, p_role text, p_area text, p_by_super_admin boolean default true)
 returns table (
     id uuid,
     full_name text,
@@ -15,36 +15,26 @@ language plpgsql
 as $$
 #variable_conflict use_column
 declare
-    v_current_role text;
+    v_now text;
 begin
-    if p_role not in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts') then
+    if p_role not in ('Admin', 'Teacher', 'Counsellor', 'Accounts') then
         raise exception 'invalid_staff_role' using errcode = 'PK003';
     end if;
 
-    -- One admin change at a time per institute, so two people cannot demote each other together.
-    perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text, 0));
-
-    select u.role into v_current_role
+    select u.role into v_now
     from users u
     where u.id = p_id
       and u.tenant_id = p_tenant_id
       and u.deleted_at is null
-      and u.role in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts')
+      and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
     for update;
 
     if not found then
         return;
     end if;
 
-    if v_current_role = 'InstituteAdmin' and p_role <> 'InstituteAdmin'
-       and not exists (select 1
-                       from users x
-                       where x.tenant_id = p_tenant_id
-                         and x.id <> p_id
-                         and x.role = 'InstituteAdmin'
-                         and x.status <> 'disabled'
-                         and x.deleted_at is null) then
-        raise exception 'last_admin' using errcode = 'PK001';
+    if not p_by_super_admin and (v_now = 'Admin') <> (p_role = 'Admin') then
+        return;
     end if;
 
     update users u set role = p_role where u.id = p_id;

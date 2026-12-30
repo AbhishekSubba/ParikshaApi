@@ -1,6 +1,7 @@
 import type { Id, IsoDateTime } from './common';
 
-export type Role = 'student' | 'teacher' | 'admin' | 'counsellor' | 'accounts';
+/** An applicant has applied to teach and waits for an answer. It opens nothing but their own application. */
+export type Role = 'superadmin' | 'admin' | 'teacher' | 'counsellor' | 'accounts' | 'student' | 'applicant';
 
 export interface User {
   id: Id;
@@ -15,8 +16,6 @@ export interface User {
   roleLabel?: string;
   /** Students only. */
   batchName?: string | null;
-  /** The institute's slug. Sent by the real API, not by the mock. */
-  tenantSlug?: string | null;
 }
 
 export interface Session {

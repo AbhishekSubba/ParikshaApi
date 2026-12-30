@@ -1,14 +1,17 @@
 import {
+  ArchiveRestore,
   BarChart3,
   Bookmark,
   CalendarClock,
   ClipboardList,
   FileQuestion,
+  Globe,
   Home,
   IndianRupee,
   Layers,
   LayoutDashboard,
   MessageCircle,
+  ScrollText,
   Tag,
   Trophy,
   User as UserIcon,
@@ -17,7 +20,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { rolesWith } from '@/lib/permissions';
+import { adminRoles, rolesWith, testMakerRoles } from '@/lib/permissions';
 import type { Role } from '@/types';
 import { paths } from './paths';
 
@@ -51,16 +54,25 @@ export const studentNav: NavItem[] = [
 /** The sidebar of the staff app. Each person sees only the items their role allows. */
 export const staffNav: NavSection[] = [
   {
+    id: 'platform',
+    labelKey: 'nav.platform',
+    items: [
+      { id: 'overview', labelKey: 'nav.overview', to: paths.platform.overview, icon: Globe, roles: ['superadmin'], end: true },
+      { id: 'manage', labelKey: 'nav.manageAll', to: paths.platform.manage, icon: ArchiveRestore, roles: ['superadmin'] },
+      { id: 'audit', labelKey: 'nav.audit', to: paths.platform.audit, icon: ScrollText, roles: adminRoles },
+    ],
+  },
+  {
     id: 'admin',
     labelKey: 'nav.admin',
     items: [
-      { id: 'dashboard', labelKey: 'nav.dashboard', to: paths.admin.dashboard, icon: LayoutDashboard, roles: ['admin', 'teacher'], end: true },
-      { id: 'questions', labelKey: 'nav.questionBank', to: paths.admin.questions, icon: FileQuestion, roles: ['admin', 'teacher'] },
-      { id: 'tests', labelKey: 'nav.testsAdmin', to: paths.admin.tests, icon: ClipboardList, roles: ['admin', 'teacher'] },
-      { id: 'series', labelKey: 'nav.seriesAndPricing', to: paths.admin.series, icon: Tag, roles: ['admin'] },
-      { id: 'students', labelKey: 'nav.students', to: paths.admin.students, icon: Users, roles: ['admin'] },
-      { id: 'batches', labelKey: 'nav.batches', to: paths.admin.batches, icon: Layers, roles: ['admin', 'teacher'] },
-      { id: 'analytics', labelKey: 'nav.analytics', to: paths.admin.analytics, icon: BarChart3, roles: ['admin', 'teacher'] },
+      { id: 'dashboard', labelKey: 'nav.dashboard', to: paths.admin.dashboard, icon: LayoutDashboard, roles: testMakerRoles, end: true },
+      { id: 'questions', labelKey: 'nav.questionBank', to: paths.admin.questions, icon: FileQuestion, roles: testMakerRoles },
+      { id: 'tests', labelKey: 'nav.testsAdmin', to: paths.admin.tests, icon: ClipboardList, roles: testMakerRoles },
+      { id: 'series', labelKey: 'nav.seriesAndPricing', to: paths.admin.series, icon: Tag, roles: adminRoles },
+      { id: 'students', labelKey: 'nav.students', to: paths.admin.students, icon: Users, roles: adminRoles },
+      { id: 'batches', labelKey: 'nav.batches', to: paths.admin.batches, icon: Layers, roles: testMakerRoles },
+      { id: 'analytics', labelKey: 'nav.analytics', to: paths.admin.analytics, icon: BarChart3, roles: testMakerRoles },
     ],
   },
   {

@@ -202,6 +202,9 @@ public sealed class QuestionRepository : IQuestionRepository
             new { tenantId, userId, ids = ids.ToArray(), newIds = newIds.ToArray() },
             cancellationToken);
 
+    public Task<bool> IsInCheckedTestAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        _db.ScalarAsync<bool>(DbScope.ForTenant(tenantId), "fn_question_in_checked_test", new { tenantId, id }, cancellationToken);
+
     public Task<IReadOnlyList<Guid>> GetSubjectIdsAsync(Guid tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
         _db.QueryAsync<Guid>(
             DbScope.ForTenant(tenantId),

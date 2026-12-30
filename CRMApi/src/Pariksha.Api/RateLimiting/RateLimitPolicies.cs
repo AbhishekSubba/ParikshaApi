@@ -35,6 +35,12 @@ public static class RateLimitPolicies
     /// <summary>Excel reports and PDF receipts. Building one reads a lot of rows, so each signed-in person gets 10 a minute.</summary>
     public const string Reports = "reports";
 
+    /// <summary>
+    /// Opening or renewing a visitor's session. Keyed by IP address: 60 a minute. Many phones can share one address, so it is generous,
+    /// and it still stops a script from making visitors by the thousand.
+    /// </summary>
+    public const string Guest = "guest";
+
     public static IServiceCollection AddPariskhaRateLimiting(this IServiceCollection services)
     {
         services.AddRateLimiter(options =>
@@ -55,6 +61,16 @@ public static class RateLimitPolicies
                 factory: _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 20,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true,
+                }));
+
+            options.AddPolicy(Guest, httpContext => RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 60,
                     Window = TimeSpan.FromMinutes(1),
                     QueueLimit = 0,
                     AutoReplenishment = true,

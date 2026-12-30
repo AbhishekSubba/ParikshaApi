@@ -6,9 +6,12 @@ export const paths = {
   // Public
   landing: '/',
   seriesList: '/series',
+  previousYearPapers: '/series?kind=previous-year',
   seriesDetail: (slug: string) => `/series/${slug}`,
   pricing: '/pricing',
   login: '/login',
+  /** Applying to teach. */
+  teach: '/teach',
 
   // Student
   student: {
@@ -38,6 +41,13 @@ export const paths = {
     studentImport: '/admin/students/import',
     batches: '/admin/batches',
     analytics: '/admin/analytics',
+  },
+
+  // The super admin's screens, and the audit log
+  platform: {
+    overview: '/platform',
+    manage: '/platform/manage',
+    audit: '/platform/audit',
   },
 
   // CRM

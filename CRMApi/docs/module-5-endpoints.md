@@ -123,7 +123,7 @@ Connect to `/hubs/results` with the access token in the query string (`?access_t
 | `GET /admin/analytics/tests/{testId}?batchId=` | `publish-tests` | | `200` TestAnalytics |
 | `GET /admin/question-issues?status=&page=&pageSize=` | `edit-questions` | | `200` `{ items, total, page, pageSize }` |
 | `POST /admin/question-issues/{issueId}/resolve` | `edit-questions` | | `204` |
-| `POST /admin/questions/{questionId}/correct-key` | InstituteAdmin | `{ correctKeys \| numericAnswer, numericTolerance?, reason }` | `200` `{ correctionId, attemptsToRescore, finished }` |
+| `POST /admin/questions/{questionId}/correct-key` | Admin | `{ correctKeys \| numericAnswer, numericTolerance?, reason }` | `200` `{ correctionId, attemptsToRescore, finished }` |
 | `POST /admin/tests/{testId}/rescore` | `publish-tests` | | `200` `{ rescored, queued }` |
 | `POST /admin/tests/{testId}/publish-results` | `publish-tests` | | `200` `{ testId }` |
 

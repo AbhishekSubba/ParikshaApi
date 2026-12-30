@@ -2517,6 +2517,203 @@ create policy audit_logs_delete on audit_logs for delete
 
 grant select, insert, delete on audit_logs to pariksha_app;
 
+-- ---------------------------------------------------------------------------
+-- tables/0017_single_platform.sql
+-- ---------------------------------------------------------------------------
+-- 0017 One platform: a single organisation for all of India, the role Admin, the checking step for tests, previous-year papers
+-- and visitors who have not signed in.
+--
+-- On an existing database run ONLY this file (as pariksha_migrator), then 03_routines.sql. It keeps every row.
+-- It stops, and changes nothing, when the database holds more than one institute: which one stays is a decision for a person.
+
+set app.platform = 'on';
+
+do $$
+begin
+    if (select count(*) from tenants where deleted_at is null) > 1 then
+        raise exception 'This database holds more than one institute. Pariksha is now one platform. Set deleted_at on the institutes you do not keep, then run this file again.';
+    end if;
+end
+$$;
+
+-- ------------------------------------------------------------ The platform itself
+-- The one row of tenants is the platform. The demo institute of earlier versions becomes it.
+update tenants
+set slug = 'pariksha', name = 'Pariksha', legal_name = 'Pariksha'
+where slug = 'demo-institute' and deleted_at is null;
+
+-- ------------------------------------------------------------ Roles
+alter table users drop constraint ck_users_role;
+alter table users drop constraint ck_users_role_tenant;
+
+update users set role = 'Admin' where role = 'InstituteAdmin';
+
+-- The SuperAdmin used to stand outside the institutes. Now everyone belongs to the one platform.
+update users
+set tenant_id = (select t.id from tenants t where t.deleted_at is null)
+where tenant_id is null;
+
+-- Guest is not a role anyone is given: it is a browser that tries papers without signing in.
+alter table users add constraint ck_users_role
+    check (role in ('SuperAdmin', 'Admin', 'Teacher', 'Counsellor', 'Accounts', 'Student', 'Guest'));
+-- Only a SuperAdmin made before the platform row existed may lack it. fn_platform_ensure fills it in.
+alter table users add constraint ck_users_role_tenant check (tenant_id is not null or role = 'SuperAdmin');
+
+-- ------------------------------------------------------------ Two kinds of series
+-- previous-year papers are free for everyone, and the only ones a visitor can take without signing in.
+alter table test_series add column kind text not null default 'test-series';
+alter table test_series add constraint ck_test_series_kind check (kind in ('test-series', 'previous-year'));
+alter table test_series add constraint ck_test_series_previous_year_free check (kind <> 'previous-year' or price = 0);
+
+-- ------------------------------------------------------------ Checking a test before it goes live
+-- draft -> submitted -> approved, or changes-requested and round again. status (draft, scheduled, live, closed) stays as it was.
+alter table tests add column review_status text not null default 'draft';
+alter table tests add column review_note text null;
+alter table tests add column submitted_by uuid null references users (id);
+alter table tests add column submitted_at timestamptz null;
+alter table tests add column reviewed_by uuid null references users (id);
+alter table tests add column reviewed_at timestamptz null;
+
+-- Tests that students can already see were published under the old rules.
+update tests set review_status = 'approved' where status <> 'draft';
+
+alter table tests add constraint ck_tests_review_status
+    check (review_status in ('draft', 'submitted', 'changes-requested', 'approved'));
+alter table tests add constraint ck_tests_review_note check (review_note is null or length(review_note) <= 1000);
+-- The last line of defence: whatever the code does, a test nobody approved cannot reach a student.
+alter table tests add constraint ck_tests_live_is_approved check (status = 'draft' or review_status = 'approved');
+
+create index ix_tests_review on tests (tenant_id, review_status) where deleted_at is null and status = 'draft';
+create index ix_tests_submitted_by on tests (submitted_by) where submitted_by is not null;
+create index ix_tests_reviewed_by on tests (reviewed_by) where reviewed_by is not null;
+
+-- ------------------------------------------------------------ Visitors who have not signed in
+-- One row for each browser. The browser keeps a random key, and only its hash is stored here. The person behind it is a users row
+-- with the role Guest and no real name or email, so attempts and scores work the same way for them.
+create table guests (
+    user_id             uuid            primary key references users (id),
+    tenant_id           uuid            not null references tenants (id),
+    key_hash            bytea           not null,
+    created_ip          inet            null,
+    last_seen_at        timestamptz     not null default now(),
+    created_at          timestamptz     not null default now(),
+    updated_at          timestamptz     not null default now()
+);
+
+create unique index ux_guests_key_hash on guests (key_hash);
+create index ix_guests_tenant_id on guests (tenant_id);
+
+create trigger trg_guests_updated_at
+    before update on guests
+    for each row execute function trg_set_updated_at();
+
+alter table guests enable row level security;
+alter table guests force row level security;
+
+create policy guests_tenant_isolation on guests
+    using (app_is_platform() or tenant_id = (select app_tenant_id()))
+    with check (app_is_platform() or tenant_id = (select app_tenant_id()));
+
+grant select, insert, update on guests to pariksha_app;
+
+-- ------------------------------------------------------------ Routines that managed many institutes
+do $$
+begin
+    perform app_drop_routine('fn_tenants_create');
+    perform app_drop_routine('fn_tenants_list');
+    perform app_drop_routine('fn_tenants_count');
+    perform app_drop_routine('fn_tenants_update_platform');
+end
+$$;
+
+-- ---------------------------------------------------------------------------
+-- tables/0018_teacher_applications.sql
+-- ---------------------------------------------------------------------------
+-- 0018 Teacher applications: people who apply to teach, with their degree as a document.
+--
+-- While an application waits, its person has the role Applicant, which opens nothing but their own application. An Admin or the SuperAdmin
+-- decides. The document sits in a table of its own, so no list ever reads it by accident, and the application role can add and read
+-- documents but never change one.
+
+set app.platform = 'on';
+
+alter table users drop constraint ck_users_role;
+alter table users add constraint ck_users_role
+    check (role in ('SuperAdmin', 'Admin', 'Teacher', 'Counsellor', 'Accounts', 'Student', 'Applicant', 'Guest'));
+
+create table teacher_applications (
+    id                  uuid            primary key default gen_random_uuid(),
+    tenant_id           uuid            not null references tenants (id),
+    user_id             uuid            not null references users (id),
+    -- The highest degree, for example "M.Sc. Physics".
+    qualification       text            not null,
+    -- What the person says they teach. The Admin picks the real subjects when approving.
+    subjects_text       text            not null,
+    experience          text            not null default '',
+    phone               text            null,
+    status              text            not null default 'pending',
+    decided_by          uuid            null references users (id),
+    decided_at          timestamptz     null,
+    -- Shown to the person when the application is rejected.
+    decision_note       text            null,
+    created_at          timestamptz     not null default now(),
+    updated_at          timestamptz     not null default now(),
+    deleted_at          timestamptz     null,
+
+    constraint ck_teacher_applications_status check (status in ('pending', 'approved', 'rejected')),
+    constraint ck_teacher_applications_qualification check (length(btrim(qualification)) between 2 and 120),
+    constraint ck_teacher_applications_subjects check (length(btrim(subjects_text)) between 2 and 200),
+    constraint ck_teacher_applications_experience check (length(experience) <= 1000),
+    constraint ck_teacher_applications_phone check (phone is null or phone ~ '^[6-9][0-9]{9}$'),
+    constraint ck_teacher_applications_note check (decision_note is null or length(decision_note) <= 1000),
+    constraint ck_teacher_applications_decided check ((status = 'pending') = (decided_at is null))
+);
+
+-- One application can wait at a time for each person.
+create unique index ux_teacher_applications_pending on teacher_applications (user_id) where status = 'pending' and deleted_at is null;
+create index ix_teacher_applications_list on teacher_applications (tenant_id, status, created_at desc) where deleted_at is null;
+create index ix_teacher_applications_user on teacher_applications (user_id, created_at desc);
+create index ix_teacher_applications_decided_by on teacher_applications (decided_by) where decided_by is not null;
+
+create trigger trg_teacher_applications_updated_at
+    before update on teacher_applications
+    for each row execute function trg_set_updated_at();
+
+alter table teacher_applications enable row level security;
+alter table teacher_applications force row level security;
+
+create policy teacher_applications_tenant_isolation on teacher_applications
+    using (app_is_platform() or tenant_id = (select app_tenant_id()))
+    with check (app_is_platform() or tenant_id = (select app_tenant_id()));
+
+grant select, insert, update on teacher_applications to pariksha_app;
+
+create table teacher_documents (
+    application_id      uuid            primary key references teacher_applications (id),
+    tenant_id           uuid            not null references tenants (id),
+    file_name           text            not null,
+    -- Worked out from the file's own first bytes, never taken from the browser.
+    content_type        text            not null,
+    content             bytea           not null,
+    created_at          timestamptz     not null default now(),
+
+    constraint ck_teacher_documents_name check (length(file_name) between 1 and 120),
+    constraint ck_teacher_documents_type check (content_type in ('application/pdf', 'image/jpeg', 'image/png')),
+    constraint ck_teacher_documents_size check (octet_length(content) between 1 and 5242880)
+);
+
+create index ix_teacher_documents_tenant_id on teacher_documents (tenant_id);
+
+alter table teacher_documents enable row level security;
+alter table teacher_documents force row level security;
+
+create policy teacher_documents_tenant_isolation on teacher_documents
+    using (app_is_platform() or tenant_id = (select app_tenant_id()))
+    with check (app_is_platform() or tenant_id = (select app_tenant_id()));
+
+-- No update and no delete: what was handed in is what the Admin decided on.
+grant select, insert on teacher_documents to pariksha_app;
+
 reset app.platform;
 reset role;
 
@@ -2565,7 +2762,7 @@ begin
                                      and s.status <> 'revoked'
                                      and s.valid_from <= t.opens_at
                                      and s.valid_until > t.opens_at) end), 0),
-           coalesce(sum((select count(distinct a.student_id) from attempts a where a.test_id = t.id)), 0)
+           coalesce(sum((select count(distinct a.student_id) from attempts a join users u on u.id = a.student_id and u.role <> 'Guest' where a.test_id = t.id)), 0)
     into v_eligible, v_attempted
     from tests t
     where t.tenant_id = p_tenant_id
@@ -2979,6 +3176,7 @@ begin
     select count(distinct a.student_id)::integer
     into v_registered
     from attempts a
+    join users u on u.id = a.student_id and u.role <> 'Guest'
     where a.tenant_id = p_tenant_id
       and a.test_id = p_test_id
       and (p_batch_id is null or a.student_id in (select s.student_id from fn_batch_students(p_tenant_id, p_batch_id) s));
@@ -3464,6 +3662,8 @@ $$;
 --   limit_reached    the student has used all the attempts
 --   empty            the test has no questions
 --   language         the test is not offered in that language
+--   guest_not_allowed  a visitor who has not signed in may only take previous-year papers
+--   guest_limit        the visitor has started as many papers as fn_guest_paper_limit() allows
 do $$ begin perform app_drop_routine('fn_attempts_start'); end $$;
 
 create function fn_attempts_start(
@@ -3534,6 +3734,25 @@ begin
     if not (p_language = any (t.languages)) then
         return query select 'language'::text, null::uuid, null::timestamptz, null::integer;
         return;
+    end if;
+
+    -- A browser that has not signed in: previous-year papers only, and only so many of them. The second lock is per visitor, so two
+    -- papers started at the same moment are counted one after the other.
+    if exists (select 1 from users g where g.id = p_student_id and g.tenant_id = p_tenant_id and g.role = 'Guest') then
+        perform pg_advisory_xact_lock(hashtextextended('guest:' || p_student_id::text, 12));
+
+        if t.access_mode = 'batches'
+           or not exists (select 1 from test_series s
+                          where s.id = t.series_id and s.kind = 'previous-year' and s.status = 'published' and s.deleted_at is null) then
+            return query select 'guest_not_allowed'::text, null::uuid, null::timestamptz, null::integer;
+            return;
+        end if;
+
+        if v_used = 0 and (select count(distinct a.test_id) from attempts a
+                           where a.student_id = p_student_id and a.tenant_id = p_tenant_id) >= fn_guest_paper_limit() then
+            return query select 'guest_limit'::text, null::uuid, null::timestamptz, null::integer;
+            return;
+        end if;
     end if;
 
     v_deadline := p_now + make_interval(mins => t.duration_minutes);
@@ -4014,6 +4233,25 @@ begin
 
     return query select 'ok'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
 end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_auth_was_removed.sql
+-- ---------------------------------------------------------------------------
+-- True when the only account of this person was deleted. Signing in must not quietly give them a new one: the SuperAdmin removed them, and
+-- the SuperAdmin can bring them back. Platform call: nobody is signed in yet.
+do $$ begin perform app_drop_routine('fn_auth_was_removed'); end $$;
+
+create function fn_auth_was_removed(p_email_key text, p_google_subject text)
+returns boolean
+language sql
+stable
+as $$
+    select exists (
+        select 1
+        from users u
+        where u.deleted_at is not null
+          and (u.email_key = p_email_key or (p_google_subject is not null and u.google_subject = p_google_subject)))
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -4505,7 +4743,7 @@ as $$
     where u.tenant_id = p_tenant_id
       and u.deleted_at is null
       and u.status <> 'disabled'
-      and u.role in ('Counsellor', 'InstituteAdmin')
+      and u.role in ('Counsellor', 'Admin')
     order by lower(u.full_name), u.id
 $$;
 
@@ -5124,6 +5362,67 @@ begin
             nullif(btrim(p_note), ''), p_actor_id, p_actor_name);
 
     return query select 'ok'::text, v_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_guest_paper_limit.sql
+-- ---------------------------------------------------------------------------
+-- How many previous-year papers one browser may take before it has to sign in. The one place this number is written.
+do $$ begin perform app_drop_routine('fn_guest_paper_limit'); end $$;
+
+create function fn_guest_paper_limit()
+returns integer
+language sql
+immutable
+as $$
+    select 5
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_guests_open.sql
+-- ---------------------------------------------------------------------------
+-- Finds the visitor behind a browser's key, or makes a new one. p_key_hash is the hash of the key the browser sent (null when it has
+-- none); p_new_key_hash is the hash of the key to give it when it is not known yet.
+-- used is how many different papers this browser has started, paper_limit how many it may start.
+do $$ begin perform app_drop_routine('fn_guests_open'); end $$;
+
+create function fn_guests_open(
+    p_tenant_id uuid,
+    p_key_hash bytea,
+    p_new_id uuid,
+    p_new_key_hash bytea,
+    p_ip inet,
+    p_now timestamptz)
+returns table (user_id uuid, is_new boolean, used integer, paper_limit integer)
+language plpgsql
+as $$
+#variable_conflict use_column
+declare
+    v_id uuid;
+begin
+    if p_key_hash is not null then
+        update guests g set last_seen_at = p_now
+        where g.key_hash = p_key_hash and g.tenant_id = p_tenant_id
+        returning g.user_id into v_id;
+    end if;
+
+    if v_id is not null then
+        return query
+        select v_id, false,
+               (select count(distinct a.test_id)::integer from attempts a where a.student_id = v_id and a.tenant_id = p_tenant_id),
+               fn_guest_paper_limit();
+        return;
+    end if;
+
+    -- The address ends in .invalid, which no mail system and no Google account can ever have.
+    insert into users (id, tenant_id, email, email_key, full_name, role, status)
+    values (p_new_id, p_tenant_id, 'guest-' || p_new_id || '@guest.invalid', 'guest-' || p_new_id || '@guest.invalid', 'Guest', 'Guest', 'active');
+
+    insert into guests (user_id, tenant_id, key_hash, created_ip, last_seen_at)
+    values (p_new_id, p_tenant_id, p_new_key_hash, p_ip, p_now);
+
+    return query select p_new_id, true, 0, fn_guest_paper_limit();
 end;
 $$;
 
@@ -5799,7 +6098,7 @@ begin
 
     if not exists (select 1 from users u
                    where u.id = p_counsellor_id and u.tenant_id = p_tenant_id and u.deleted_at is null
-                     and u.role in ('Counsellor', 'InstituteAdmin')) then
+                     and u.role in ('Counsellor', 'Admin')) then
         return query select 'counsellor_not_found'::text, null::text;
         return;
     end if;
@@ -6854,6 +7153,308 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- routines/fn_platform_delete.sql
+-- ---------------------------------------------------------------------------
+-- The SuperAdmin deletes one thing. Nothing is erased: deleted_at is set, and fn_platform_restore brings it back.
+--   people     the person can no longer sign in, and a student leaves their batch. A SuperAdmin is never deleted here (protected).
+--   series     its tests go with it, and come back with it
+--   batches    its students leave the batch
+--   questions  a question stays in the tests that already use it, so results do not change
+-- Payments, receipts, attempts and the audit log have no delete: they are records.
+-- Returns ok | not_found | protected | unknown_kind
+do $$ begin perform app_drop_routine('fn_platform_delete'); end $$;
+
+create function fn_platform_delete(p_tenant_id uuid, p_kind text, p_id uuid, p_now timestamptz)
+returns text
+language plpgsql
+as $$
+declare
+    v_role text;
+    v_count integer;
+    v_today date := (p_now at time zone 'Asia/Kolkata')::date;
+begin
+    if p_kind = 'people' then
+        select u.role into v_role from users u
+        where u.id = p_id and u.tenant_id = p_tenant_id and u.deleted_at is null and u.role <> 'Guest'
+        for update;
+        if not found then
+            return 'not_found';
+        end if;
+        if v_role = 'SuperAdmin' then
+            return 'protected';
+        end if;
+
+        update users set deleted_at = p_now where id = p_id;
+        update staff_profiles set deleted_at = p_now where user_id = p_id and deleted_at is null;
+        update student_profiles set deleted_at = p_now where user_id = p_id and deleted_at is null;
+        update batch_students set left_on = greatest(v_today, joined_on) where student_id = p_id and left_on is null;
+        update refresh_tokens set revoked_at = p_now, revoked_reason = 'account_removed' where user_id = p_id and revoked_at is null;
+        return 'ok';
+    elsif p_kind = 'tests' then
+        update tests set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+    elsif p_kind = 'series' then
+        update test_series set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        get diagnostics v_count = row_count;
+        if v_count > 0 then
+            update tests set deleted_at = p_now where series_id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        end if;
+        return case when v_count > 0 then 'ok' else 'not_found' end;
+    elsif p_kind = 'questions' then
+        update questions set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+    elsif p_kind = 'batches' then
+        update batches set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        get diagnostics v_count = row_count;
+        if v_count > 0 then
+            update batch_students set left_on = greatest(v_today, joined_on) where batch_id = p_id and left_on is null;
+        end if;
+        return case when v_count > 0 then 'ok' else 'not_found' end;
+    elsif p_kind = 'leads' then
+        update leads set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+    elsif p_kind = 'coupons' then
+        update series_coupons set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+    else
+        return 'unknown_kind';
+    end if;
+
+    get diagnostics v_count = row_count;
+    return case when v_count > 0 then 'ok' else 'not_found' end;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_platform_ensure.sql
+-- ---------------------------------------------------------------------------
+-- Makes the platform row when there is none, with its default subjects and topics, and returns it. Calling it again changes nothing.
+-- A SuperAdmin from before the platform row existed is attached to it. Platform call, made when the API starts.
+do $$ begin perform app_drop_routine('fn_platform_ensure'); end $$;
+
+create function fn_platform_ensure(
+    p_id uuid,
+    p_slug text,
+    p_name text,
+    p_legal_name text,
+    p_contact_email text,
+    p_address_line1 text,
+    p_city text,
+    p_state_code text,
+    p_pincode text)
+returns setof tenants
+language plpgsql
+as $$
+begin
+    -- Two API servers that start together must not make two platforms.
+    perform pg_advisory_xact_lock(hashtextextended('pariksha-platform', 0));
+
+    if not exists (select 1 from tenants t where t.deleted_at is null) then
+        insert into tenants (id, slug, name, legal_name, status, plan, contact_email, address_line1, city, state_code, pincode)
+        values (p_id, lower(p_slug), p_name, p_legal_name, 'active', 'platform', p_contact_email, p_address_line1, p_city, p_state_code, p_pincode);
+
+        call sp_taxonomy_seed_defaults(p_id);
+    end if;
+
+    update users u
+    set tenant_id = (select g.id from fn_platform_get() g)
+    where u.tenant_id is null;
+
+    return query select g.* from fn_platform_get() g;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_platform_get.sql
+-- ---------------------------------------------------------------------------
+-- The platform: the one row of tenants that everybody and everything belongs to. Returns no row on a database that was never started.
+do $$ begin perform app_drop_routine('fn_platform_get'); end $$;
+
+create function fn_platform_get()
+returns setof tenants
+language sql
+stable
+as $$
+    select t.*
+    from tenants t
+    where t.deleted_at is null
+    order by t.created_at, t.id
+    limit 1
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_platform_items.sql
+-- ---------------------------------------------------------------------------
+-- One page of anything the SuperAdmin can delete or bring back, newest first (deleted ones: last deleted first).
+--   p_kind     people, tests, series, questions, batches, leads or coupons. Any other word returns nothing.
+--   p_deleted  false for what is in use, true for what was deleted
+-- title and detail are what the screen shows; tag is a role, a status or a stage. Visitors who never signed in are not listed.
+do $$ begin perform app_drop_routine('fn_platform_items'); end $$;
+
+create function fn_platform_items(
+    p_tenant_id uuid,
+    p_kind text,
+    p_search text,
+    p_deleted boolean,
+    p_offset integer,
+    p_limit integer)
+returns table (id uuid, title text, detail text, tag text, created_at timestamptz, deleted_at timestamptz, total_count bigint)
+language plpgsql
+stable
+as $$
+#variable_conflict use_column
+declare
+    v_search text := nullif(lower(btrim(p_search)), '');
+begin
+    return query
+    with every as (
+        select u.id, u.full_name as title, u.email as detail, u.role as tag, u.created_at, u.deleted_at
+        from users u
+        where p_kind = 'people' and u.tenant_id = p_tenant_id and u.role <> 'Guest'
+        union all
+        select t.id, t.name, coalesce(s.name, ''), fn_test_effective_status(t.status, t.opens_at, t.closes_at), t.created_at, t.deleted_at
+        from tests t left join test_series s on s.id = t.series_id
+        where p_kind = 'tests' and t.tenant_id = p_tenant_id
+        union all
+        select s.id, s.name, e.name, s.status, s.created_at, s.deleted_at
+        from test_series s join exams e on e.id = s.exam_id
+        where p_kind = 'series' and s.tenant_id = p_tenant_id
+        union all
+        select q.id, 'Q-' || q.question_no || ' ' || left(q.stem_text, 140), su.name || ' / ' || tp.name, q.status, q.created_at, q.deleted_at
+        from questions q join subjects su on su.id = q.subject_id join topics tp on tp.id = q.topic_id
+        where p_kind = 'questions' and q.tenant_id = p_tenant_id
+        union all
+        select b.id, b.name, b.schedule, b.family, b.created_at, b.deleted_at
+        from batches b
+        where p_kind = 'batches' and b.tenant_id = p_tenant_id
+        union all
+        select l.id, l.name, l.city, l.stage, l.created_at, l.deleted_at
+        from leads l
+        where p_kind = 'leads' and l.tenant_id = p_tenant_id
+        union all
+        select c.id, c.code, coalesce(s.name, ''), case when c.active then 'active' else 'off' end, c.created_at, c.deleted_at
+        from series_coupons c left join test_series s on s.id = c.series_id
+        where p_kind = 'coupons' and c.tenant_id = p_tenant_id
+    )
+    select e.id, e.title, e.detail, e.tag, e.created_at, e.deleted_at, count(*) over ()
+    from every e
+    where (e.deleted_at is not null) = coalesce(p_deleted, false)
+      and (v_search is null or position(v_search in lower(e.title || ' ' || e.detail)) > 0)
+    order by e.deleted_at desc nulls last, e.created_at desc, e.id
+    offset greatest(coalesce(p_offset, 0), 0)
+    limit greatest(coalesce(p_limit, 20), 1);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_platform_overview.sql
+-- ---------------------------------------------------------------------------
+-- The numbers on the SuperAdmin's home screen, in one row. Deleted things are not counted. People are counted by role.
+do $$ begin perform app_drop_routine('fn_platform_overview'); end $$;
+
+create function fn_platform_overview(p_tenant_id uuid, p_now timestamptz)
+returns table (
+    admins integer,
+    teachers integer,
+    counsellors integer,
+    accounts integer,
+    students integer,
+    students_this_week integer,
+    guests_this_week integer,
+    test_series integer,
+    previous_year_series integer,
+    tests_draft integer,
+    tests_to_check integer,
+    tests_approved integer,
+    tests_scheduled integer,
+    tests_live integer,
+    questions integer,
+    attempts_this_week integer,
+    open_leads integer,
+    teacher_applications integer)
+language sql
+stable
+as $$
+    with people as (
+        select u.role, u.created_at from users u where u.tenant_id = p_tenant_id and u.deleted_at is null
+    ),
+    papers as (
+        select t.review_status, fn_test_effective_status(t.status, t.opens_at, t.closes_at) as eff
+        from tests t
+        where t.tenant_id = p_tenant_id and t.deleted_at is null
+    )
+    select (select count(*) from people where role = 'Admin')::integer,
+           (select count(*) from people where role = 'Teacher')::integer,
+           (select count(*) from people where role = 'Counsellor')::integer,
+           (select count(*) from people where role = 'Accounts')::integer,
+           (select count(*) from people where role = 'Student')::integer,
+           (select count(*) from people where role = 'Student' and created_at > p_now - interval '7 days')::integer,
+           (select count(*) from people where role = 'Guest' and created_at > p_now - interval '7 days')::integer,
+           (select count(*) from test_series s where s.tenant_id = p_tenant_id and s.deleted_at is null and s.status = 'published' and s.kind = 'test-series')::integer,
+           (select count(*) from test_series s where s.tenant_id = p_tenant_id and s.deleted_at is null and s.status = 'published' and s.kind = 'previous-year')::integer,
+           (select count(*) from papers where eff = 'draft' and review_status in ('draft', 'changes-requested'))::integer,
+           (select count(*) from papers where eff = 'draft' and review_status = 'submitted')::integer,
+           (select count(*) from papers where eff = 'draft' and review_status = 'approved')::integer,
+           (select count(*) from papers where eff = 'scheduled')::integer,
+           (select count(*) from papers where eff = 'live')::integer,
+           (select count(*) from questions q where q.tenant_id = p_tenant_id and q.deleted_at is null)::integer,
+           (select count(*) from attempts a where a.tenant_id = p_tenant_id and a.started_at > p_now - interval '7 days')::integer,
+           (select count(*) from leads l where l.tenant_id = p_tenant_id and l.deleted_at is null and l.stage not in ('admitted', 'lost'))::integer,
+           (select count(*) from people where role = 'Applicant')::integer
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_platform_restore.sql
+-- ---------------------------------------------------------------------------
+-- Brings back one thing fn_platform_delete deleted. A series comes back with the tests that were deleted together with it.
+-- A person can sign in again. A student or a batch comes back without the batch membership, which has to be given again.
+-- Returns ok | not_found | conflict (something in use now has the same email, name, phone or code) | unknown_kind
+do $$ begin perform app_drop_routine('fn_platform_restore'); end $$;
+
+create function fn_platform_restore(p_tenant_id uuid, p_kind text, p_id uuid)
+returns text
+language plpgsql
+as $$
+declare
+    v_at timestamptz;
+    v_count integer;
+begin
+    if p_kind = 'people' then
+        select u.deleted_at into v_at from users u
+        where u.id = p_id and u.tenant_id = p_tenant_id and u.deleted_at is not null and u.role <> 'Guest';
+        if not found then
+            return 'not_found';
+        end if;
+        update users set deleted_at = null where id = p_id;
+        update staff_profiles set deleted_at = null where user_id = p_id;
+        update student_profiles set deleted_at = null where user_id = p_id;
+        return 'ok';
+    elsif p_kind = 'tests' then
+        update tests set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+    elsif p_kind = 'series' then
+        select s.deleted_at into v_at from test_series s where s.id = p_id and s.tenant_id = p_tenant_id and s.deleted_at is not null;
+        if not found then
+            return 'not_found';
+        end if;
+        update test_series set deleted_at = null where id = p_id;
+        update tests set deleted_at = null where series_id = p_id and tenant_id = p_tenant_id and deleted_at = v_at;
+        return 'ok';
+    elsif p_kind = 'questions' then
+        update questions set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+    elsif p_kind = 'batches' then
+        update batches set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+    elsif p_kind = 'leads' then
+        update leads set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+    elsif p_kind = 'coupons' then
+        update series_coupons set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+    else
+        return 'unknown_kind';
+    end if;
+
+    get diagnostics v_count = row_count;
+    return case when v_count > 0 then 'ok' else 'not_found' end;
+exception when unique_violation then
+    return 'conflict';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- routines/fn_profile_get.sql
 -- ---------------------------------------------------------------------------
 -- A student's own profile with the choices they made on the profile screen. Returns no row for an unknown student.
@@ -7240,6 +7841,35 @@ begin
       and q.tenant_id = p_tenant_id
       and q.deleted_at is null;
 end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_question_in_checked_test.sql
+-- ---------------------------------------------------------------------------
+-- True when a question is in a test that waits for an Admin, or that an Admin approved and that has not ended. A teacher may not change
+-- such a question: what was checked has to be what students get. Copies of a passage question share the passage, so a question also counts
+-- when another question with the same passage is in such a test.
+do $$ begin perform app_drop_routine('fn_question_in_checked_test'); end $$;
+
+create function fn_question_in_checked_test(p_tenant_id uuid, p_id uuid)
+returns boolean
+language sql
+stable
+as $$
+    select exists (
+        select 1
+        from test_questions tq
+        join tests t on t.id = tq.test_id
+        where (tq.question_id = p_id
+               or tq.question_id in (
+                   select other.id
+                   from questions mine
+                   join questions other on other.passage_id = mine.passage_id and other.tenant_id = p_tenant_id
+                   where mine.id = p_id and mine.tenant_id = p_tenant_id))
+          and tq.tenant_id = p_tenant_id
+          and t.deleted_at is null
+          and t.review_status in ('submitted', 'approved')
+          and fn_test_effective_status(t.status, t.opens_at, t.closes_at) not in ('closed', 'archived'))
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -8426,7 +9056,8 @@ $$;
 --   p_questions [{"questionId":..,"sectionId":..,"outcome":"correct","marks":4,"counted":true,"timeSeconds":30,
 --                 "selectedKeys":["A"],"numericText":""}]
 -- The time taken is the time between the start and the submit, worked out here, not sent.
--- is_ranked says whether this is the student's FIRST submitted attempt on the test, the one that counts for ranks.
+-- is_ranked says whether this is the student's FIRST submitted attempt on the test, the one that counts for ranks. It is never
+-- true for a visitor who has not signed in.
 --
 -- code is ok, not_found or not_submitted.
 do $$ begin perform app_drop_routine('fn_results_save'); end $$;
@@ -8466,7 +9097,9 @@ begin
                                         from attempts a
                                         where a.test_id = v_attempt.test_id
                                           and a.student_id = v_attempt.student_id
-                                          and a.status = 'submitted');
+                                          and a.status = 'submitted')
+                -- A visitor who has not signed in sees a rank, but does not take a place from a student.
+                and not exists (select 1 from users g where g.id = v_attempt.student_id and g.role = 'Guest');
     v_time := greatest(0, extract(epoch from (v_attempt.submitted_at - v_attempt.started_at))::integer);
 
     insert into attempt_results as r (
@@ -8967,7 +9600,7 @@ begin
         perform fn_tests_save(
             p_tenant_id, p_admin_id, v_test, true, v_jee_series, 'jee-main', 'JEE Main Mock Test 1', 'full', 60,
             array_length(v_questions, 1), 4 * array_length(v_questions, 1), 'scheduled', v_opens, v_opens + interval '30 hours', false,
-            'free', array['en'], 'overall', true, true, true, 3, true, false, 2, 'immediate', v_sections, null);
+            'free', array['en'], 'overall', true, true, true, 3, true, false, 2, 'immediate', v_sections, null, 'approved');
         v_tests := 1;
     end if;
 
@@ -8982,9 +9615,79 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- routines/fn_seed_demo_previous_year.sql
+-- ---------------------------------------------------------------------------
+-- Adds seven free sample papers to try the "five papers without signing in" rule with. They are made from the sample questions and
+-- say so in their names: they are not real exam papers. Runs once; returns how many papers it made (0 when they exist already, or
+-- when there are fewer than three sample questions). Never called in Production.
+do $$ begin perform app_drop_routine('fn_seed_demo_previous_year'); end $$;
+
+create function fn_seed_demo_previous_year(p_tenant_id uuid, p_admin_id uuid, p_now timestamptz)
+returns integer
+language plpgsql
+as $$
+#variable_conflict use_column
+declare
+    v_slug constant text := 'sample-previous-year-papers';
+    v_series uuid := gen_random_uuid();
+    v_questions uuid[];
+    v_subject text;
+    v_rules jsonb;
+    v_test uuid;
+    v_i integer;
+begin
+    perform pg_advisory_xact_lock(hashtextextended('seed-demo-' || p_tenant_id::text, 0));
+
+    -- A deleted one counts too: the SuperAdmin deleted it on purpose.
+    if exists (select 1 from test_series s where s.tenant_id = p_tenant_id and s.slug = v_slug) then
+        return 0;
+    end if;
+
+    select array_agg(q.id order by q.question_no) into v_questions
+    from (select q.id, q.question_no from questions q
+          where q.tenant_id = p_tenant_id and q.family = 'jee' and q.status = 'published' and q.deleted_at is null
+            and q.type in ('single', 'multiple', 'numerical')
+          order by q.question_no limit 8) q;
+    if coalesce(array_length(v_questions, 1), 0) < 3 then
+        return 0;
+    end if;
+
+    select s.name into v_subject from questions q join subjects s on s.id = q.subject_id where q.id = v_questions[1];
+
+    select jsonb_agg(jsonb_build_object(
+               'question_type', t.type, 'marks_correct', 4,
+               'marks_negative', case t.type when 'single' then 1 when 'multiple' then 2 else 0 end,
+               'unattempted_marks', 0, 'partial_marking', false))
+    into v_rules
+    from (select distinct q.type from questions q where q.id = any (v_questions)) t;
+
+    perform fn_series_create(p_tenant_id, p_admin_id, v_series, 'jee-main', v_slug, 'JEE Main previous-year papers (sample)',
+        'Free to try, no sign-in needed for the first five', 'Sample papers for trying the app. They are not real exam papers.',
+        array['Free for everyone', 'Solutions after you submit'], 0, 0, 12, 0, 'previous-year');
+    perform fn_series_update(p_tenant_id, p_admin_id, v_series, 'JEE Main previous-year papers (sample)', null, 'published', null, null);
+
+    for v_i in 1..7 loop
+        v_test := gen_random_uuid();
+        perform fn_tests_save(
+            p_tenant_id, p_admin_id, v_test, true, v_series, 'jee-main', 'Sample paper ' || v_i, 'full', 30,
+            array_length(v_questions, 1), 4 * array_length(v_questions, 1), 'draft', null, null, false,
+            'series', array['en'], 'overall', true, true, true, 3, true, false, 3, 'immediate',
+            jsonb_build_array(jsonb_build_object(
+                'id', gen_random_uuid(), 'name', 'Section A', 'subject_name', v_subject, 'display_order', 1,
+                'question_count', array_length(v_questions, 1), 'rules', v_rules, 'question_ids', to_jsonb(v_questions))),
+            null, 'approved');
+        perform fn_tests_publish(p_tenant_id, p_admin_id, v_test, p_now + make_interval(secs => v_i - 10), null, p_now);
+    end loop;
+
+    return 7;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- routines/fn_series_create.sql
 -- ---------------------------------------------------------------------------
 -- Starts a series as a draft. The slug is made unique here: "jee-main-2027", then "jee-main-2027-2".
+-- p_kind is test-series or previous-year. A previous-year series is free for everyone, so its price must be 0.
 -- Raises PK021 for an unknown exam code.
 do $$ begin perform app_drop_routine('fn_series_create'); end $$;
 
@@ -9001,7 +9704,8 @@ create function fn_series_create(
     p_price numeric,
     p_mrp numeric,
     p_validity_months integer,
-    p_free_test_count integer)
+    p_free_test_count integer,
+    p_kind text default 'test-series')
 returns table (id uuid, slug text)
 language plpgsql
 as $$
@@ -9022,9 +9726,9 @@ begin
     end loop;
 
     insert into test_series (id, tenant_id, exam_id, slug, name, tagline, description_html, features, status,
-                             price, mrp, validity_months, free_test_count, display_order, created_by, updated_by)
+                             price, mrp, validity_months, free_test_count, kind, display_order, created_by, updated_by)
     values (p_id, p_tenant_id, v_exam_id, v_slug, btrim(p_name), coalesce(p_tagline, ''), coalesce(p_description_html, ''),
-            coalesce(p_features, array[]::text[]), 'draft', p_price, p_mrp, p_validity_months, p_free_test_count,
+            coalesce(p_features, array[]::text[]), 'draft', p_price, p_mrp, p_validity_months, p_free_test_count, p_kind,
             coalesce((select max(s.display_order) from test_series s where s.tenant_id = p_tenant_id), 0) + 1,
             p_user_id, p_user_id);
 
@@ -9061,7 +9765,8 @@ returns table (
     chapter_count integer,
     sectional_count integer,
     next_test_at timestamptz,
-    starts_at timestamptz)
+    starts_at timestamptz,
+    kind text)
 language plpgsql
 stable
 as $$
@@ -9089,7 +9794,8 @@ begin
            coalesce(a.chapter_count, 0)::integer,
            coalesce(a.sectional_count, 0)::integer,
            case when coalesce(a.opened_count, 0) > 0 then a.next_open else null end,
-           case when coalesce(a.opened_count, 0) = 0 then a.first_open else null end
+           case when coalesce(a.opened_count, 0) = 0 then a.first_open else null end,
+           s.kind
     from test_series s
     join exams e on e.id = s.exam_id
     left join lateral (
@@ -9127,14 +9833,14 @@ $$;
 do $$ begin perform app_drop_routine('fn_series_options'); end $$;
 
 create function fn_series_options(p_tenant_id uuid)
-returns table (id uuid, name text, exam_code text)
+returns table (id uuid, name text, exam_code text, kind text)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select s.id, s.name, e.code
+    select s.id, s.name, e.code, s.kind
     from test_series s
     join exams e on e.id = s.exam_id
     where s.tenant_id = p_tenant_id
@@ -9181,14 +9887,15 @@ returns table (
     kind text,
     opens_at timestamptz,
     question_count integer,
-    duration_minutes integer)
+    duration_minutes integer,
+    closes_at timestamptz)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select t.id, t.name, t.kind, t.opens_at, t.question_count::integer, t.duration_minutes::integer
+    select t.id, t.name, t.kind, t.opens_at, t.question_count::integer, t.duration_minutes::integer, t.closes_at
     from tests t
     where t.tenant_id = p_tenant_id
       and t.series_id = p_series_id
@@ -9296,7 +10003,7 @@ language plpgsql
 as $$
 #variable_conflict use_column
 begin
-    if p_role not in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts') then
+    if p_role not in ('Admin', 'Teacher', 'Counsellor', 'Accounts') then
         raise exception 'invalid_staff_role' using errcode = 'PK003';
     end if;
 
@@ -9334,7 +10041,7 @@ as $$
     where u.tenant_id = p_tenant_id
       and u.id = p_id
       and u.deleted_at is null
-      and u.role in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts')
+      and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -9360,7 +10067,7 @@ as $$
     left join staff_profiles sp on sp.user_id = u.id and sp.deleted_at is null
     where u.tenant_id = p_tenant_id
       and u.deleted_at is null
-      and u.role in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts')
+      and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
     order by lower(u.full_name), u.id
 $$;
 
@@ -9368,40 +10075,26 @@ $$;
 -- routines/fn_staff_remove.sql
 -- ---------------------------------------------------------------------------
 -- Takes away a staff member's access: the account is soft-deleted and every refresh token is revoked.
--- Returns false when the person is not staff of this institute.
--- Raises PK001 (last_admin) when this is the last InstituteAdmin.
+-- Returns false when the person is not staff of this institute, or is an Admin and p_by_super_admin is false.
+-- The last Admin may be removed too: the SuperAdmin stands above them and is never removed here.
 do $$ begin perform app_drop_routine('fn_staff_remove'); end $$;
 
-create function fn_staff_remove(p_tenant_id uuid, p_id uuid)
+create function fn_staff_remove(p_tenant_id uuid, p_id uuid, p_by_super_admin boolean default true)
 returns boolean
 language plpgsql
 as $$
-declare
-    v_role text;
 begin
-    perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text, 0));
-
-    select u.role into v_role
+    perform 1
     from users u
     where u.id = p_id
       and u.tenant_id = p_tenant_id
       and u.deleted_at is null
-      and u.role in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts')
+      and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
+      and (p_by_super_admin or u.role <> 'Admin')
     for update;
 
     if not found then
         return false;
-    end if;
-
-    if v_role = 'InstituteAdmin'
-       and not exists (select 1
-                       from users x
-                       where x.tenant_id = p_tenant_id
-                         and x.id <> p_id
-                         and x.role = 'InstituteAdmin'
-                         and x.status <> 'disabled'
-                         and x.deleted_at is null) then
-        raise exception 'last_admin' using errcode = 'PK001';
     end if;
 
     update users u set deleted_at = now() where u.id = p_id;
@@ -9418,11 +10111,11 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_staff_update.sql
 -- ---------------------------------------------------------------------------
--- Changes a staff member's role and area. Returns no row when the person is not staff of this institute.
--- Raises PK001 (last_admin) when the change would leave the institute without an InstituteAdmin.
+-- Changes a staff member's role and area. Returns no row when the person is not staff of this institute, or when p_by_super_admin is false and
+-- the change would make, change or keep back an Admin whose role somebody else has just changed: the row is looked at under its lock.
 do $$ begin perform app_drop_routine('fn_staff_update'); end $$;
 
-create function fn_staff_update(p_tenant_id uuid, p_id uuid, p_role text, p_area text)
+create function fn_staff_update(p_tenant_id uuid, p_id uuid, p_role text, p_area text, p_by_super_admin boolean default true)
 returns table (
     id uuid,
     full_name text,
@@ -9435,36 +10128,26 @@ language plpgsql
 as $$
 #variable_conflict use_column
 declare
-    v_current_role text;
+    v_now text;
 begin
-    if p_role not in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts') then
+    if p_role not in ('Admin', 'Teacher', 'Counsellor', 'Accounts') then
         raise exception 'invalid_staff_role' using errcode = 'PK003';
     end if;
 
-    -- One admin change at a time per institute, so two people cannot demote each other together.
-    perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text, 0));
-
-    select u.role into v_current_role
+    select u.role into v_now
     from users u
     where u.id = p_id
       and u.tenant_id = p_tenant_id
       and u.deleted_at is null
-      and u.role in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts')
+      and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
     for update;
 
     if not found then
         return;
     end if;
 
-    if v_current_role = 'InstituteAdmin' and p_role <> 'InstituteAdmin'
-       and not exists (select 1
-                       from users x
-                       where x.tenant_id = p_tenant_id
-                         and x.id <> p_id
-                         and x.role = 'InstituteAdmin'
-                         and x.status <> 'disabled'
-                         and x.deleted_at is null) then
-        raise exception 'last_admin' using errcode = 'PK001';
+    if not p_by_super_admin and (v_now = 'Admin') <> (p_role = 'Admin') then
+        return;
     end if;
 
     update users u set role = p_role where u.id = p_id;
@@ -9992,9 +10675,192 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------
+-- routines/fn_teacher_applications_decide.sql
+-- ---------------------------------------------------------------------------
+-- Approves or rejects a waiting application. Approved: the person becomes a Teacher with the subjects given (they may be chosen later too).
+-- Rejected: the person is a Student again and can apply once more.
+-- Returns ok | not_found | already_decided
+do $$ begin perform app_drop_routine('fn_teacher_applications_decide'); end $$;
+
+create function fn_teacher_applications_decide(
+    p_tenant_id uuid,
+    p_actor_id uuid,
+    p_id uuid,
+    p_approve boolean,
+    p_note text,
+    p_subject_ids uuid[],
+    p_now timestamptz)
+returns text
+language plpgsql
+as $$
+declare
+    a record;
+begin
+    select * into a from teacher_applications where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    if not found or not exists (select 1 from users u where u.id = a.user_id and u.deleted_at is null) then
+        return 'not_found';
+    end if;
+    if a.status <> 'pending' then
+        return 'already_decided';
+    end if;
+
+    update teacher_applications
+    set status = case when p_approve then 'approved' else 'rejected' end,
+        decision_note = nullif(btrim(p_note), ''),
+        decided_by = p_actor_id,
+        decided_at = p_now
+    where id = p_id;
+
+    -- Only an Applicant changes role here, so a decision can never touch an account that became something else meanwhile.
+    update users
+    set role = case when p_approve then 'Teacher' else 'Student' end
+    where id = a.user_id and role = 'Applicant';
+
+    if p_approve then
+        -- A teacher does not keep a student's seat in a batch.
+        update batch_students
+        set left_on = greatest(joined_on, (p_now at time zone 'Asia/Kolkata')::date)
+        where student_id = a.user_id and tenant_id = p_tenant_id and left_on is null;
+
+        insert into staff_profiles (user_id, tenant_id, area)
+        values (a.user_id, p_tenant_id, left(a.subjects_text, 60))
+        on conflict (user_id) do update set area = excluded.area, deleted_at = null;
+
+        perform 1 from fn_teacher_subjects_replace(p_tenant_id, a.user_id, coalesce(p_subject_ids, array[]::uuid[]));
+    end if;
+
+    return 'ok';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_teacher_applications_document.sql
+-- ---------------------------------------------------------------------------
+-- The document of one application. Only the service for Admins calls it. No row for an unknown application.
+do $$ begin perform app_drop_routine('fn_teacher_applications_document'); end $$;
+
+create function fn_teacher_applications_document(p_tenant_id uuid, p_id uuid)
+returns table (file_name text, content_type text, content bytea)
+language sql
+stable
+as $$
+    select f.file_name, f.content_type, f.content
+    from teacher_documents f
+    join teacher_applications a on a.id = f.application_id
+    where a.id = p_id and a.tenant_id = p_tenant_id and f.tenant_id = p_tenant_id and a.deleted_at is null
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_teacher_applications_list.sql
+-- ---------------------------------------------------------------------------
+-- Applications for the staff page, the waiting ones oldest first, decided ones newest first. p_status null lists all. It says which document
+-- there is, never what is in it. Applications of deleted people are left out.
+do $$ begin perform app_drop_routine('fn_teacher_applications_list'); end $$;
+
+create function fn_teacher_applications_list(p_tenant_id uuid, p_status text)
+returns table (
+    id uuid,
+    user_id uuid,
+    full_name text,
+    email text,
+    qualification text,
+    subjects_text text,
+    experience text,
+    phone text,
+    status text,
+    decision_note text,
+    decided_by_name text,
+    created_at timestamptz,
+    decided_at timestamptz,
+    file_name text,
+    content_type text,
+    file_size integer)
+language sql
+stable
+as $$
+    select a.id, a.user_id, u.full_name, u.email, a.qualification, a.subjects_text, a.experience, a.phone, a.status, a.decision_note,
+           coalesce(d.full_name, ''), a.created_at, a.decided_at, f.file_name, f.content_type, octet_length(f.content)
+    from teacher_applications a
+    join users u on u.id = a.user_id and u.deleted_at is null
+    join teacher_documents f on f.application_id = a.id
+    left join users d on d.id = a.decided_by
+    where a.tenant_id = p_tenant_id
+      and a.deleted_at is null
+      and (p_status is null or a.status = p_status)
+    order by (a.status = 'pending') desc,
+             case when a.status = 'pending' then a.created_at end asc,
+             a.decided_at desc, a.id
+    limit 200
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_teacher_applications_mine.sql
+-- ---------------------------------------------------------------------------
+-- The latest application of one person, for their own page. It does not carry the document. No row when they never applied.
+do $$ begin perform app_drop_routine('fn_teacher_applications_mine'); end $$;
+
+create function fn_teacher_applications_mine(p_tenant_id uuid, p_user_id uuid)
+returns table (id uuid, qualification text, subjects_text text, status text, decision_note text, created_at timestamptz, decided_at timestamptz)
+language sql
+stable
+as $$
+    select a.id, a.qualification, a.subjects_text, a.status, a.decision_note, a.created_at, a.decided_at
+    from teacher_applications a
+    where a.tenant_id = p_tenant_id and a.user_id = p_user_id and a.deleted_at is null
+    order by a.created_at desc, a.id desc
+    limit 1
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_teacher_applications_submit.sql
+-- ---------------------------------------------------------------------------
+-- Hands in an application with its document, in one transaction. The person becomes an Applicant, who can do nothing until someone decides.
+-- Returns ok | not_allowed (only a student can apply) | already_pending
+do $$ begin perform app_drop_routine('fn_teacher_applications_submit'); end $$;
+
+create function fn_teacher_applications_submit(
+    p_tenant_id uuid,
+    p_user_id uuid,
+    p_id uuid,
+    p_qualification text,
+    p_subjects_text text,
+    p_experience text,
+    p_phone text,
+    p_file_name text,
+    p_content_type text,
+    p_content bytea)
+returns text
+language plpgsql
+as $$
+declare
+    v_role text;
+begin
+    select u.role into v_role from users u
+    where u.id = p_user_id and u.tenant_id = p_tenant_id and u.deleted_at is null
+    for update;
+
+    if v_role = 'Applicant' then
+        return 'already_pending';
+    end if;
+    if v_role is distinct from 'Student' then
+        return 'not_allowed';
+    end if;
+
+    insert into teacher_applications (id, tenant_id, user_id, qualification, subjects_text, experience, phone)
+    values (p_id, p_tenant_id, p_user_id, btrim(p_qualification), btrim(p_subjects_text), coalesce(btrim(p_experience), ''), p_phone);
+
+    insert into teacher_documents (application_id, tenant_id, file_name, content_type, content)
+    values (p_id, p_tenant_id, p_file_name, p_content_type, p_content);
+
+    update users set role = 'Applicant' where id = p_user_id;
+    return 'ok';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- routines/fn_teacher_subjects_allowed.sql
 -- ---------------------------------------------------------------------------
--- The subjects a teacher may edit, or null when the teacher has none listed, which means all of them.
+-- The subjects a teacher may edit. An empty list means none: which subjects a teacher works on has to be somebody's decision.
 do $$ begin perform app_drop_routine('fn_teacher_subjects_allowed'); end $$;
 
 create function fn_teacher_subjects_allowed(p_tenant_id uuid, p_user_id uuid)
@@ -10002,7 +10868,7 @@ returns uuid[]
 language sql
 stable
 as $$
-    select array_agg(ts.subject_id order by ts.subject_id)
+    select coalesce(array_agg(ts.subject_id order by ts.subject_id), '{}'::uuid[])
     from teacher_subjects ts
     join subjects s on s.id = ts.subject_id and s.deleted_at is null
     where ts.tenant_id = p_tenant_id
@@ -10031,7 +10897,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_teacher_subjects_replace.sql
 -- ---------------------------------------------------------------------------
--- Replaces the subjects a teacher is limited to. An empty list removes the limit. Ids that are not
+-- Replaces the subjects a teacher is limited to. With an empty list the teacher can edit nothing until subjects are chosen. Ids that are not
 -- subjects of this institute are ignored, and the function returns the subjects that were saved, so the
 -- service can tell when some were ignored.
 do $$ begin perform app_drop_routine('fn_teacher_subjects_replace'); end $$;
@@ -10054,79 +10920,6 @@ begin
       and s.id = any (coalesce(p_subject_ids, array[]::uuid[]));
 
     return query select * from fn_teacher_subjects_list(p_tenant_id, p_teacher_id);
-end;
-$$;
-
--- ---------------------------------------------------------------------------
--- routines/fn_tenants_count.sql
--- ---------------------------------------------------------------------------
--- How many institutes match the same filters as fn_tenants_list.
-do $$ begin perform app_drop_routine('fn_tenants_count'); end $$;
-
-create function fn_tenants_count(p_search text, p_status text)
-returns bigint
-language sql
-stable
-as $$
-    select count(*)
-    from tenants t
-    where t.deleted_at is null
-      and (p_status is null or t.status = p_status)
-      and (p_search is null
-           or t.name ilike '%' || p_search || '%'
-           or t.slug ilike '%' || p_search || '%'
-           or t.contact_email ilike '%' || p_search || '%')
-$$;
-
--- ---------------------------------------------------------------------------
--- routines/fn_tenants_create.sql
--- ---------------------------------------------------------------------------
--- Creates an institute and its first InstituteAdmin in one transaction. Platform call.
--- A duplicate slug raises unique_violation (constraint ux_tenants_slug).
--- A duplicate admin email raises unique_violation (constraint ux_users_email_key).
-do $$ begin perform app_drop_routine('fn_tenants_create'); end $$;
-
-create function fn_tenants_create(
-    p_id uuid,
-    p_slug text,
-    p_name text,
-    p_legal_name text,
-    p_status text,
-    p_plan text,
-    p_contact_email text,
-    p_contact_phone text,
-    p_address_line1 text,
-    p_address_line2 text,
-    p_city text,
-    p_state_code text,
-    p_pincode text,
-    p_gst_registered boolean,
-    p_gstin text,
-    p_trial_ends_at timestamptz,
-    p_admin_user_id uuid,
-    p_admin_email text,
-    p_admin_email_key text,
-    p_admin_name text)
-returns setof tenants
-language plpgsql
-as $$
-begin
-    insert into tenants (id, slug, name, legal_name, status, plan, contact_email, contact_phone,
-                         address_line1, address_line2, city, state_code, pincode,
-                         gst_registered, gstin, trial_ends_at)
-    values (p_id, lower(p_slug), p_name, p_legal_name, p_status, p_plan, p_contact_email, p_contact_phone,
-            p_address_line1, p_address_line2, p_city, p_state_code, p_pincode,
-            p_gst_registered, p_gstin, p_trial_ends_at);
-
-    insert into users (id, tenant_id, email, email_key, full_name, role, status)
-    values (p_admin_user_id, p_id, p_admin_email, p_admin_email_key, p_admin_name, 'InstituteAdmin', 'invited');
-
-    insert into staff_profiles (user_id, tenant_id, area)
-    values (p_admin_user_id, p_id, 'Whole institute');
-
-    call sp_taxonomy_seed_defaults(p_id);
-
-    return query select t.* from tenants t where t.id = p_id;
 end;
 $$;
 
@@ -10162,52 +10955,6 @@ as $$
     from tenants t
     where t.slug = lower(p_slug)
       and t.deleted_at is null
-$$;
-
--- ---------------------------------------------------------------------------
--- routines/fn_tenants_list.sql
--- ---------------------------------------------------------------------------
--- Institutes for the SuperAdmin list, newest first. p_search matches name, slug and contact email.
-do $$ begin perform app_drop_routine('fn_tenants_list'); end $$;
-
-create function fn_tenants_list(p_search text, p_status text, p_limit int, p_offset int)
-returns setof tenants
-language sql
-stable
-as $$
-    select t.*
-    from tenants t
-    where t.deleted_at is null
-      and (p_status is null or t.status = p_status)
-      and (p_search is null
-           or t.name ilike '%' || p_search || '%'
-           or t.slug ilike '%' || p_search || '%'
-           or t.contact_email ilike '%' || p_search || '%')
-    order by t.created_at desc, t.id desc
-    limit greatest(p_limit, 1)
-    offset greatest(p_offset, 0)
-$$;
-
--- ---------------------------------------------------------------------------
--- routines/fn_tenants_update_platform.sql
--- ---------------------------------------------------------------------------
--- The SuperAdmin changes plan, status and trial end. Returns no row when the institute does not exist.
-do $$ begin perform app_drop_routine('fn_tenants_update_platform'); end $$;
-
-create function fn_tenants_update_platform(p_id uuid, p_plan text, p_status text, p_trial_ends_at timestamptz)
-returns setof tenants
-language plpgsql
-as $$
-begin
-    return query
-    update tenants t
-    set plan = p_plan,
-        status = p_status,
-        trial_ends_at = p_trial_ends_at
-    where t.id = p_id
-      and t.deleted_at is null
-    returning t.*;
-end;
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -10303,7 +11050,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_test_registered_count.sql
 -- ---------------------------------------------------------------------------
--- How many students have sat, or are sitting, a test. A student who sits it twice counts once.
+-- Visitors who are not signed in do not count. How many students have sat, or are sitting, a test. A student who sits it twice counts once.
 do $$ begin perform app_drop_routine('fn_test_registered_count'); end $$;
 
 create function fn_test_registered_count(p_test_id uuid)
@@ -10314,6 +11061,7 @@ as $$
 begin
     return (select count(distinct a.student_id)::integer
             from attempts a
+            join users u on u.id = a.student_id and u.role <> 'Guest'
             where a.test_id = p_test_id);
 end;
 $$;
@@ -10323,7 +11071,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Everything the service needs to decide whether a student may start a test now. Returns no row for an
 -- unknown test. is_free is true for a free test, and for the first free_test_count tests of its series by
--- opening date. subscription_valid_until is set when the student holds an active subscription to the series.
+-- opening date, and for every test of a published previous-year series. subscription_valid_until is set when the student holds an active subscription to the series.
 do $$ begin perform app_drop_routine('fn_tests_access_context'); end $$;
 
 create function fn_tests_access_context(p_tenant_id uuid, p_test_id uuid, p_student_id uuid)
@@ -10358,6 +11106,8 @@ begin
            t.max_attempts::integer,
            t.submit_grace_seconds::integer,
            (t.access_mode = 'free')
+               or exists (select 1 from test_series py
+                          where py.id = t.series_id and py.kind = 'previous-year' and py.status = 'published' and py.deleted_at is null)
                or (t.series_id is not null
                    and t.opens_at is not null
                    and (select count(*)
@@ -10388,7 +11138,8 @@ $$;
 -- routines/fn_tests_add_questions.sql
 -- ---------------------------------------------------------------------------
 -- Appends questions to the sections of a test that has not opened. The two arrays line up: question i goes
--- into section i. p_status is the status the service decided the test has afterwards.
+-- into section i. p_status is the status the service decided the test has afterwards,
+-- and p_review_status where it stands in the checking (null: no change).
 -- Returns false for an unknown test. Raises PK020 when the test has opened.
 do $$ begin perform app_drop_routine('fn_tests_add_questions'); end $$;
 
@@ -10398,7 +11149,8 @@ create function fn_tests_add_questions(
     p_test_id uuid,
     p_section_ids uuid[],
     p_question_ids uuid[],
-    p_status text)
+    p_status text,
+    p_review_status text default null)
 returns boolean
 language plpgsql
 as $$
@@ -10435,7 +11187,9 @@ begin
     end loop;
 
     update tests t
-    set status = p_status,
+    -- Whether it may stay scheduled is decided on the row as it is now, under the lock.
+    set status = case when coalesce(p_review_status, t.review_status) = 'approved' then p_status else 'draft' end,
+        review_status = coalesce(p_review_status, t.review_status),
         updated_by = p_user_id
     where t.id = p_test_id;
 
@@ -10462,6 +11216,38 @@ begin
     where b.tenant_id = p_tenant_id
       and b.test_id = p_test_id
     order by b.batch_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_tests_close.sql
+-- ---------------------------------------------------------------------------
+-- Ends a live test now: nobody new can start it. A student who is in the middle keeps their own time.
+-- Returns ok | not_found | not_live
+do $$ begin perform app_drop_routine('fn_tests_close'); end $$;
+
+create function fn_tests_close(p_tenant_id uuid, p_user_id uuid, p_id uuid, p_now timestamptz)
+returns text
+language plpgsql
+as $$
+declare
+    t record;
+begin
+    select * into t from tests where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    if not found then
+        return 'not_found';
+    end if;
+    if fn_test_effective_status(t.status, t.opens_at, t.closes_at) <> 'live' then
+        return 'not_live';
+    end if;
+
+    update tests
+    set status = 'closed',
+        closes_at = greatest(p_now, t.opens_at + interval '1 second'),
+        updated_by = p_user_id
+    where id = p_id;
+
+    return 'ok';
 end;
 $$;
 
@@ -10503,7 +11289,11 @@ returns table (
     submit_grace_seconds integer,
     results_policy text,
     registered integer,
-    updated_by_name text)
+    updated_by_name text,
+    review_status text,
+    review_note text,
+    reviewed_by_name text,
+    submitted_at timestamptz)
 language plpgsql
 stable
 as $$
@@ -10539,11 +11329,16 @@ begin
            t.submit_grace_seconds::integer,
            t.results_policy,
            fn_test_registered_count(t.id),
-           coalesce(u.full_name, '')
+           coalesce(u.full_name, ''),
+           t.review_status,
+           t.review_note,
+           coalesce(rv.full_name, ''),
+           t.submitted_at
     from tests t
     join exams e on e.id = t.exam_id
     left join test_series s on s.id = t.series_id
     left join users u on u.id = coalesce(t.updated_by, t.created_by)
+    left join users rv on rv.id = t.reviewed_by
     where t.id = p_id
       and t.tenant_id = p_tenant_id
       and t.deleted_at is null;
@@ -10554,7 +11349,8 @@ $$;
 -- routines/fn_tests_list.sql
 -- ---------------------------------------------------------------------------
 -- One page of tests. Live tests come first, then what is coming up (by date, undated drafts last), then
--- finished tests with the newest first. p_status 'ended' means closed or archived. total_count is the
+-- finished tests with the newest first. p_status 'ended' means closed or archived, 'to-check' a draft waiting for an Admin and
+-- 'approved' a draft that may go live. total_count is the
 -- number of tests that match, not the number on the page.
 do $$ begin perform app_drop_routine('fn_tests_list'); end $$;
 
@@ -10578,7 +11374,8 @@ returns table (
     added_questions integer,
     registered integer,
     updated_by_name text,
-    total_count bigint)
+    total_count bigint,
+    review_status text)
 language plpgsql
 stable
 as $$
@@ -10599,7 +11396,8 @@ begin
                t.question_count::integer as total_questions,
                (select count(*)::integer from test_questions tq where tq.test_id = t.id) as added_questions,
                fn_test_registered_count(t.id) as registered,
-               coalesce(u.full_name, '') as updated_by_name
+               coalesce(u.full_name, '') as updated_by_name,
+               t.review_status
         from tests t
         join exams e on e.id = t.exam_id
         left join test_series s on s.id = t.series_id
@@ -10614,11 +11412,14 @@ begin
         from base b
         where p_status is null
            or (p_status = 'ended' and b.eff in ('closed', 'archived'))
+           or (p_status = 'to-check' and b.eff = 'draft' and b.review_status = 'submitted')
+           or (p_status = 'approved' and b.eff = 'draft' and b.review_status = 'approved')
            or b.eff = p_status
     )
     select f.id, f.name, f.series_id, f.series_name, f.exam_code, f.eff, f.opens_at, f.duration_minutes,
            f.total_questions, f.added_questions, f.registered, f.updated_by_name,
-           count(*) over ()
+           count(*) over (),
+           f.review_status
     from filtered f
     order by case f.eff when 'live' then 0 when 'closed' then 2 when 'archived' then 2 else 1 end,
              case when f.eff in ('closed', 'archived') then f.opens_at end desc nulls last,
@@ -10626,6 +11427,45 @@ begin
              f.id
     offset greatest(coalesce(p_offset, 0), 0)
     limit greatest(coalesce(p_limit, 10), 1);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_tests_publish.sql
+-- ---------------------------------------------------------------------------
+-- Makes an approved test live, now or at a time to come. It takes times and nothing else, so what goes live is what was approved.
+-- p_closes_at null leaves the test open for good, which is what previous-year papers and self-study need.
+-- A test that is scheduled but not open yet can be given new times the same way.
+-- Returns ok | not_found | not_approved | open (it is live or finished already)
+do $$ begin perform app_drop_routine('fn_tests_publish'); end $$;
+
+create function fn_tests_publish(p_tenant_id uuid, p_user_id uuid, p_id uuid, p_opens_at timestamptz, p_closes_at timestamptz, p_now timestamptz)
+returns text
+language plpgsql
+as $$
+declare
+    t record;
+begin
+    select * into t from tests where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    if not found then
+        return 'not_found';
+    end if;
+    if fn_test_is_open(p_id) then
+        return 'open';
+    end if;
+    if t.review_status <> 'approved' then
+        return 'not_approved';
+    end if;
+
+    update tests
+    set status = case when p_opens_at <= p_now then 'live' else 'scheduled' end,
+        opens_at = p_opens_at,
+        closes_at = p_closes_at,
+        published_at = coalesce(t.published_at, p_now),
+        updated_by = p_user_id
+    where id = p_id;
+
+    return 'ok';
 end;
 $$;
 
@@ -10751,6 +11591,64 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- routines/fn_tests_review.sql
+-- ---------------------------------------------------------------------------
+-- One step of checking a test that students cannot see yet. Who may take which step is the service's decision.
+--   submit           draft or changes-requested -> submitted. The note of the last round is cleared.
+--   approve          submitted -> approved
+--   request-changes  submitted or approved -> changes-requested, with a note. A test that was scheduled goes back to draft.
+-- p_submitted_at is when the version was sent that the Admin has on the screen. With another one in the table nothing is approved.
+-- Returns ok | not_found | changed | wrong_state | open (students can already see it) | unknown_action
+do $$ begin perform app_drop_routine('fn_tests_review'); end $$;
+
+create function fn_tests_review(p_tenant_id uuid, p_user_id uuid, p_id uuid, p_action text, p_note text, p_now timestamptz, p_submitted_at timestamptz default null)
+returns text
+language plpgsql
+as $$
+declare
+    t record;
+begin
+    select * into t from tests where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    if not found then
+        return 'not_found';
+    end if;
+    if fn_test_is_open(p_id) then
+        return 'open';
+    end if;
+
+    if p_action = 'submit' then
+        if t.review_status not in ('draft', 'changes-requested') then
+            return 'wrong_state';
+        end if;
+        update tests
+        set review_status = 'submitted', review_note = null, submitted_by = p_user_id, submitted_at = p_now, reviewed_by = null, reviewed_at = null
+        where id = p_id;
+    elsif p_action = 'approve' then
+        if t.review_status <> 'submitted' then
+            return 'wrong_state';
+        end if;
+        if p_submitted_at is not null and t.submitted_at is distinct from p_submitted_at then
+            return 'changed';
+        end if;
+        update tests
+        set review_status = 'approved', review_note = null, reviewed_by = p_user_id, reviewed_at = p_now
+        where id = p_id;
+    elsif p_action = 'request-changes' then
+        if t.review_status not in ('submitted', 'approved') then
+            return 'wrong_state';
+        end if;
+        update tests
+        set review_status = 'changes-requested', review_note = nullif(btrim(p_note), ''), reviewed_by = p_user_id, reviewed_at = p_now, status = 'draft'
+        where id = p_id;
+    else
+        return 'unknown_action';
+    end if;
+
+    return 'ok';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- routines/fn_tests_save.sql
 -- ---------------------------------------------------------------------------
 -- Saves a test and everything inside it in one transaction: the header, the sections, their marking
@@ -10759,6 +11657,8 @@ $$;
 --   { id, name, subject_name, display_order, question_count, duration_minutes, max_attempt_questions,
 --     rules: [{ question_type, marks_correct, marks_negative, unattempted_marks, partial_marking, partial_marks_per_option }],
 --     question_ids: [uuid, ...] }
+-- p_review_status is where the test stands in the checking (see fn_tests_review). Null means draft for a new test and no change for an
+-- existing one. The table refuses a scheduled test that is not approved.
 -- Returns false for an unknown test. Raises PK020 when the test has opened.
 do $$ begin perform app_drop_routine('fn_tests_save'); end $$;
 
@@ -10790,7 +11690,8 @@ create function fn_tests_save(
     p_max_attempts integer,
     p_results_policy text,
     p_sections jsonb,
-    p_batch_ids uuid[])
+    p_batch_ids uuid[],
+    p_review_status text default null)
 returns boolean
 language plpgsql
 as $$
@@ -10808,12 +11709,12 @@ begin
         insert into tests (id, tenant_id, series_id, exam_id, name, kind, duration_minutes, question_count, total_marks,
                            status, opens_at, closes_at, end_at_window_close, access_mode, languages, timing_mode,
                            shuffle_questions, shuffle_options, warn_on_tab_switch, tab_switch_limit,
-                           show_answers_after_test, allow_pause, max_attempts, results_policy,
+                           show_answers_after_test, allow_pause, max_attempts, results_policy, review_status,
                            published_at, created_by, updated_by)
         values (p_id, p_tenant_id, p_series_id, v_exam_id, btrim(p_name), p_kind, p_duration_minutes, p_question_count, p_total_marks,
                 p_status, p_opens_at, p_closes_at, p_end_at_window_close, p_access_mode, p_languages, p_timing_mode,
                 p_shuffle_questions, p_shuffle_options, p_warn_on_tab_switch, p_tab_switch_limit,
-                p_show_answers_after_test, p_allow_pause, p_max_attempts, p_results_policy,
+                p_show_answers_after_test, p_allow_pause, p_max_attempts, p_results_policy, coalesce(p_review_status, 'draft'),
                 case when p_status = 'scheduled' then now() end, p_user_id, p_user_id);
     else
         perform 1 from tests t where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null for update;
@@ -10848,6 +11749,7 @@ begin
             allow_pause = p_allow_pause,
             max_attempts = p_max_attempts,
             results_policy = p_results_policy,
+            review_status = coalesce(p_review_status, t.review_status),
             published_at = case when p_status = 'scheduled' then coalesce(t.published_at, now()) else t.published_at end,
             updated_by = p_user_id
         where t.id = p_id;
@@ -11093,16 +11995,27 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_users_create_superadmin.sql
 -- ---------------------------------------------------------------------------
--- Creates a platform SuperAdmin (no institute). Platform call. Returns the new id.
+-- Creates a platform SuperAdmin who stands above every Admin. Platform call. Returns the id. An owner who signed in
+-- before the setting was made is a Student already: that account becomes the SuperAdmin.
 do $$ begin perform app_drop_routine('fn_users_create_superadmin'); end $$;
 
-create function fn_users_create_superadmin(p_id uuid, p_email text, p_email_key text, p_full_name text)
+create function fn_users_create_superadmin(p_tenant_id uuid, p_id uuid, p_email text, p_email_key text, p_full_name text)
 returns uuid
 language plpgsql
 as $$
+declare
+    v_id uuid;
 begin
+    update users
+    set role = 'SuperAdmin', tenant_id = p_tenant_id
+    where email_key = p_email_key and deleted_at is null and role in ('Student', 'Applicant')
+    returning id into v_id;
+    if v_id is not null then
+        return v_id;
+    end if;
+
     insert into users (id, tenant_id, email, email_key, full_name, role, status)
-    values (p_id, null, p_email, p_email_key, p_full_name, 'SuperAdmin', 'invited');
+    values (p_id, p_tenant_id, p_email, p_email_key, p_full_name, 'SuperAdmin', 'invited');
     return p_id;
 end;
 $$;

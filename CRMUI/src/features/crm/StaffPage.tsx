@@ -8,11 +8,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { staffRoles } from '@/config/crm';
+import { useAuth } from '@/hooks/useAuth';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatDate, formatTime } from '@/lib/format';
 import { can, permissionList } from '@/lib/permissions';
 import type { StaffMember, StaffRole } from '@/types';
 import { lastActiveOf } from '../admin/students/lib/lastActive';
+import { ApplicationsPanel } from './components/ApplicationsPanel';
 import { StaffDialog } from './components/StaffDialog';
 import { useStaff } from './queries';
 
@@ -88,6 +90,7 @@ export function StaffPage() {
   const { t } = useTranslation();
   useDocumentTitle(t('nav.staff'));
 
+  const { user } = useAuth();
   const staff = useStaff();
   const [dialog, setDialog] = useState<{ open: boolean; member: StaffMember | null }>({ open: false, member: null });
 
@@ -127,12 +130,15 @@ export function StaffPage() {
       header: t('crm.staff.col.actions'),
       hideHeader: true,
       align: 'right',
-      cell: (row) => (
-        <Button variant="secondary" size="sm" onClick={() => setDialog({ open: true, member: row })}>
-          {t('crm.staff.edit')}
-          <span className="sr-only"> {row.name}</span>
-        </Button>
-      ),
+      cell: (row) =>
+        row.role === 'admin' && user?.role !== 'superadmin' ? (
+          <span className="text-xs text-muted-foreground">{t('crm.staff.onlySuperAdmin')}</span>
+        ) : (
+          <Button variant="secondary" size="sm" onClick={() => setDialog({ open: true, member: row })}>
+            {t('crm.staff.edit')}
+            <span className="sr-only"> {row.name}</span>
+          </Button>
+        ),
     },
   ];
 
@@ -148,6 +154,8 @@ export function StaffPage() {
           </Button>
         }
       />
+
+      <ApplicationsPanel />
 
       <DataTable<StaffMember>
         caption={t('crm.staff.caption')}

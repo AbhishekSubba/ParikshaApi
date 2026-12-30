@@ -6,7 +6,7 @@ public sealed class ClientRolesTests
 {
     [Theory]
     [InlineData(Roles.SuperAdmin, "superadmin")]
-    [InlineData(Roles.InstituteAdmin, "admin")]
+    [InlineData(Roles.Admin, "admin")]
     [InlineData(Roles.Teacher, "teacher")]
     [InlineData(Roles.Counsellor, "counsellor")]
     [InlineData(Roles.Accounts, "accounts")]
@@ -23,7 +23,7 @@ public sealed class ClientRolesTests
     }
 
     [Theory]
-    [InlineData("admin", Roles.InstituteAdmin)]
+    [InlineData("admin", Roles.Admin)]
     [InlineData("teacher", Roles.Teacher)]
     [InlineData("counsellor", Roles.Counsellor)]
     [InlineData("accounts", Roles.Accounts)]
@@ -49,7 +49,8 @@ public sealed class ClientRolesTests
     [InlineData(Roles.Teacher, "", "Teacher")]
     [InlineData(Roles.Teacher, null, "Teacher")]
     [InlineData(Roles.Counsellor, "Pune", "Counsellor")]
-    [InlineData(Roles.InstituteAdmin, "Whole institute", "Institute admin")]
+    [InlineData(Roles.Admin, "Everything", "Admin")]
+    [InlineData(Roles.SuperAdmin, null, "Super admin")]
     [InlineData(Roles.Accounts, "Fees desk", "Accounts")]
     [InlineData(Roles.Student, null, "Student")]
     public void The_label_under_a_name_matches_the_react_demo(string role, string? area, string expected)

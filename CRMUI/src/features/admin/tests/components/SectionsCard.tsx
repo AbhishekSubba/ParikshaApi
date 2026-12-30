@@ -10,6 +10,7 @@ import { markingSummary, marksForQuestions } from '@/lib/testRules';
 import type { BuilderSection, ExamId, QuestionListItem, QuestionType } from '@/types';
 import { DifficultyBadge } from '../../components/DifficultyBadge';
 import { typeCounts } from '../lib/draft';
+import { CountInput } from './CountInput';
 
 export interface SectionsCardProps {
   exam: ExamId;
@@ -19,9 +20,14 @@ export interface SectionsCardProps {
   disabled: boolean;
   onOpenPicker: () => void;
   onRemove: (sectionId: string, questionId: string) => void;
+  onCountChange: (sectionId: string, count: number) => void;
+  onRemoveSection: (sectionId: string) => void;
+  /** Sections of the exam pattern that are not in the test and that this person may add. */
+  missing: BuilderSection[];
+  onAddSection: (section: BuilderSection) => void;
 }
 
-export function SectionsCard({ exam, sections, known, disabled, onOpenPicker, onRemove }: SectionsCardProps) {
+export function SectionsCard({ exam, sections, known, disabled, onOpenPicker, onRemove, onCountChange, onRemoveSection, missing, onAddSection }: SectionsCardProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const preset = getExamPreset(exam);
@@ -101,7 +107,16 @@ export function SectionsCard({ exam, sections, known, disabled, onOpenPicker, on
                       </button>
                     </th>
                     <td className="px-3 py-3">
-                      <p>{t('admin.tests.sectionNeeds', { count: section.questionCount })}</p>
+                      {disabled ? (
+                        <p>{t('admin.tests.sectionNeeds', { count: section.questionCount })}</p>
+                      ) : (
+                        <CountInput
+                          label={t('admin.tests.questionCountOf', { section: section.name })}
+                          value={section.questionCount}
+                          min={added}
+                          onChange={(count) => onCountChange(section.id, count)}
+                        />
+                      )}
                       {mix ? <p className="text-xs text-muted-foreground">{mix}</p> : null}
                     </td>
                     <td className="tabular px-3 py-3 text-right">{marksForQuestions(exam, section.questionCount)}</td>
@@ -122,6 +137,12 @@ export function SectionsCard({ exam, sections, known, disabled, onOpenPicker, on
                   {expanded ? (
                     <tr id={panelId} className="border-t bg-muted/40">
                       <td colSpan={5} className="px-4 py-3">
+                        {disabled || sections.length === 1 ? null : (
+                          <Button variant="ghost" size="sm" className="mb-2 min-h-11 text-destructive-text" onClick={() => onRemoveSection(section.id)}>
+                            <Trash2 aria-hidden="true" />
+                            {t('admin.tests.removeSection', { section: section.name })}
+                          </Button>
+                        )}
                         {section.questionIds.length === 0 ? (
                           <p className="text-sm text-muted-foreground">{t('admin.tests.sectionEmpty')}</p>
                         ) : (
@@ -164,6 +185,18 @@ export function SectionsCard({ exam, sections, known, disabled, onOpenPicker, on
           </tbody>
         </table>
       </div>
+
+      {disabled || missing.length === 0 ? null : (
+        <div className="flex flex-wrap items-center gap-2 border-t p-4 sm:px-5">
+          <span className="text-sm text-muted-foreground">{t('admin.tests.addSection')}</span>
+          {missing.map((section) => (
+            <Button key={section.id} variant="secondary" size="sm" className="min-h-11" onClick={() => onAddSection(section)}>
+              <Plus aria-hidden="true" />
+              {section.name}
+            </Button>
+          ))}
+        </div>
+      )}
     </Card>
   );
 }

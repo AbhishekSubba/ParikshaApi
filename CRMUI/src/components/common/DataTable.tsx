@@ -160,7 +160,7 @@ export function DataTable<T>({
 
   return (
     <div className="overflow-hidden rounded-2xl border bg-card" aria-busy={server?.isFetching || undefined}>
-      <div className={cn('overflow-x-auto transition-opacity', server?.isFetching && 'opacity-60')}>
+      <div className={cn('relative overflow-x-auto transition-opacity', server?.isFetching && 'opacity-60')}>
         <table className="w-full border-collapse text-sm" style={{ minWidth }}>
           <caption className="sr-only">{caption}</caption>
           <thead>

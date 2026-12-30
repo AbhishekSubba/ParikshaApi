@@ -24,7 +24,7 @@ export function LandingPage() {
           <p className="max-w-xl text-lg text-muted-foreground">{t('public.landing.subtitle')}</p>
           <div className="flex flex-wrap gap-3">
             <Button asChild size="lg">
-              <Link to={paths.login}>{t('public.landing.startFree')}</Link>
+              <Link to={paths.previousYearPapers}>{t('public.landing.startFree')}</Link>
             </Button>
             <Button asChild size="lg" variant="secondary">
               <Link to={paths.seriesList}>{t('public.landing.seeSeries')}</Link>

@@ -57,12 +57,13 @@ public sealed class AuditRulesTests
     }
 
     [Theory]
-    [InlineData(Roles.InstituteAdmin, "POST", 201, "AdminStaff", "Create", true)]
+    [InlineData(Roles.Admin, "POST", 201, "AdminStaff", "Create", true)]
     [InlineData(Roles.Teacher, "PUT", 200, "Questions", "Update", true)]
     [InlineData(Roles.Accounts, "DELETE", 204, "CrmFees", "Remove", true)]
     [InlineData(Roles.Accounts, "GET", 200, "CrmPayments", "ExportLedger", true)]
     [InlineData(Roles.Counsellor, "GET", 200, "CrmLeads", "RevealPhone", true)]
-    [InlineData(Roles.SuperAdmin, "POST", 201, "PlatformTenants", "Create", true)]
+    [InlineData(Roles.SuperAdmin, "POST", 201, "Platform", "Delete", true)]
+    [InlineData(Roles.Guest, "POST", 201, "Attempts", "Start", false)]
     public void Staff_actions_that_worked_are_written_down(string role, string method, int status, string controller, string action, bool expected)
     {
         Assert.Equal(expected, AuditRules.ShouldRecord(method, status, role, controller, action));
@@ -72,15 +73,15 @@ public sealed class AuditRulesTests
     [InlineData(null, "POST", 200, "AdminStaff", "Create")]
     [InlineData("", "POST", 200, "AdminStaff", "Create")]
     [InlineData(Roles.Student, "POST", 200, "Attempts", "Save")]
-    [InlineData(Roles.InstituteAdmin, "POST", 400, "AdminStaff", "Create")]
-    [InlineData(Roles.InstituteAdmin, "POST", 403, "AdminStaff", "Create")]
-    [InlineData(Roles.InstituteAdmin, "POST", 422, "AdminStaff", "Create")]
-    [InlineData(Roles.InstituteAdmin, "POST", 500, "AdminStaff", "Create")]
-    [InlineData(Roles.InstituteAdmin, "POST", 199, "AdminStaff", "Create")]
-    [InlineData(Roles.InstituteAdmin, "POST", 302, "AdminStaff", "Create")]
-    [InlineData(Roles.InstituteAdmin, "GET", 200, "AdminStaff", "List")]
-    [InlineData(Roles.InstituteAdmin, "POST", 200, "Auth", "Logout")]
-    [InlineData(Roles.InstituteAdmin, "POST", 200, "Health", "Ping")]
+    [InlineData(Roles.Admin, "POST", 400, "AdminStaff", "Create")]
+    [InlineData(Roles.Admin, "POST", 403, "AdminStaff", "Create")]
+    [InlineData(Roles.Admin, "POST", 422, "AdminStaff", "Create")]
+    [InlineData(Roles.Admin, "POST", 500, "AdminStaff", "Create")]
+    [InlineData(Roles.Admin, "POST", 199, "AdminStaff", "Create")]
+    [InlineData(Roles.Admin, "POST", 302, "AdminStaff", "Create")]
+    [InlineData(Roles.Admin, "GET", 200, "AdminStaff", "List")]
+    [InlineData(Roles.Admin, "POST", 200, "Auth", "Logout")]
+    [InlineData(Roles.Admin, "POST", 200, "Health", "Ping")]
     public void Failures_reads_students_and_sign_in_are_not_written_down(string? role, string method, int status, string controller, string action)
     {
         Assert.False(AuditRules.ShouldRecord(method, status, role, controller, action));

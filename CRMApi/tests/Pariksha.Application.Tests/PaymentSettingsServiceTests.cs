@@ -47,7 +47,7 @@ public sealed class PaymentSettingsServiceTests
         _gateway,
         _secrets,
         _urls,
-        CrmTestData.SignedIn(TestData.AdminId, withTenant ? TestData.TenantId : null, Roles.InstituteAdmin),
+        CrmTestData.SignedIn(TestData.AdminId, withTenant ? TestData.TenantId : null, Roles.Admin),
         new UpdatePaymentSettingsRequestValidator());
 
     private void SettingsAre(PaymentSettingsRecord? settings) =>
@@ -125,7 +125,7 @@ public sealed class PaymentSettingsServiceTests
 
         var result = await Service().GetAsync(CancellationToken.None);
 
-        Assert.Equal("INSTITUTE_NOT_FOUND", result.Error.Code);
+        Assert.Equal("PLATFORM_NOT_FOUND", result.Error.Code);
     }
 
     // ---- The first save ----

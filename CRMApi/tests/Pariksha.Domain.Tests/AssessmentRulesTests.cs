@@ -202,12 +202,9 @@ public class TestKindClassifierTests
 
 public class TestReadinessTests
 {
-    private static readonly DateTimeOffset Now = new(2026, 12, 5, 10, 0, 0, TimeSpan.Zero);
-
     private static ReadinessInput Ready() => new(
         "JEE Main 2027 · Full Test 08",
         Guid.NewGuid(),
-        Now.AddDays(3),
         180,
         2,
         TimingModes.Overall,
@@ -216,23 +213,22 @@ public class TestReadinessTests
     [Fact]
     public void A_complete_test_has_no_blockers()
     {
-        Assert.Empty(TestReadiness.Blockers(Ready(), Now));
-        Assert.True(TestReadiness.IsReady(Ready(), Now));
+        Assert.Empty(TestReadiness.Blockers(Ready()));
+        Assert.True(TestReadiness.IsReady(Ready()));
     }
 
     [Fact]
     public void Each_missing_basic_field_has_its_own_message()
     {
-        var input = Ready() with { Name = "  ", SeriesId = null, OpensAt = null, DurationMinutes = 4, LanguageCount = 0 };
+        var input = Ready() with { Name = "  ", SeriesId = null, DurationMinutes = 4, LanguageCount = 0 };
 
-        var blockers = TestReadiness.Blockers(input, Now);
+        var blockers = TestReadiness.Blockers(input);
 
         Assert.Equal(
             new[]
             {
                 "Give the test a name.",
                 "Choose the test series this test belongs to.",
-                "Choose a date and time for the test to open.",
                 "Enter a duration of at least 5 minutes.",
                 "Choose at least one language.",
             },
@@ -240,20 +236,10 @@ public class TestReadinessTests
     }
 
     [Fact]
-    public void A_date_in_the_past_or_right_now_is_refused()
-    {
-        Assert.Equal(
-            new[] { "The opening time has already passed. Choose a later time." },
-            TestReadiness.Blockers(Ready() with { OpensAt = Now.AddMinutes(-1) }, Now).ToArray());
-        Assert.Single(TestReadiness.Blockers(Ready() with { OpensAt = Now }, Now));
-        Assert.Empty(TestReadiness.Blockers(Ready() with { OpensAt = Now.AddSeconds(1) }, Now));
-    }
-
-    [Fact]
     public void Five_minutes_is_the_shortest_duration()
     {
-        Assert.Empty(TestReadiness.Blockers(Ready() with { DurationMinutes = 5 }, Now));
-        Assert.Single(TestReadiness.Blockers(Ready() with { DurationMinutes = 4 }, Now));
+        Assert.Empty(TestReadiness.Blockers(Ready() with { DurationMinutes = 5 }));
+        Assert.Single(TestReadiness.Blockers(Ready() with { DurationMinutes = 4 }));
     }
 
     [Fact]
@@ -272,13 +258,13 @@ public class TestReadinessTests
 
         Assert.Equal(
             new[] { "Set a time limit for Quantitative Aptitude.", "Set a time limit for Reasoning Ability." },
-            TestReadiness.Blockers(input, Now).ToArray());
+            TestReadiness.Blockers(input).ToArray());
     }
 
     [Fact]
     public void Overall_timing_does_not_look_at_section_times()
     {
-        Assert.Empty(TestReadiness.Blockers(Ready(), Now));
+        Assert.Empty(TestReadiness.Blockers(Ready()));
     }
 
     [Fact]
@@ -286,7 +272,7 @@ public class TestReadinessTests
     {
         var input = Ready() with { Sections = [new SectionProgress("Physics", 25, 25, null), new SectionProgress("Mathematics", 25, 22, null)] };
 
-        Assert.Equal(new[] { "Add 3 more Mathematics questions to schedule this test." }, TestReadiness.Blockers(input, Now).ToArray());
+        Assert.Equal(new[] { "Add 3 more Mathematics questions to finish this test." }, TestReadiness.Blockers(input).ToArray());
     }
 
     [Fact]
@@ -294,7 +280,7 @@ public class TestReadinessTests
     {
         var input = Ready() with { Sections = [new SectionProgress("Physics", 25, 24, null)] };
 
-        Assert.Equal(new[] { "Add 1 more Physics question to schedule this test." }, TestReadiness.Blockers(input, Now).ToArray());
+        Assert.Equal(new[] { "Add 1 more Physics question to finish this test." }, TestReadiness.Blockers(input).ToArray());
     }
 
     [Fact]
@@ -302,13 +288,13 @@ public class TestReadinessTests
     {
         var input = Ready() with { Sections = [new SectionProgress("Physics", 25, 20, null), new SectionProgress("Chemistry", 25, 24, null)] };
 
-        Assert.Equal(new[] { "Add 6 more questions to schedule this test." }, TestReadiness.Blockers(input, Now).ToArray());
+        Assert.Equal(new[] { "Add 6 more questions to finish this test." }, TestReadiness.Blockers(input).ToArray());
     }
 
     [Fact]
     public void A_test_with_no_sections_has_nothing_missing_yet()
     {
-        Assert.Empty(TestReadiness.Blockers(Ready() with { Sections = [] }, Now));
+        Assert.Empty(TestReadiness.Blockers(Ready() with { Sections = [] }));
     }
 }
 
@@ -317,9 +303,9 @@ public class TestWindowTests
     private static readonly DateTimeOffset Opens = new(2026, 12, 10, 9, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void The_window_lasts_as_long_as_one_attempt_by_default()
+    public void A_test_stays_open_when_no_closing_time_is_given()
     {
-        Assert.Equal(Opens.AddMinutes(180), TestWindow.ClosesAt(Opens, 180, null));
+        Assert.Null(TestWindow.ClosesAt(Opens, 180, null));
     }
 
     [Fact]

@@ -567,7 +567,7 @@ public sealed class PaymentServiceTests
 
         var result = await Service().HandleWebhookAsync("nowhere", CapturedBody, Signed(CapturedBody), "evt_1", CancellationToken.None);
 
-        Assert.Equal("INSTITUTE_NOT_FOUND", result.Error.Code);
+        Assert.Equal("PLATFORM_NOT_FOUND", result.Error.Code);
     }
 
     [Fact]

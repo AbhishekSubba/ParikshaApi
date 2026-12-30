@@ -7,8 +7,12 @@ import { paths } from './paths';
 /** Where each role lands after signing in. */
 export function homePathFor(role: Role): string {
   switch (role) {
+    case 'superadmin':
+      return paths.platform.overview;
     case 'student':
       return paths.student.dashboard;
+    case 'applicant':
+      return paths.teach;
     case 'counsellor':
       return paths.crm.leads;
     case 'accounts':

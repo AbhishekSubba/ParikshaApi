@@ -34,7 +34,7 @@ public interface ISeriesService
 
     // Public
 
-    /// <summary>The published series of the institute named in the X-Tenant header.</summary>
+    /// <summary>Every published series.</summary>
     Task<Result<IReadOnlyList<TestSeriesDto>>> ListPublishedAsync(CancellationToken cancellationToken);
 
     /// <summary>One published series with its tests, found by the slug in the public address.</summary>

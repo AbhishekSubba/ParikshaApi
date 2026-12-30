@@ -10,31 +10,17 @@ namespace Pariksha.Application.Services;
 public sealed class InstituteService : IInstituteService
 {
     private readonly ITenantRepository _tenants;
-    private readonly ITenantContext _tenantContext;
     private readonly ICurrentUser _currentUser;
     private readonly IValidator<UpdateInstituteRequest> _updateValidator;
 
     public InstituteService(
         ITenantRepository tenants,
-        ITenantContext tenantContext,
         ICurrentUser currentUser,
         IValidator<UpdateInstituteRequest> updateValidator)
     {
         _tenants = tenants;
-        _tenantContext = tenantContext;
         _currentUser = currentUser;
         _updateValidator = updateValidator;
-    }
-
-    public async Task<Result<PublicInstituteDto>> GetPublicAsync(CancellationToken cancellationToken)
-    {
-        if (_tenantContext.TenantId is not { } tenantId)
-        {
-            return Errors.TenantRequired;
-        }
-
-        var tenant = await _tenants.GetAsync(tenantId, cancellationToken);
-        return tenant is null ? Errors.InstituteNotFound : tenant.ToPublicDto();
     }
 
     public async Task<Result<InstituteDto>> GetCurrentAsync(CancellationToken cancellationToken)

@@ -71,8 +71,9 @@ export function usePayments() {
   return useQuery({ queryKey: studentKeys.payments, queryFn: listPayments });
 }
 
-export function useProfile() {
-  return useQuery({ queryKey: studentKeys.profile, queryFn: getProfile });
+/** Off for a visitor who has not signed in: there is no profile. */
+export function useProfile(enabled = true) {
+  return useQuery({ queryKey: studentKeys.profile, queryFn: getProfile, enabled });
 }
 
 /**

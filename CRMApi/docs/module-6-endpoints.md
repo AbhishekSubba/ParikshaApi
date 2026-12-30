@@ -6,13 +6,13 @@ Leads from the first enquiry to admission, follow-ups, batches and students, the
 
 | Role | Can |
 |---|---|
-| InstituteAdmin | everything in this module |
+| Admin | everything in this module |
 | Counsellor | view students and batches; view and edit leads and follow-ups; reveal a phone number |
 | Accounts | view students and batches; see fees, the ledger, receipts and GST; write down fees; refund |
 | Teacher | view students and batches |
 | Student | `/me/checkout…`, `/me/payments`, `/me/receipts/{id}` (their own only) |
 
-The policy names are `view-students`, `view-leads`, `edit-leads`, `collect-fees`, `see-revenue` and `manage-staff`. Creating a batch, adding students (one or into a batch) and the payment settings are **InstituteAdmin only**. The students import needs `manage-staff`; the leads import needs `edit-leads` (both use `POST /admin/imports`, see the end of this page).
+The policy names are `view-students`, `view-leads`, `edit-leads`, `collect-fees`, `see-revenue` and `manage-staff`. Creating a batch, adding students (one or into a batch) and the payment settings are **Admin only**. The students import needs `manage-staff`; the leads import needs `edit-leads` (both use `POST /admin/imports`, see the end of this page).
 
 ## How it works
 
@@ -173,7 +173,7 @@ Admission is a `stage-changed` line with `to: "admitted"`. Looking at a phone nu
 
 `week` lists every follow-up in the week, done or not. `attention` lists the open ones that are late or due today, whatever week they fall in, late first. Every counsellor's follow-ups are returned unless `counsellorId` is sent (the screen decides what to send). Follow-ups of a lead that has joined or been lost are left out unless they were already done.
 
-## Batches (`view-students` to read, InstituteAdmin to change)
+## Batches (`view-students` to read, Admin to change)
 
 | Method and route | Body | Answer |
 |---|---|---|
@@ -192,7 +192,7 @@ Admission is a `stage-changed` line with `to: "admitted"`. Looking at a phone nu
 
 Putting students into a batch is **all or nothing**: when it has no room for them all, nobody is moved and the answer is `409 BATCH_FULL`. A student moves out of their old batch, and gets the series of the new one. Batch names are unique per institute (`422` on `name`). `avgAttendance` is 0 until attendance exists.
 
-## Students (`view-students` to read, InstituteAdmin to add)
+## Students (`view-students` to read, Admin to add)
 
 | Method and route | Body | Answer |
 |---|---|---|
@@ -329,7 +329,7 @@ A credit note has `docType: "credit-note"` and `relatedNumber` (the invoice it t
 - When Razorpay accepts the refund but saving it in our database then fails, the books are not updated, and trying again finds Razorpay answering that the payment is already refunded. Look in Razorpay's dashboard, and ask support to fix the books; this is rare and is logged.
 - A refund made in Razorpay's dashboard (not through this API) is **not** synced: the webhook ignores refund events. Refund from here.
 
-## Institute payment settings (InstituteAdmin)
+## Institute payment settings (Admin)
 
 | Method and route | Body | Answer |
 |---|---|---|
@@ -345,7 +345,7 @@ A credit note has `docType: "credit-note"` and `relatedNumber` (the invoice it t
 
 ## Razorpay webhook (no sign-in)
 
-`POST /webhooks/razorpay/{slug}`, `Content-Type: application/json`, body up to 256 KB, rate limited. There is no `X-Tenant` header: the institute is the `slug` in the address, and `X-Razorpay-Signature` (HMAC-SHA256 of the exact body with that institute's **webhook secret**) is the proof that Razorpay sent it.
+`POST /webhooks/razorpay/{slug}`, `Content-Type: application/json`, body up to 256 KB, rate limited. The institute is the `slug` in the address, and `X-Razorpay-Signature` (HMAC-SHA256 of the exact body with that institute's **webhook secret**) is the proof that Razorpay sent it.
 
 | Answer | When |
 |---|---|

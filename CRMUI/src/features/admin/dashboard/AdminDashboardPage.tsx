@@ -1,19 +1,21 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Activity, ClipboardList, IndianRupee, Plus, Users } from 'lucide-react';
+import { Activity, ClipboardList, Eye, IndianRupee, Plus, Users } from 'lucide-react';
 import { paths } from '@/app/paths';
 import { PageHeader } from '@/components/common/PageHeader';
 import { QueryState } from '@/components/common/QueryState';
 import { StatCard } from '@/components/common/StatCard';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/hooks/useAuth';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { INSTITUTE_NAME } from '@/config/constants';
+import { APP_NAME } from '@/config/constants';
 import { formatINR, formatNumber, formatPercent } from '@/lib/format';
+import { isAdmin } from '@/lib/permissions';
 import type { AdminDashboardData } from '@/types';
-import { useAdminDashboard } from '../queries';
+import { useAdminDashboard, useTestPage } from '../queries';
 import { AttemptsChart } from './components/AttemptsChart';
 import { AttentionList } from './components/AttentionList';
 import { UpcomingTests } from './components/UpcomingTests';
@@ -78,6 +80,25 @@ function Stats({ data }: { data: AdminDashboardData }) {
   );
 }
 
+/** Tests teachers have sent. Nothing when there are none. */
+function ToCheckCard() {
+  const { t } = useTranslation();
+  const waiting = useTestPage({ page: 1, pageSize: 1, status: 'to-check' });
+  const count = waiting.data?.total ?? 0;
+  if (count === 0) return null;
+  return (
+    <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+      <p className="flex items-center gap-2 font-semibold">
+        <Eye className="size-5 text-warning-text" aria-hidden="true" />
+        {t('admin.dashboard.toCheck', { count })}
+      </p>
+      <Button asChild variant="secondary">
+        <Link to={`${paths.admin.tests}?status=to-check`}>{t('admin.dashboard.openToCheck')}</Link>
+      </Button>
+    </Card>
+  );
+}
+
 export function AdminDashboardPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -91,7 +112,7 @@ export function AdminDashboardPage() {
     <div className="space-y-4">
       <PageHeader
         title={name ? t(`admin.dashboard.greeting.${dayPartOf(now)}`, { name }) : t('nav.dashboard')}
-        description={t('admin.dashboard.subtitle', { date: longDate(now), institute: INSTITUTE_NAME })}
+        description={t('admin.dashboard.subtitle', { date: longDate(now), institute: APP_NAME })}
         actions={
           <>
             <Button asChild variant="secondary">
@@ -109,6 +130,8 @@ export function AdminDashboardPage() {
           </>
         }
       />
+
+      {isAdmin(user?.role) ? <ToCheckCard /> : null}
 
       <QueryState query={query} skeleton={<DashboardSkeleton />}>
         {(data) => (

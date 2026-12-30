@@ -12,6 +12,7 @@ public static class ClientRoles
     public const string Counsellor = "counsellor";
     public const string Accounts = "accounts";
     public const string Student = "student";
+    public const string Applicant = "applicant";
 
     /// <summary>The roles the staff screen offers. Same order as the React app.</summary>
     public static readonly IReadOnlyList<string> Staff = [Admin, Teacher, Counsellor, Accounts];
@@ -19,11 +20,12 @@ public static class ClientRoles
     public static string ToClient(string role) => role switch
     {
         Roles.SuperAdmin => SuperAdmin,
-        Roles.InstituteAdmin => Admin,
+        Roles.Admin => Admin,
         Roles.Teacher => Teacher,
         Roles.Counsellor => Counsellor,
         Roles.Accounts => Accounts,
         Roles.Student => Student,
+        Roles.Applicant => Applicant,
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown role."),
     };
 
@@ -32,7 +34,7 @@ public static class ClientRoles
     {
         switch (clientRole)
         {
-            case Admin: role = Roles.InstituteAdmin; return true;
+            case Admin: role = Roles.Admin; return true;
             case Teacher: role = Roles.Teacher; return true;
             case Counsellor: role = Roles.Counsellor; return true;
             case Accounts: role = Roles.Accounts; return true;
@@ -45,12 +47,13 @@ public static class ClientRoles
     {
         var name = role switch
         {
-            Roles.SuperAdmin => "Platform admin",
-            Roles.InstituteAdmin => "Institute admin",
+            Roles.SuperAdmin => "Super admin",
+            Roles.Admin => "Admin",
             Roles.Teacher => "Teacher",
             Roles.Counsellor => "Counsellor",
             Roles.Accounts => "Accounts",
             Roles.Student => "Student",
+            Roles.Applicant => "Teacher applicant",
             _ => role,
         };
 

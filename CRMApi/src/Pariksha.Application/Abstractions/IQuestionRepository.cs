@@ -72,6 +72,9 @@ public interface IQuestionRepository
     /// <summary>Copies questions as drafts. newIds holds one id for each id, in the same order. Returns how many copies were made.</summary>
     Task<int> DuplicateAsync(Guid tenantId, Guid userId, IReadOnlyList<Guid> ids, IReadOnlyList<Guid> newIds, CancellationToken cancellationToken);
 
+    /// <summary>True when the question is in a test that waits for an Admin, is approved, scheduled or live.</summary>
+    Task<bool> IsInCheckedTestAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<Guid>> GetSubjectIdsAsync(Guid tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
     /// <summary>Which of these stem hashes already belong to a question of the institute.</summary>

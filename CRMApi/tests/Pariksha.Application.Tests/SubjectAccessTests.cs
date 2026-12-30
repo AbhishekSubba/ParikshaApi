@@ -26,7 +26,7 @@ public sealed class SubjectAccessTests
     }
 
     [Theory]
-    [InlineData(Roles.InstituteAdmin)]
+    [InlineData(Roles.Admin)]
     [InlineData(Roles.Counsellor)]
     [InlineData(Roles.Accounts)]
     public async Task Only_a_teacher_can_be_limited_so_everyone_else_has_no_limit(string role)

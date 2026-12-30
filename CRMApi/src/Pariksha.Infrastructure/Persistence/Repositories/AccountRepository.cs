@@ -14,7 +14,7 @@ public sealed class AccountRepository : IAccountRepository
         _db = db;
     }
 
-    // Sign-in finds the person before the institute is known, so these are platform calls.
+    // Sign-in finds the person before anything is known about them, so these are platform calls.
 
     public Task<UserAccount?> FindForLoginAsync(string emailKey, string? googleSubject, CancellationToken cancellationToken) =>
         _db.QueryFirstOrDefaultAsync<UserAccount>(
@@ -22,6 +22,10 @@ public sealed class AccountRepository : IAccountRepository
             "fn_auth_find_login_account",
             new { emailKey, googleSubject },
             cancellationToken);
+
+    // Platform scope, like the search above: nobody is signed in yet.
+    public Task<bool> WasRemovedAsync(string emailKey, string? googleSubject, CancellationToken cancellationToken) =>
+        _db.ScalarAsync<bool>(DbScope.Platform, "fn_auth_was_removed", new { emailKey, googleSubject }, cancellationToken);
 
     public Task<UserAccount?> GetAsync(Guid userId, CancellationToken cancellationToken) =>
         _db.QueryFirstOrDefaultAsync<UserAccount>(
@@ -49,14 +53,14 @@ public sealed class AccountRepository : IAccountRepository
         }
     }
 
-    public async Task<Result<Guid>> CreateSuperAdminAsync(Guid id, string email, string emailKey, string fullName, CancellationToken cancellationToken)
+    public async Task<Result<Guid>> CreateSuperAdminAsync(Guid tenantId, Guid id, string email, string emailKey, string fullName, CancellationToken cancellationToken)
     {
         try
         {
             var created = await _db.ScalarAsync<Guid>(
                 DbScope.Platform,
                 "fn_users_create_superadmin",
-                new { id, email, emailKey, fullName },
+                new { tenantId, id, email, emailKey, fullName },
                 cancellationToken);
 
             return created;

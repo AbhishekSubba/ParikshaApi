@@ -3,9 +3,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Pariksha.Api.Http;
 using Pariksha.Api.RateLimiting;
-using Pariksha.Application.Abstractions;
 using Pariksha.Application.Dtos;
 using Pariksha.Application.Services;
+using Pariksha.Domain.Identity;
 
 namespace Pariksha.Api.Controllers;
 
@@ -13,20 +13,18 @@ namespace Pariksha.Api.Controllers;
 public sealed class AuthController : ApiControllerBase
 {
     private readonly IAuthService _auth;
-    private readonly ITenantContext _tenant;
 
-    public AuthController(IAuthService auth, ITenantContext tenant)
+    public AuthController(IAuthService auth)
     {
         _auth = auth;
-        _tenant = tenant;
     }
 
-    /// <summary>Signs in with a Google ID token. The person must already be on an institute's list.</summary>
+    /// <summary>Signs in with a Google ID token. An email that is not known yet joins as a student.</summary>
     [HttpPost("google")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> SignInWithGoogle([FromBody] GoogleSignInRequest request, CancellationToken cancellationToken) =>
-        Respond(await _auth.SignInWithGoogleAsync(request, _tenant.Slug, HttpContext.GetClientInfo(), cancellationToken));
+        Respond(await _auth.SignInWithGoogleAsync(request, HttpContext.GetClientInfo(), cancellationToken));
 
     /// <summary>Swaps a refresh token for a new access token and a new refresh token.</summary>
     [HttpPost("refresh")]
@@ -44,7 +42,7 @@ public sealed class AuthController : ApiControllerBase
 
     /// <summary>The signed-in person.</summary>
     [HttpGet("me")]
-    [Authorize]
+    [Authorize(Roles = Roles.StaffList + "," + Roles.Student + "," + Roles.Applicant)]
     public async Task<IActionResult> Me(CancellationToken cancellationToken) =>
         Respond(await _auth.GetCurrentUserAsync(cancellationToken));
 }

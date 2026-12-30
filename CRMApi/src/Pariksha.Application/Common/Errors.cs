@@ -20,16 +20,13 @@ public static class Errors
         new("ACCOUNT_NOT_FOUND", "We could not find an account for this email.", ErrorType.NotFound);
 
     public static Error GoogleAccountMismatch { get; } =
-        new("GOOGLE_ACCOUNT_MISMATCH", "This email is linked to a different Google account. Ask your institute admin for help.", ErrorType.Forbidden);
+        new("GOOGLE_ACCOUNT_MISMATCH", "This email is linked to a different Google account. Write to support for help.", ErrorType.Forbidden);
 
     public static Error AccountDisabled { get; } =
-        new("ACCOUNT_DISABLED", "This account has been disabled. Ask your institute admin for help.", ErrorType.Forbidden);
+        new("ACCOUNT_DISABLED", "This account has been disabled. Write to support for help.", ErrorType.Forbidden);
 
     public static Error InstituteSuspended { get; } =
-        new("INSTITUTE_SUSPENDED", "This institute is not active right now. Please contact the institute.", ErrorType.Forbidden);
-
-    public static Error WrongInstitute { get; } =
-        new("WRONG_INSTITUTE", "This account belongs to a different institute.", ErrorType.Forbidden);
+        new("PLATFORM_SUSPENDED", "Pariksha is not open right now. Please try again later.", ErrorType.Forbidden);
 
     public static Error InvalidRefreshToken { get; } =
         new("INVALID_REFRESH_TOKEN", "Your session has ended. Please sign in again.", ErrorType.Unauthorized);
@@ -45,16 +42,10 @@ public static class Errors
 
     // Tenancy
     public static Error TenantRequired { get; } =
-        new("TENANT_REQUIRED", "Send the institute slug in the X-Tenant header.", ErrorType.BadRequest);
-
-    public static Error TenantMismatch { get; } =
-        new("TENANT_MISMATCH", "The X-Tenant header does not match your sign-in.", ErrorType.BadRequest);
+        new("TENANT_REQUIRED", "The platform is not set up yet. Restart the API and try again.", ErrorType.BadRequest);
 
     public static Error InstituteNotFound { get; } =
-        new("INSTITUTE_NOT_FOUND", "We could not find this institute.", ErrorType.NotFound);
-
-    public static Error SlugTaken =>
-        ValidationField("slug", "This slug is already used by another institute.");
+        new("PLATFORM_NOT_FOUND", "We could not find the platform's own record.", ErrorType.NotFound);
 
     // People
     public static Error EmailTaken =>
@@ -66,11 +57,12 @@ public static class Errors
     public static Error CannotChangeOwnRole { get; } =
         new("CANNOT_CHANGE_OWN_ROLE", "You cannot change your own role.", ErrorType.Conflict);
 
+    /// <summary>Only the SuperAdmin stands above an Admin.</summary>
+    public static Error OnlySuperAdmin { get; } =
+        new("ONLY_SUPER_ADMIN", "Only the super admin can add, change or remove an admin.", ErrorType.Forbidden);
+
     public static Error CannotRemoveSelf { get; } =
         new("CANNOT_REMOVE_SELF", "You cannot remove yourself.", ErrorType.Conflict);
-
-    public static Error LastAdmin { get; } =
-        new("LAST_ADMIN", "An institute needs at least one admin.", ErrorType.Conflict);
 
     // Question bank
     public static Error QuestionNotFound { get; } =
@@ -129,6 +121,62 @@ public static class Errors
     // Tests, series and access
     public static Error TestNotFound { get; } =
         new("TEST_NOT_FOUND", "We could not find this test. It may have been deleted.", ErrorType.NotFound);
+
+    /// <summary>A teacher works on tests of their own subjects only.</summary>
+    public static Error TestNotYourSubject { get; } =
+        new("TEST_NOT_YOUR_SUBJECT", "This test has questions or sections outside your subjects. Ask an admin if one of your subjects is missing.", ErrorType.Forbidden);
+
+    public static Error NoSubjectsYet { get; } =
+        new("NO_SUBJECTS_YET", "An admin has not chosen your subjects yet. Ask them to do it under Staff and roles.", ErrorType.Forbidden);
+
+    public static Error TestNotApproved { get; } =
+        new("TEST_NOT_APPROVED", "An admin has to approve this test before it can go live.", ErrorType.Conflict);
+
+    /// <summary>For example approving a test nobody sent, or sending one that is already waiting.</summary>
+    public static Error TestReviewState { get; } =
+        new("TEST_REVIEW_STATE", "This test has moved on since you opened it. Load the page again to see where it stands.", ErrorType.Conflict);
+
+    public static Error TestNotLive { get; } =
+        new("TEST_NOT_LIVE", "Only a live test can be ended.", ErrorType.Conflict);
+
+    public static Error QuestionInCheckedTest { get; } =
+        new("QUESTION_IN_CHECKED_TEST", "This question is in a test that an admin is checking or has approved. Ask an admin to change it.", ErrorType.Conflict);
+
+    // Visitors who have not signed in
+    public static Error GuestLimitReached { get; } =
+        new("GUEST_LIMIT_REACHED", "You have used all your free papers. Sign in with Google to go on. It is free.", ErrorType.Forbidden);
+
+    public static Error GuestNotAllowed { get; } =
+        new("GUEST_NOT_ALLOWED", "Sign in with Google to take this test.", ErrorType.Forbidden);
+
+    public static Error AccountRemoved { get; } =
+        new("ACCOUNT_REMOVED", "This account was removed. Write to support if you think that is a mistake.", ErrorType.Forbidden);
+
+    public static Error TestChanged { get; } =
+        new("TEST_CHANGED", "This test was changed after you opened it. Load the page again and check the new version.", ErrorType.Conflict);
+
+    // Applying to teach
+    public static Error ApplicationPending { get; } =
+        new("APPLICATION_PENDING", "Your application is with us already. An admin will answer it.", ErrorType.Conflict);
+
+    public static Error ApplicationNotAllowed { get; } =
+        new("APPLICATION_NOT_ALLOWED", "Only a student account can apply to teach.", ErrorType.Forbidden);
+
+    public static Error ApplicationNotFound { get; } =
+        new("APPLICATION_NOT_FOUND", "We could not find this application.", ErrorType.NotFound);
+
+    public static Error ApplicationDecided { get; } =
+        new("APPLICATION_DECIDED", "Someone has already decided on this application. Load the page again.", ErrorType.Conflict);
+
+    // The SuperAdmin's delete and restore
+    public static Error ItemNotFound { get; } =
+        new("ITEM_NOT_FOUND", "We could not find this. It may have been deleted or brought back already.", ErrorType.NotFound);
+
+    public static Error ItemProtected { get; } =
+        new("ITEM_PROTECTED", "A super admin cannot be deleted.", ErrorType.Conflict);
+
+    public static Error RestoreConflict { get; } =
+        new("RESTORE_CONFLICT", "Something in use now has the same email, name, phone or code, so this cannot be brought back.", ErrorType.Conflict);
 
     public static Error TestLocked { get; } =
         new("TEST_LOCKED", "This test is open or finished, so it can no longer be changed.", ErrorType.Conflict);

@@ -18,7 +18,7 @@ import { ApiError } from '@/api/errors';
 import { estimatePercentile, gradeAnswers, PARTIAL_PER_OPTION } from './grading';
 import { paperFor, type Paper } from './papers';
 import { localize } from './papers/language';
-import { studentTests } from './student';
+import { PREVIOUS_YEAR_SERIES_ID, studentTests } from './student';
 
 interface StoredAttempt {
   id: string;
@@ -31,6 +31,8 @@ interface StoredAttempt {
   /** Only the questions the student has touched. The rest are "not visited". */
   answers: Record<string, AttemptAnswer>;
   tabSwitchCount: number;
+  /** Started from a browser that nobody had signed in to. */
+  guest?: boolean;
   score?: number;
   percentile?: number;
 }
@@ -40,6 +42,9 @@ const MINUTE = 60_000;
 const SAVE_GRACE_MS = 2 * MINUTE;
 /** Chapter test 05 is already half done when the demo opens. */
 const SEEDED_ATTEMPT_ID = 'att-ch-05';
+
+/** The real number is in the database: fn_guest_paper_limit(). */
+export const GUEST_LIMIT = 5;
 
 let store: Record<string, StoredAttempt> | null = null;
 
@@ -119,6 +124,11 @@ function isOpen(test: StudentTest): boolean {
   return test.status === 'live' || test.status === 'in-progress' || Date.parse(test.opensAt) <= Date.now() || openedEarly().includes(test.id);
 }
 
+/** How many different papers were started here without signing in. */
+export function guestPapersUsed(): number {
+  return new Set(Object.values(attempts()).filter((attempt) => attempt.guest).map((attempt) => attempt.testId)).size;
+}
+
 function maxMarks(paper: Paper): number {
   return paper.questions.reduce((sum, question) => sum + question.marking.correct, 0);
 }
@@ -136,7 +146,7 @@ export function syncTestStatuses(): void {
   }
 }
 
-export function briefFor(testId: string): TestBrief {
+export function briefFor(testId: string, guest: boolean): TestBrief {
   const test = testOrThrow(testId);
   const paper = paperOrThrow(testId);
   const own = Object.values(attempts()).find((attempt) => attempt.testId === testId);
@@ -156,7 +166,8 @@ export function briefFor(testId: string): TestBrief {
     warnOnTabSwitch: true,
     tabSwitchLimit: full ? 5 : 0,
     languages: paper.languages,
-    canStart: isOpen(test),
+    canStart: isOpen(test) && !(guest && test.seriesId !== PREVIOUS_YEAR_SERIES_ID),
+    reason: guest && test.seriesId !== PREVIOUS_YEAR_SERIES_ID ? 'not_entitled' : isOpen(test) ? 'ok' : 'not_open_yet',
     attemptId: own?.id ?? test.attemptId,
     finished: own?.submittedAt !== undefined || test.status === 'completed',
   };
@@ -170,7 +181,7 @@ export function openEarly(testId: string): void {
   if (!list.includes(testId)) writeJson(STORAGE_KEYS.mockOpenedTests, [...list, testId]);
 }
 
-export function startAttemptFor(testId: string, language: QuestionLanguage): string {
+export function startAttemptFor(testId: string, language: QuestionLanguage, guest: boolean): string {
   const test = testOrThrow(testId);
   paperOrThrow(testId);
 
@@ -180,6 +191,11 @@ export function startAttemptFor(testId: string, language: QuestionLanguage): str
     throw new ApiError(409, { code: 'ALREADY_SUBMITTED', message: 'You have already taken this test.' });
   }
   if (!isOpen(test)) throw new ApiError(403, { code: 'NOT_OPEN', message: 'This test has not opened yet.' });
+
+  if (guest && test.seriesId !== PREVIOUS_YEAR_SERIES_ID) throw new ApiError(403, { code: 'GUEST_NOT_ALLOWED', message: 'Sign in with Google to take this test.' });
+  if (guest && guestPapersUsed() >= GUEST_LIMIT) {
+    throw new ApiError(403, { code: 'GUEST_LIMIT_REACHED', message: 'You have used all your free papers. Sign in with Google to go on. It is free.' });
+  }
 
   const now = Date.now();
   const id = `att-${testId}-${now.toString(36)}`;
@@ -191,6 +207,7 @@ export function startAttemptFor(testId: string, language: QuestionLanguage): str
     deadlineAt: new Date(now + test.durationMinutes * MINUTE).toISOString(),
     answers: {},
     tabSwitchCount: 0,
+    ...(guest ? { guest } : {}),
   };
   persist();
   syncTestStatuses();

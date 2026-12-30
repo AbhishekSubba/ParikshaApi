@@ -1,11 +1,13 @@
 # Pariksha
 
-A test-series portal with a built-in CRM for coaching institutes in India. One institute is one tenant.
+A test-series portal for students all over India, with a built-in CRM for the team that runs it. There is one platform: every student sees every published test series.
+
+What changed when the app became one platform, and how to start it: [`docs/single-platform-report.md`](docs/single-platform-report.md).
 
 | Folder | What it is | Run it |
 | --- | --- | --- |
-| `CRMUI` | React 18 + TypeScript + Vite frontend. Uses mock data until the API is connected | `cd CRMUI`, `npm install`, `npm run dev` (http://localhost:5173) |
-| `CRMApi` | ASP.NET Core backend on .NET 10 (Dapper, PostgreSQL, Redis, Hangfire, SignalR) | `cd CRMApi`, `dotnet run` (https://localhost:7001/api/v1/health) |
+| `CRMUI` | React 18 + TypeScript + Vite frontend. Talks to the API by default, or runs on mock data | `cd CRMUI`, `npm install`, `npm run dev` (http://localhost:5173) |
+| `CRMApi` | ASP.NET Core backend on .NET 10 (Dapper, PostgreSQL, Redis, Hangfire, SignalR) | `cd CRMApi`, `dotnet run --project src/Pariksha.Api` (http://localhost:5001/swagger) |
 
 Each folder has its own README with the details.
 To point the frontend at the API, set `VITE_USE_MOCK_API=false` in `CRMUI/.env.local`.

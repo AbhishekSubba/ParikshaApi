@@ -61,8 +61,9 @@ export interface TestBrief {
   /** After this many warnings the test submits itself. 0 means never. */
   tabSwitchLimit: number;
   languages: QuestionLanguage[];
-  /** True once the window has opened. */
   canStart: boolean;
+  /** Why it cannot be started: not_open_yet, closed, not_entitled, limit_reached or no_questions. "ok" when it can. */
+  reason: string;
   /** The running attempt (to resume) or the finished one (to see the result). */
   attemptId?: Id;
   finished: boolean;

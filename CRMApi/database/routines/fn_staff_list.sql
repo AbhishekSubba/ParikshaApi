@@ -18,6 +18,6 @@ as $$
     left join staff_profiles sp on sp.user_id = u.id and sp.deleted_at is null
     where u.tenant_id = p_tenant_id
       and u.deleted_at is null
-      and u.role in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts')
+      and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
     order by lower(u.full_name), u.id
 $$;

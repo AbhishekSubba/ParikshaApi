@@ -36,19 +36,19 @@ public sealed class AdminResultsController : ApiControllerBase
     /// attempts again. Institute admins only. 404 QUESTION_NOT_FOUND, 409 QUESTION_NOT_LOCKED or KEY_UNCHANGED, 422 KEY_INVALID.
     /// </summary>
     [HttpPost("questions/{questionId:guid}/correct-key")]
-    [Authorize(Roles = Roles.InstituteAdmin)]
+    [Authorize(Roles = Roles.AdminList)]
     public async Task<IActionResult> CorrectKey(Guid questionId, [FromBody] CorrectKeyRequest request, CancellationToken cancellationToken) =>
         Respond(await _corrections.CorrectKeyAsync(questionId, request, cancellationToken));
 
     /// <summary>Scores every attempt of a test again with the key as it is now. 404 TEST_NOT_FOUND.</summary>
     [HttpPost("tests/{testId:guid}/rescore")]
-    [Authorize(Policy = Permissions.PublishTests)]
+    [Authorize(Roles = Roles.AdminList)]
     public async Task<IActionResult> Rescore(Guid testId, CancellationToken cancellationToken) =>
         Respond(await _corrections.RescoreTestAsync(testId, cancellationToken));
 
     /// <summary>Lets students see the results of a test whose policy holds them back. 404 TEST_NOT_FOUND, 409 TEST_NOT_ENDED.</summary>
     [HttpPost("tests/{testId:guid}/publish-results")]
-    [Authorize(Policy = Permissions.PublishTests)]
+    [Authorize(Roles = Roles.AdminList)]
     public async Task<IActionResult> PublishResults(Guid testId, CancellationToken cancellationToken) =>
         Respond(await _corrections.PublishResultsAsync(testId, cancellationToken));
 }

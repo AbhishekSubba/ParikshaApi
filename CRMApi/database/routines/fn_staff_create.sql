@@ -22,7 +22,7 @@ language plpgsql
 as $$
 #variable_conflict use_column
 begin
-    if p_role not in ('InstituteAdmin', 'Teacher', 'Counsellor', 'Accounts') then
+    if p_role not in ('Admin', 'Teacher', 'Counsellor', 'Accounts') then
         raise exception 'invalid_staff_role' using errcode = 'PK003';
     end if;
 

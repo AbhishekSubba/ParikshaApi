@@ -8,9 +8,9 @@ using Pariksha.Domain.Identity;
 
 namespace Pariksha.Api.Controllers;
 
-/// <summary>A student sitting a test: the instructions, starting, answering and submitting.</summary>
+/// <summary>Sitting a test: the instructions, starting, answering and submitting. For students, and for visitors taking previous-year papers.</summary>
 [Route("api/v1")]
-[Authorize(Roles = Roles.Student)]
+[Authorize(Roles = Roles.TestTakerList)]
 [EnableRateLimiting(RateLimitPolicies.Attempt)]
 public sealed class AttemptsController : ApiControllerBase
 {
@@ -30,7 +30,7 @@ public sealed class AttemptsController : ApiControllerBase
         Respond(await _attempts.GetBriefAsync(testId, cancellationToken));
 
     /// <summary>
-    /// Starts the clock, or returns the attempt that is running. 403 NOT_OPEN, TEST_CLOSED or NOT_ENTITLED, 409 ALREADY_SUBMITTED
+    /// Starts the clock, or returns the attempt that is running. 403 NOT_OPEN, TEST_CLOSED, NOT_ENTITLED or GUEST_LIMIT_REACHED, 409 ALREADY_SUBMITTED
     /// or TEST_EMPTY.
     /// </summary>
     [HttpPost("tests/{testId:guid}/attempts")]

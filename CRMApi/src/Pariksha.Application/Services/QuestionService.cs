@@ -6,6 +6,7 @@ using Pariksha.Application.Imports;
 using Pariksha.Application.Mapping;
 using Pariksha.Application.Validators;
 using Pariksha.Domain.Content;
+using Pariksha.Domain.Identity;
 
 namespace Pariksha.Application.Services;
 
@@ -155,6 +156,12 @@ public sealed class QuestionService : IQuestionService
             {
                 return Errors.SubjectNotAllowed;
             }
+        }
+
+        // What an Admin checked is what students get, so a teacher cannot change a question behind an approved test.
+        if (_currentUser.Role == Roles.Teacher && await _questions.IsInCheckedTestAsync(tenantId, id, cancellationToken))
+        {
+            return Errors.QuestionInCheckedTest;
         }
 
         var write = prepared.Value.Write;

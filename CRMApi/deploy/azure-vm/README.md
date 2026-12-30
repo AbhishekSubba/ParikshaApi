@@ -60,9 +60,9 @@ Not in the table: traffic out of Azure (the first 100 GB a month is free, then $
 
 ## 1. Read this first
 
-1. **Nobody can sign in on a live deployment yet.** The React app's Google sign-in button is not built: the app sends a placeholder to `/auth/google`. In Production the API does not offer the development login (it exists only when `ASPNETCORE_ENVIRONMENT=Development`, which you must never run on the internet). You can finish this guide and see the API, the database and the pages working, but real sign-in needs the Google button first. Google may also refuse an `azurewebsites.net` address, so plan to use a domain of your own (part 15).
-2. **One React build serves one institute.** `VITE_TENANT_SLUG` is written into the build. Picking the institute from the web address is not built yet.
-3. **A classroom behind one internet address will hit the sign-in limit.** The API allows 20 sign-ins, refreshes and sign-outs per minute from one address, so 100 students in one room take about five minutes to sign in. Worse, when the app asks for a new token and the API answers "too many requests", the app treats that like a rejected login and signs the student out, which could happen in the middle of an exam. I found this in the code and have not fixed it yet. Fix it before a real test with a full class.
+1. **Set up Google sign-in.** The React app has a Google sign-in button, shown when it is built with `VITE_GOOGLE_CLIENT_ID`. It has not been tried with a real client id yet, so test it first. In Production the API does not offer the development login, and you must never run Development on the internet. Google may refuse an `azurewebsites.net` address, so plan to use a domain of your own (part 15).
+2. **There is one platform.** The API makes its row in the database on the first start. The first person who can sign in as staff is `Seed__SuperAdminEmail`.
+3. **A classroom behind one internet address will hit the sign-in limit.** The API allows 20 sign-ins, refreshes and sign-outs per minute from one address, so 100 students in one room take about five minutes to sign in. The app no longer signs anyone out when it gets "too many requests", but raise the limit before a real test with a full class.
 4. **Start with one API instance.** Redis is off in this setup. Two or more API instances need Redis first (see "Later").
 5. **You look after the database.** A VM does not patch itself, back itself up or grow its own disk. Parts 10 and 17 cover that. Managed PostgreSQL does these for you, at a higher price per month.
 6. **What I tested and what I did not.** I ran the PostgreSQL steps (a data folder of its own, the tuning file, the access rule, and the four SQL scripts, which gave 214 functions and 9 procedures) on a local PostgreSQL 16. I checked the workflow files for syntax. I could not run the `az` commands, the formatting of the data disk, pgBackRest, the virtual network link, the Dockerfile or the nginx file, so the first run may need a small fix. If a command fails, paste its error to me.
@@ -316,14 +316,13 @@ The connection is encrypted with the certificate Ubuntu makes for the machine. I
 
 ## 9. Create the database and run the SQL scripts
 
-All the SQL lives in `CRMApi/database/`. You run four files, in this order, on the VM:
+All the SQL lives in `CRMApi/database/`. You run three files, in this order, on the VM:
 
 | Step | File | Run as | What it does |
 |---|---|---|---|
 | 1 | `01_roles_and_schema.sql` | `postgres` (the superuser) | Makes the two logins `pariksha_migrator` (owns the tables, you use it) and `pariksha_app` (the API uses it) |
 | 2 | `02_tables.sql` | `pariksha_migrator` | The tables. Once, on the empty database. |
 | 3 | `03_routines.sql` | `pariksha_migrator` | The stored functions and procedures. Safe to run again whenever a routine changes. |
-| 4 | `hosted/04_first_institute.sql` | `pariksha_migrator` | The first institute and its admin |
 
 The API never changes the database by itself. At start-up it only checks that these scripts were run, and it stops with a clear message if they were not.
 
@@ -333,7 +332,7 @@ In PowerShell on your PC (use the VM's address, and keep the colon at the end):
 
 ```powershell
 cd C:\workspace\ExamsApp\CRMApi\database
-scp -i $HOME\.ssh\pariksha_vm 01_roles_and_schema.sql 02_tables.sql 03_routines.sql hosted\04_first_institute.sql azureuser@YOUR_VM_ADDRESS:
+scp -i $HOME\.ssh\pariksha_vm 01_roles_and_schema.sql 02_tables.sql 03_routines.sql azureuser@YOUR_VM_ADDRESS:
 ```
 
 On the VM:
@@ -373,22 +372,11 @@ $M -f ~/sql/03_routines.sql > /dev/null && echo "step 3 done"
 $M -Atc "select count(*) filter (where prokind='f') || ' functions, ' || count(*) filter (where prokind='p') || ' procedures' from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (proname like 'fn\_%' or proname like 'sp\_%')"
 ```
 
-The last line should print `214 functions, 9 procedures` (223 in all; the number grows when I add routines). The `read` line asks for the password without showing it and keeps it out of the shell history.
+The last line should print `228 functions, 9 procedures` (237 in all; the number grows when I add routines). The `read` line asks for the password without showing it and keeps it out of the shell history.
 
-### 9.4 Step 4: the first institute
+### 9.4 No step 4 any more
 
-```bash
-nano ~/sql/04_first_institute.sql
-```
-
-Near the top, change the ten `CHANGE_ME` values (keep the quotes): `v_slug` (the institute's short name, for example `sharma-classes`: lower case, digits and hyphens, 3 to 40 characters), `v_name`, `v_legal_name`, `v_admin_name`, `v_admin_email` (the Google account the institute's admin will sign in with, not the same as your platform-owner email), `v_contact_email`, `v_address_line1`, `v_city`, `v_state_code` (the two-digit GST state code, with the leading zero, such as `27` for Maharashtra), and `v_pincode`. Save with Ctrl+O, Enter, Ctrl+X. **Write the slug down**: the React app needs it in part 13.
-
-```bash
-$M -f ~/sql/04_first_institute.sql
-$M -Atc "select slug, status from tenants"
-```
-
-You should see a notice saying the institute was created, and then its slug with `active`. Running the file a second time for the same slug or email stops with the message "That slug or admin email is already in use" and changes nothing.
+The API makes the platform's row by itself when it starts for the first time.
 
 ### 9.5 Check the API's login, then clean up
 
@@ -397,7 +385,7 @@ unset PGPASSWORD
 read -rs -p "pariksha_app password: " PGPASSWORD; echo; export PGPASSWORD
 psql "host=127.0.0.1 user=pariksha_app dbname=pariksha sslmode=require" -Atc "select fn_db_ping()"
 unset PGPASSWORD
-shred -u ~/sql/01_roles_and_schema.sql ~/sql/04_first_institute.sql
+shred -u ~/sql/01_roles_and_schema.sql
 ```
 
 The first command should print `1`. The last line deletes the two files that now hold passwords and personal details. Keep `02_tables.sql` and `03_routines.sql` if you like: they hold none.
@@ -672,7 +660,7 @@ In GitHub, open your repository > **Settings > Secrets and variables > Actions**
 | Secrets | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | the echo lines above |
 | Variables | `ACR_NAME`, `API_APP_NAME`, `UI_APP_NAME` | the echo lines above |
 | Variables | `VITE_API_BASE_URL` | the echo line above |
-| Variables | `VITE_TENANT_SLUG` | the slug you chose in part 9.4 |
+| Variables | `VITE_GOOGLE_CLIENT_ID` | your Google client id, the same as `Google__ClientId` in the API |
 
 The two `VITE_` values are written into the web app's JavaScript when it is built, which anyone can read in the browser, so they are variables and not secrets. Nothing secret ever goes into the React app.
 

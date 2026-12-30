@@ -98,8 +98,8 @@ begin
   insert into fee_instalments (tenant_id, plan_id, no, amount, due_on, paid_amount) values (ta, p, 1, 10000, date '2026-11-01', 10000);
 
   -- The batch series is "JEE Batch Series", so Anita, Bharat and Farid hold it. A test of it opens in three days.
-  insert into tests (tenant_id, series_id, exam_id, name, duration_minutes, status, opens_at)
-  select ta, sp, x.id, 'WA Mock 1', 180, 'scheduled', now() + interval '3 days' from exams x where x.code = 'jee-main';
+  insert into tests (tenant_id, series_id, exam_id, name, duration_minutes, status, opens_at, review_status)
+  select ta, sp, x.id, 'WA Mock 1', 180, 'scheduled', now() + interval '3 days', 'approved' from exams x where x.code = 'jee-main';
   assert (select count(*) from series_subscriptions where series_id = sp and student_id in (a,b,f) and status = 'active') = 3;
 end $$;
 

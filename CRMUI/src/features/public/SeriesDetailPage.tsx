@@ -48,13 +48,16 @@ function SeriesBody({ series }: { series: TestSeriesDetail }) {
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="primary">{t(`exam.family.${family}`)}</Badge>
+          <Badge tone={series.kind === 'previous-year' ? 'success' : 'neutral'}>{t(`public.series.kind.${series.kind}`)}</Badge>
           <span className="text-sm text-muted-foreground">{languages}</span>
         </div>
         <h1 className="text-3xl font-bold leading-tight">{series.name}</h1>
         <p className="max-w-2xl text-base text-muted-foreground">{series.tagline}</p>
-        <p className="tabular text-sm text-muted-foreground">
-          {t('public.seriesDetail.enrolled', { count: series.enrolled, formattedCount: formatNumber(series.enrolled) })}
-        </p>
+        {series.kind === 'previous-year' ? null : (
+          <p className="tabular text-sm text-muted-foreground">
+            {t('public.seriesDetail.enrolled', { count: series.enrolled, formattedCount: formatNumber(series.enrolled) })}
+          </p>
+        )}
       </header>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
@@ -86,9 +89,9 @@ function SeriesBody({ series }: { series: TestSeriesDetail }) {
             </ul>
           </Card>
 
-          <TestPreviewList tests={series.tests} />
+          <TestPreviewList tests={series.tests} openToVisitors={series.kind === 'previous-year'} />
           <ExamPattern exam={series.exam} />
-          <SeriesFaq />
+          {series.kind === 'previous-year' ? null : <SeriesFaq />}
         </div>
       </div>
     </div>

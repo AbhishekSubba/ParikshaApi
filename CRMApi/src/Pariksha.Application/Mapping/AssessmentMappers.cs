@@ -63,6 +63,7 @@ public static class AssessmentMappers
         AddedQuestions = row.AddedQuestions,
         Registered = row.Registered,
         UpdatedBy = row.UpdatedByName ?? string.Empty,
+        ReviewStatus = row.ReviewStatus,
     };
 
     public static QuestionListItemDto ToListItem(this TestQuestionRecord question) => new()
@@ -85,7 +86,8 @@ public static class AssessmentMappers
         this TestRecord test,
         IReadOnlyList<TestSectionRecord> sections,
         IReadOnlyList<TestQuestionRecord> questions,
-        IReadOnlyList<Guid> batchIds)
+        IReadOnlyList<Guid> batchIds,
+        bool canEdit)
     {
         var pattern = ExamPatterns.Find(test.ExamCode);
 
@@ -140,6 +142,11 @@ public static class AssessmentMappers
             MaxAttempts = test.MaxAttempts,
             ResultsPolicy = test.ResultsPolicy,
             BatchIds = batchIds,
+            ReviewStatus = test.ReviewStatus,
+            ReviewNote = test.ReviewNote,
+            ReviewedBy = test.ReviewedByName ?? string.Empty,
+            SubmittedAt = test.SubmittedAt,
+            CanEdit = canEdit,
         };
     }
 
@@ -151,6 +158,7 @@ public static class AssessmentMappers
         Slug = series.Slug,
         Name = series.Name,
         Exam = series.ExamCode,
+        Kind = series.Kind,
         Tagline = series.Tagline,
         TestCount = series.TestCount,
         FreeTestCount = series.FreeTestCount,
@@ -172,6 +180,7 @@ public static class AssessmentMappers
         Slug = series.Slug,
         Name = series.Name,
         Exam = series.ExamCode,
+        Kind = series.Kind,
         Tagline = series.Tagline,
         TestCount = series.TestCount,
         FreeTestCount = series.FreeTestCount,
@@ -194,6 +203,7 @@ public static class AssessmentMappers
         Slug = series.Slug,
         Name = series.Name,
         Exam = series.ExamCode,
+        Kind = series.Kind,
         Tagline = series.Tagline,
         TestCount = series.TestCount,
         FreeTestCount = series.FreeTestCount,
@@ -217,8 +227,9 @@ public static class AssessmentMappers
                 Id = test.Id,
                 Name = test.Name,
                 Kind = test.Kind,
-                IsFree = index < series.FreeTestCount,
+                IsFree = series.Kind == SeriesKinds.PreviousYear || index < series.FreeTestCount,
                 OpensAt = test.OpensAt!.Value,
+                ClosesAt = test.ClosesAt,
                 QuestionCount = test.QuestionCount,
                 DurationMinutes = test.DurationMinutes,
             })
@@ -230,6 +241,7 @@ public static class AssessmentMappers
         Id = option.Id,
         Name = option.Name,
         Exam = option.ExamCode,
+        Kind = option.Kind,
     };
 
     public static AdminSeriesSummaryDto ToDto(this SeriesSummaryRecord summary) => new()
