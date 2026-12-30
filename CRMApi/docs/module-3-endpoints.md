@@ -157,7 +157,7 @@ Turn Hangfire off for one copy of the API with `Hangfire__Enabled=false`.
 
 ## Where this differs from the React mock
 
-- `closesAt`, `kind`, `accessMode`, `maxAttempts`, `resultsPolicy`, `batchIds` and `endAtWindowClose` are new and optional.
+- `closesAt`, `kind`, `accessMode`, `maxAttempts`, `resultsPolicy`, `batchIds` and `endAtWindowClose` are new and optional. A batch in `batchIds` has to be one of the institute's: anything else is a `422` on `batchIds`. A batch deleted later may stay on a test that already has it.
 - A series now has a `slug` (its public address), `testSummary` and `languages`, worked out from its tests.
 - The mock let a test be saved with a duration under 5 minutes as a draft; so does the API. Scheduling needs 5.
 - Test ids are GUIDs. `seriesId` in a draft is `""` until one is chosen.

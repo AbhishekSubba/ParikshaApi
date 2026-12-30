@@ -78,7 +78,7 @@ public interface ITestRepository
     /// <summary>The questions of the institute among these ids. An id that is not found is left out.</summary>
     Task<IReadOnlyList<QuestionInfo>> GetQuestionInfoAsync(Guid tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
-    /// <summary>Fails with TEST_NOT_FOUND, TEST_LOCKED or a validation error on exam.</summary>
+    /// <summary>Fails with TEST_NOT_FOUND, TEST_LOCKED or a validation error on exam or batchIds.</summary>
     Task<Result> SaveAsync(Guid tenantId, Guid userId, TestWrite test, CancellationToken cancellationToken);
 
     /// <summary>

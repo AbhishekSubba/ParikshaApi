@@ -131,6 +131,43 @@ begin
     assert (select count(*) from fn_tests_batch_ids(ta,t1)) = 2, 'batch ids are distinct';
     perform fn_tests_save(ta,u,t1,false,s1,'jee-main','JEE Main 2027 · Full Test 01','full',180,4,16,'draft',null,null,false,'series',array['en','hi'],'overall',true,true,true,3,true,false,1,'immediate',sections,null);
     assert (select count(*) from fn_tests_batch_ids(ta,t1)) = 0, 'a save with no batches clears them';
+
+    -- only batches of this institute: not one of another institute, not an unknown one, not a deleted one
+    declare
+      b3 uuid := '00000000-0000-7000-8000-0000000000d3'; b4 uuid := '00000000-0000-7000-8000-0000000000d4';
+      tb uuid := '00000000-0000-7000-8000-0000000000a2'; bad uuid; refused integer := 0;
+    begin
+      assert fn_batches_create(ta,b4,u,'Test batch gone','jee','','',30,0,current_date,null) = 'ok';
+      perform fn_tests_save(ta,u,t1,false,s1,'jee-main','JEE Main 2027 · Full Test 01','full',180,4,16,'draft',null,null,false,'batches',array['en','hi'],'overall',true,true,true,3,true,false,1,'immediate',sections,array[b1,b4]);
+      update batches set deleted_at = now() where id = b4;
+      perform fn_tests_save(ta,u,t1,false,s1,'jee-main','JEE Main 2027 · Full Test 01','full',180,4,16,'draft',null,null,false,'batches',array['en','hi'],'overall',true,true,true,3,true,false,1,'immediate',sections,array[b1,b4]);
+      assert (select count(*) from fn_tests_batch_ids(ta,t1)) = 2, 'a batch deleted later does not stop the test from being saved';
+      perform fn_tests_save(ta,u,t1,false,s1,'jee-main','JEE Main 2027 · Full Test 01','full',180,4,16,'draft',null,null,false,'batches',array['en','hi'],'overall',true,true,true,3,true,false,1,'immediate',sections,array[b1]);
+
+      perform set_config('app.tenant_id', tb::text, true);
+      insert into batches (id, tenant_id, name, family, seats, fee_per_student, starts_on) values (b3, tb, 'Batch of the other institute', 'jee', 10, 0, current_date);
+      perform set_config('app.tenant_id', ta::text, true);
+      foreach bad in array array[b3, b4, gen_random_uuid()] loop
+        begin
+          perform fn_tests_save(ta,u,t1,false,s1,'jee-main','Must not be saved','full',180,4,16,'draft',null,null,false,'batches',array['en','hi'],'overall',true,true,true,3,true,false,1,'immediate',sections,array[b1,bad]);
+        exception when sqlstate 'PK022' then refused := refused + 1; end;
+      end loop;
+      -- also in a call that sees every institute, where row-level security does not help
+      perform set_config('app.platform', 'on', true);
+      begin
+        perform fn_tests_save(ta,u,t1,false,s1,'jee-main','Must not be saved','full',180,4,16,'draft',null,null,false,'batches',array['en','hi'],'overall',true,true,true,3,true,false,1,'immediate',sections,array[b3]);
+      exception when sqlstate 'PK022' then refused := refused + 1; end;
+      perform set_config('app.platform', 'off', true);
+      assert refused = 4, 'batches refused: ' || refused;
+      assert (select name from fn_tests_get(ta,t1)) <> 'Must not be saved', 'nothing of a refused save stays';
+      assert (select array_agg(batch_id) from fn_tests_batch_ids(ta,t1)) = array[b1];
+
+      perform set_config('app.tenant_id', tb::text, true);
+      delete from test_batches where batch_id = b3;
+      update batches set deleted_at = now() where id = b3;
+      perform set_config('app.tenant_id', ta::text, true);
+      perform fn_tests_save(ta,u,t1,false,s1,'jee-main','JEE Main 2027 · Full Test 01','full',180,4,16,'draft',null,null,false,'series',array['en','hi'],'overall',true,true,true,3,true,false,1,'immediate',sections,null);
+    end;
     assert (select count(*) from fn_tests_batch_ids('00000000-0000-7000-8000-0000000000a2',t1)) = 0;
   end;
 

@@ -92,8 +92,7 @@ public sealed class QuestionService : IQuestionService
             return Errors.TenantRequired;
         }
 
-        var record = await _questions.GetAsync(tenantId, id, cancellationToken);
-        return record is null ? Errors.QuestionNotFound : record.ToDto();
+        return await LoadAsync(tenantId, id, replaces: null, cancellationToken);
     }
 
     // ------------------------------------------------------------------ Writing
@@ -352,7 +351,13 @@ public sealed class QuestionService : IQuestionService
     private async Task<Result<QuestionDetailDto>> LoadAsync(Guid tenantId, Guid id, Guid? replaces, CancellationToken cancellationToken)
     {
         var record = await _questions.GetAsync(tenantId, id, cancellationToken);
-        return record is null ? Errors.QuestionNotFound : record.ToDto(replaces);
+        if (record is null)
+        {
+            return Errors.QuestionNotFound;
+        }
+
+        var usage = await _questions.GetUsageAsync(tenantId, id, cancellationToken);
+        return record.ToDto(replaces, usage is { IsLocked: true });
     }
 
     /// <summary>A limited teacher may only change questions in their own subjects, and move them only to their own subjects.</summary>

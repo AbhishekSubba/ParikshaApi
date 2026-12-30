@@ -138,6 +138,10 @@ public sealed class TestRepository : ITestRepository
         {
             return Errors.ValidationField("exam", "Choose an exam: JEE Main, JEE Advanced, NEET UG, UPSC Prelims, SSC CGL or Bank PO.");
         }
+        catch (PostgresException exception) when (PostgresErrors.IsUnknownBatch(exception))
+        {
+            return Errors.ValidationField("batchIds", "We could not find one of these batches. Choose the batches again.");
+        }
     }
 
     public async Task<Result> AddQuestionsAsync(

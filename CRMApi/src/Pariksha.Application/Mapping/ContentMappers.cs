@@ -40,7 +40,7 @@ public static class ContentMappers
         Archived = counts.Archived,
     };
 
-    public static QuestionDetailDto ToDto(this QuestionRecord record, Guid? replaces = null)
+    public static QuestionDetailDto ToDto(this QuestionRecord record, Guid? replaces = null, bool answered = false)
     {
         var options = ParseOptions(record.Options);
 
@@ -73,6 +73,7 @@ public static class ContentMappers
             MarksToAll = record.MarksToAll,
             Status = record.Status,
             UsedInTests = record.UsedInTests,
+            Answered = answered,
             UpdatedAt = record.UpdatedOn,
             CreatedBy = record.CreatedByName,
             Replaces = replaces,

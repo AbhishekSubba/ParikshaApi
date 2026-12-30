@@ -126,6 +126,13 @@ public sealed record QuestionDetailDto
 
     public string Status { get; init; } = string.Empty;
     public int UsedInTests { get; init; }
+
+    /// <summary>
+    /// Students have attempted a test with this question, so its answer is locked. Saving another answer makes a new question; an Admin
+    /// can correct the answer of this one with correct-key.
+    /// </summary>
+    public bool Answered { get; init; }
+
     public DateOnly UpdatedAt { get; init; }
     public string CreatedBy { get; init; } = string.Empty;
 

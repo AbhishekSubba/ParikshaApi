@@ -9094,7 +9094,8 @@ $$;
 -- p_review_status is where the test stands in the checking (see fn_tests_review). Null means draft for a new test and no change for an
 -- existing one. The table refuses a scheduled test that is not approved.
 -- p_exam_year and p_paper_no say which earlier paper the test was made from. They are saved as given: null means none.
--- Returns false for an unknown test. Raises PK020 when the test has opened.
+-- Returns false for an unknown test. Raises PK020 when the test has opened, and PK022 for a batch that is
+-- not one of this institute's. A batch deleted later may stay on a test that already has it.
 do $$ begin perform app_drop_routine('fn_tests_save'); end $$;
 
 create function fn_tests_save(
@@ -9223,6 +9224,18 @@ begin
         from jsonb_array_elements_text(coalesce(v_section.question_ids, '[]'::jsonb)) with ordinality as e(val, ord)
         join questions q on q.id = e.val::uuid and q.tenant_id = p_tenant_id and q.deleted_at is null;
     end loop;
+
+    -- The foreign key alone would take a batch of any institute.
+    if exists (select 1
+               from unnest(coalesce(p_batch_ids, array[]::uuid[])) as sent(batch_id)
+               where not exists (select 1
+                                 from batches b
+                                 where b.id = sent.batch_id
+                                   and b.tenant_id = p_tenant_id
+                                   and (b.deleted_at is null
+                                        or exists (select 1 from test_batches tb where tb.test_id = p_id and tb.batch_id = b.id)))) then
+        raise exception 'unknown_batch' using errcode = 'PK022';
+    end if;
 
     delete from test_batches where test_id = p_id;
     insert into test_batches (tenant_id, test_id, batch_id)

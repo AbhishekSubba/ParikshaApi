@@ -465,6 +465,16 @@ public sealed class QuestionServiceTests
     }
 
     [Fact]
+    public async Task The_editor_is_told_when_students_have_answered_the_question()
+    {
+        var id = SavedWithOtherAnswers();
+        Assert.False((await _service.GetAsync(id, CancellationToken.None)).Value.Answered);
+
+        UsedByAttempts();
+        Assert.True((await _service.GetAsync(id, CancellationToken.None)).Value.Answered);
+    }
+
+    [Fact]
     public async Task Another_accepted_answer_on_an_attempted_question_makes_a_new_question()
     {
         UsedByAttempts();

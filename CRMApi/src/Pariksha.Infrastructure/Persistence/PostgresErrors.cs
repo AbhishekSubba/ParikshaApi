@@ -19,6 +19,9 @@ internal static class PostgresErrors
     /// <summary>Raised when an exam code is not one of the exams in the database.</summary>
     public const string UnknownExam = "PK021";
 
+    /// <summary>Raised when a test is opened to a batch that is not one of the institute's.</summary>
+    public const string UnknownBatch = "PK022";
+
     public static bool IsUnique(PostgresException exception, string constraintName) =>
         exception.SqlState == PostgresErrorCodes.UniqueViolation && exception.ConstraintName == constraintName;
 
@@ -31,6 +34,8 @@ internal static class PostgresErrors
     public static bool IsTestLocked(PostgresException exception) => exception.SqlState == TestLocked;
 
     public static bool IsUnknownExam(PostgresException exception) => exception.SqlState == UnknownExam;
+
+    public static bool IsUnknownBatch(PostgresException exception) => exception.SqlState == UnknownBatch;
 
     /// <summary>A value the table's check constraint does not allow.</summary>
     public static bool IsCheckViolation(PostgresException exception) => exception.SqlState == PostgresErrorCodes.CheckViolation;
