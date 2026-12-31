@@ -35,7 +35,7 @@ public static class PricingPlans
             Id = "plan-all-access",
             Name = "All-access",
             Tag = "Best value",
-            Summary = "Every test series on Pariksha for a full year.",
+            Summary = "Every test series on Pariksha4U for a full year.",
             Price = 7999,
             PriceNote = "for 12 months",
             Highlighted = true,
