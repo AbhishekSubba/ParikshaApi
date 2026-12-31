@@ -11,7 +11,7 @@ internal static class PlatformDefaults
     public static NewPlatform New() => new(
         Id: Guid.CreateVersion7(),
         Slug: "pariksha",
-        Name: "Pariksha",
+        Name: "Pariksha4U",
         LegalName: "Pariksha",
         ContactEmail: "contact@example.com",
         AddressLine1: "Address not set",

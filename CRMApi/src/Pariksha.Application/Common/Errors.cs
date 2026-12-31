@@ -26,7 +26,7 @@ public static class Errors
         new("ACCOUNT_DISABLED", "This account has been disabled. Write to support for help.", ErrorType.Forbidden);
 
     public static Error InstituteSuspended { get; } =
-        new("PLATFORM_SUSPENDED", "Pariksha is not open right now. Please try again later.", ErrorType.Forbidden);
+        new("PLATFORM_SUSPENDED", "Pariksha4U is not open right now. Please try again later.", ErrorType.Forbidden);
 
     public static Error InvalidRefreshToken { get; } =
         new("INVALID_REFRESH_TOKEN", "Your session has ended. Please sign in again.", ErrorType.Unauthorized);

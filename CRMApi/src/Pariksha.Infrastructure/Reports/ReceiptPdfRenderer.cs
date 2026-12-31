@@ -54,7 +54,7 @@ public sealed class ReceiptPdfRenderer : IReceiptPdfRenderer
         {
             Title = $"{title} {receipt.Number}",
             Author = receipt.Seller.Name,
-            Creator = "Pariksha",
+            Creator = "Pariksha4U",
         });
 
         return document.GeneratePdf();
