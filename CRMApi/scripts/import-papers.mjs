@@ -53,13 +53,16 @@ const answerText = (paper, { keys, numeric }) => (numeric ? numberText(numeric) 
 // What the answer rests on, said to the student as it is.
 const SOURCES = {
   official: (answer) => `Official answer: ${answer}. The official paper has no worked solution.`,
+  'provisional-final': (answer) => `Answer in NTA's key, titled "Provisional Final Key": ${answer}. The official paper has no worked solution.`,
   provisional: (answer) => `Answer in the provisional official key: ${answer}. The final key may differ. The official paper has no worked solution.`,
   coaching: (answer) => `Answer: ${answer}. It comes from a coaching institute's key, not from an official one.`,
+  corrected: (answer, key) => `Answer: ${answer}. A coaching institute's key gives ${key}, but working the question out shows that this is wrong. There is no official key to compare with.`,
+  both: (answer, key) => `Answer: ${answer}. Both are right as the question is printed. A coaching institute's key gives only ${key}. There is no official key to compare with.`,
 };
 function solutionOf(paper, question) {
   if (question.marksToAll) return '<p>The official key gives everyone full marks for this question.</p>';
   const answer = [question, ...question.alternates].map((item) => answerText(paper, item)).join(' or ');
-  return `<p>${SOURCES[paper.source ?? 'official'](answer)}</p>`;
+  return `<p>${SOURCES[question.source ?? paper.source ?? 'official'](answer, question.keyAnswer && optionText(paper, question.keyAnswer))}</p>`;
 }
 const marking = ([correct, wrong]) => ({ correct, wrong });
 function inputOf(paper, question) {
