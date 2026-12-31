@@ -1,4 +1,4 @@
--- Deletes the oldest audit rows that are older than p_before, at most p_limit at a time, for every institute.
+-- Deletes the oldest audit rows that are older than p_before, at most p_limit at a time.
 -- Only the platform scope may delete (the table's delete policy). Returns how many rows went; the job calls again while it is the limit.
 select app_drop_routine('fn_audit_cleanup');
 

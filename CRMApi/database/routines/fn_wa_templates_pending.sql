@@ -1,4 +1,4 @@
--- The templates that wait for WhatsApp's answer, for every institute, the oldest first. Run by the review job as the platform.
+-- The templates that wait for WhatsApp's answer, the oldest first. Run by the review job as the platform.
 select app_drop_routine('fn_wa_templates_pending');
 
 create function fn_wa_templates_pending(p_limit integer)

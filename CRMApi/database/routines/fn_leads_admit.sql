@@ -1,8 +1,8 @@
 -- Admits a lead: the student gets an account that signs in with the lead's Gmail, joins the batch (when one is given),
 -- and gets a fee plan from the quote. p_schedule is the plan: [{"no":1,"amount":30000,"due_on":"2026-12-05"}, ...]; the
 -- parts must add up to the fee after the scholarship. Returns one row:
---   ok (student_id is set) | not_found | already_admitted | no_email | email_taken (the Gmail belongs to another institute
---   or to staff) | has_plan (that student already has a fee plan) | schedule_mismatch | batch_not_found | batch_full
+--   ok (student_id is set) | not_found | already_admitted | no_email | email_taken (the Gmail belongs
+--   to staff) | has_plan (that student already has a fee plan) | schedule_mismatch | batch_not_found | batch_full
 -- Nothing is saved unless the answer is ok.
 select app_drop_routine('fn_leads_admit');
 
@@ -86,7 +86,7 @@ begin
     end if;
 
     if v_user_id is null then
-        -- Another institute's account is invisible from here, so the unique index on the Gmail is what finds it.
+        -- Somebody may sign up with the same Gmail at this moment. The unique index on it is what finds that.
         begin
             perform fn_students_create(v_student, v_lead.email, v_lead.email_key, v_lead.name, v_lead.phone, nullif(v_lead.city, ''));
         exception

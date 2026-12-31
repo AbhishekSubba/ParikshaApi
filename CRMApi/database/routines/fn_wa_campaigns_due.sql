@@ -1,4 +1,4 @@
--- The campaigns whose time has come, for every institute, oldest first. Run by the worker as the platform.
+-- The campaigns whose time has come, oldest first. Run by the worker as the platform.
 select app_drop_routine('fn_wa_campaigns_due');
 
 create function fn_wa_campaigns_due(p_limit integer)

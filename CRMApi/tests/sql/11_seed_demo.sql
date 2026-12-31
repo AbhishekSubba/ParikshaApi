@@ -13,6 +13,16 @@ declare
   opts jsonb := '[{"key":"A","html":"<p>one</p>","correct":false,"ord":1},{"key":"B","html":"<p>two</p>","correct":true,"ord":2},{"key":"C","html":"<p>three</p>","correct":false,"ord":3},{"key":"D","html":"<p>four</p>","correct":false,"ord":4}]';
 begin
   perform set_config('app.platform', 'on', true);
+  -- a platform row without subjects gets them when the API starts (the block is undone)
+  begin
+    call sp_taxonomy_backfill();
+    assert (select count(*) from subjects) = 0, 'no platform, no subjects';
+    insert into platform_profile (slug, name, legal_name, contact_email, address_line1, city, state_code, pincode) values ('bare', 'Bare', 'Bare', 'b@b.in', '1', 'Delhi', '07', '110001');
+    call sp_taxonomy_backfill();
+    assert (select count(*) from subjects) = 19, 'backfilled: ' || (select count(*) from subjects);
+    raise exception 'undo' using errcode = 'P0001';
+  exception when raise_exception then null;
+  end;
   perform 1 from fn_platform_ensure(tc,'demo-test','Demo Test','Demo Test Pvt','i@d.in','1 Rd','Pune','27','411001');
   assert (select code from fn_seed_demo_data(gen_random_uuid(), current_date)) = 'no_staff', 'without staff nothing is made';
   perform fn_staff_create(adm,'demo.admin@example.com','demo.admin@example.com','Demo Admin','Admin','All');
@@ -99,6 +109,14 @@ begin
   select * into r from fn_seed_demo_data(adm, (now() at time zone 'Asia/Kolkata')::date + 27);
   assert r.code = 'already_seeded', 'a later day changes nothing either';
   assert (select count(*) from whatsapp_templates where name = 'Fee reminder') <= 1;
+end $$;
+
+\echo '=== 11.4 the previous-year papers'
+do $$
+begin
+  assert fn_seed_demo_previous_year('00000000-0000-7000-8000-00000000d3b3', now()) >= 0;
+  assert not exists (select 1 from test_series where kind = 'previous-year' and price <> 0);
+  assert fn_seed_demo_previous_year('00000000-0000-7000-8000-00000000d3b3', now()) = 0, 'a second call makes nothing';
 end $$;
 
 \echo 'SEED OK'

@@ -1,4 +1,4 @@
--- Takes up to p_limit queued messages whose time has come, for every institute, and marks them as being sent by p_worker.
+-- Takes up to p_limit queued messages whose time has come, and marks them as being sent by p_worker.
 -- "for update skip locked" means two workers never take the same row. attempts counts this try.
 select app_drop_routine('fn_wa_messages_claim');
 

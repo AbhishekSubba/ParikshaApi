@@ -130,14 +130,14 @@ begin
             question_type text, marks_correct numeric, marks_negative numeric, unattempted_marks numeric,
             partial_marking boolean, partial_marks_per_option numeric);
 
-        -- Only questions of this institute are inserted, whatever the caller sent.
+        -- Only questions that exist are inserted, whatever the caller sent.
         insert into test_questions (test_id, section_id, question_id, display_order)
         select p_id, v_section.id, q.id, (e.ord)::integer
         from jsonb_array_elements_text(coalesce(v_section.question_ids, '[]'::jsonb)) with ordinality as e(val, ord)
         join questions q on q.id = e.val::uuid and q.deleted_at is null;
     end loop;
 
-    -- The foreign key alone would take a batch of any institute.
+    -- The foreign key alone would take a deleted batch.
     if exists (select 1
                from unnest(coalesce(p_batch_ids, array[]::uuid[])) as sent(batch_id)
                where not exists (select 1

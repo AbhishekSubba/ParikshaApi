@@ -57,6 +57,6 @@ public sealed class AuditRepository : IAuditRepository
             new { before, limit },
             cancellationToken);
 
-    /// <summary>An institute's rows are written and read as that institute. The platform owner's rows have no institute.</summary>
+    /// <summary>Ordinary calls write and read as ordinary calls. Without the platform's id it is a platform call.</summary>
     private static DbScope Scope(Guid? tenantId) => tenantId is { } id ? DbScope.ForTenant(id) : DbScope.Platform;
 }

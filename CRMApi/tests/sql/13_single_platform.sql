@@ -235,6 +235,27 @@ begin
   assert (select content from fn_teacher_applications_document(a2)) = '\x89504e47'::bytea;
 end $$;
 
+\echo '=== 13.9 signing in: the account, the refresh token and the platform they come with'
+do $$
+declare
+  u uuid := '00000000-0000-7000-8000-0000000000b1'; g platform_profile%rowtype; r record; k uuid := gen_random_uuid(); fam uuid := gen_random_uuid();
+begin
+  perform set_config('app.platform','on',true);
+  select * into g from fn_platform_get();
+  select * into r from fn_auth_find_login_account('owner@kota.in', null);
+  assert r.id = u and r.role = 'Admin' and r.platform_id = g.id and r.platform_slug = g.slug and r.platform_name = g.name, r::text;
+  select * into r from fn_auth_get_account(u);
+  assert r.id = u and r.email = 'owner@kota.in' and r.platform_id = g.id and r.platform_slug = g.slug and r.platform_name = g.name, r::text;
+
+  call sp_auth_insert_refresh_token(k, u, sha256('one'), fam, now() + interval '1 day', null, 'test');
+  select * into r from fn_auth_rotate_refresh_token(sha256('one'), gen_random_uuid(), sha256('two'), now() + interval '1 day', null, 'test', 0);
+  assert r.outcome = 'ok' and r.user_id = u and r.platform_id = g.id and r.family_id = fam, r::text;
+
+  select * into r from fn_platform_update_profile('Kota New','Kota Pvt',null,null,'i@k.in',null,'1 Rd',null,'Kota','08','324005',false,null,'Asia/Kolkata','en');
+  assert r.id = g.id and r.name = 'Kota New' and r.slug = g.slug, r::text;
+  assert (select count(*) from platform_profile where name = 'Kota New') = 1;
+end $$;
+
 \echo '=== 13.8 what the review asked for: versions, shared passages, admins, removed people'
 do $$
 declare

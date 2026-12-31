@@ -1,6 +1,6 @@
 -- Submitted attempts of the last three days that have no score yet. The scoring runs right after a submit, so
 -- anything still unscored after 30 seconds was missed (the server stopped, the scoring failed). The sweep scores
--- these. Older ones are scored when a student opens the result. Looks across institutes.
+-- these. Older ones are scored when a student opens the result.
 select app_drop_routine('fn_results_unscored');
 
 create function fn_results_unscored(p_now timestamptz, p_limit integer)

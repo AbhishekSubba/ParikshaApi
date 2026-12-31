@@ -634,7 +634,7 @@ $$;
 -- routines/fn_attempts_expired.sql
 -- ---------------------------------------------------------------------------
 -- Attempts that are still running after their clock and the grace after it. The sweep submits them.
--- Run in platform scope, since it looks across institutes. At most p_limit, the oldest first.
+-- Platform call. At most p_limit, the oldest first.
 do $$ begin perform app_drop_routine('fn_attempts_expired'); end $$;
 
 create function fn_attempts_expired(p_now timestamptz, p_limit integer)
@@ -1206,7 +1206,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_audit_cleanup.sql
 -- ---------------------------------------------------------------------------
--- Deletes the oldest audit rows that are older than p_before, at most p_limit at a time, for every institute.
+-- Deletes the oldest audit rows that are older than p_before, at most p_limit at a time.
 -- Only the platform scope may delete (the table's delete policy). Returns how many rows went; the job calls again while it is the limit.
 do $$ begin perform app_drop_routine('fn_audit_cleanup'); end $$;
 
@@ -3165,8 +3165,8 @@ $$;
 -- Admits a lead: the student gets an account that signs in with the lead's Gmail, joins the batch (when one is given),
 -- and gets a fee plan from the quote. p_schedule is the plan: [{"no":1,"amount":30000,"due_on":"2026-12-05"}, ...]; the
 -- parts must add up to the fee after the scholarship. Returns one row:
---   ok (student_id is set) | not_found | already_admitted | no_email | email_taken (the Gmail belongs to another institute
---   or to staff) | has_plan (that student already has a fee plan) | schedule_mismatch | batch_not_found | batch_full
+--   ok (student_id is set) | not_found | already_admitted | no_email | email_taken (the Gmail belongs
+--   to staff) | has_plan (that student already has a fee plan) | schedule_mismatch | batch_not_found | batch_full
 -- Nothing is saved unless the answer is ok.
 do $$ begin perform app_drop_routine('fn_leads_admit'); end $$;
 
@@ -3250,7 +3250,7 @@ begin
     end if;
 
     if v_user_id is null then
-        -- Another institute's account is invisible from here, so the unique index on the Gmail is what finds it.
+        -- Somebody may sign up with the same Gmail at this moment. The unique index on it is what finds that.
         begin
             perform fn_students_create(v_student, v_lead.email, v_lead.email_key, v_lead.name, v_lead.phone, nullif(v_lead.city, ''));
         exception
@@ -3948,7 +3948,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_payments_abandon_stale.sql
 -- ---------------------------------------------------------------------------
--- Orders nobody paid within a day become "abandoned", for every institute. Run by the sweep job as the platform.
+-- Orders nobody paid within a day become "abandoned". Run by the sweep job as the platform.
 -- Returns how many changed.
 do $$ begin perform app_drop_routine('fn_payments_abandon_stale'); end $$;
 
@@ -6657,7 +6657,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Submitted attempts of the last three days that have no score yet. The scoring runs right after a submit, so
 -- anything still unscored after 30 seconds was missed (the server stopped, the scoring failed). The sweep scores
--- these. Older ones are scored when a student opens the result. Looks across institutes.
+-- these. Older ones are scored when a student opens the result.
 do $$ begin perform app_drop_routine('fn_results_unscored'); end $$;
 
 create function fn_results_unscored(p_now timestamptz, p_limit integer)
@@ -6710,7 +6710,7 @@ $$;
 --   p_admin_id  the institute's admin: the one who "did" it all
 --   p_today     today in India. Every date is counted from it, so the data is "current" whenever it is made.
 -- Returns one row. code is 'ok', 'already_seeded' (the institute already has a batch, so nothing was touched), 'no_staff' (no counsellor
--- and no admin to look after the leads) or 'email_taken' (a demo address belongs to another institute; nothing was made).
+-- and no admin to look after the leads) or 'email_taken' (a demo address is in use already; nothing was made).
 -- Never called in Production: the SeedService only calls it when Seed:DemoData is on.
 do $$ begin perform app_drop_routine('fn_seed_demo_data'); end $$;
 
@@ -6775,8 +6775,8 @@ begin
         return;
     end if;
 
-    -- Everything from here on is undone if one of the demo addresses already belongs to another institute (an address is one
-    -- person's login in one institute only).
+    -- Everything from here on is undone if one of the demo addresses is in use already (an address is one
+    -- person's login).
     begin
     -- ------------------------------------------------------------ Students (their addresses only work with the development login)
     for v_i in 1..10 loop
@@ -9007,14 +9007,14 @@ begin
             question_type text, marks_correct numeric, marks_negative numeric, unattempted_marks numeric,
             partial_marking boolean, partial_marks_per_option numeric);
 
-        -- Only questions of this institute are inserted, whatever the caller sent.
+        -- Only questions that exist are inserted, whatever the caller sent.
         insert into test_questions (test_id, section_id, question_id, display_order)
         select p_id, v_section.id, q.id, (e.ord)::integer
         from jsonb_array_elements_text(coalesce(v_section.question_ids, '[]'::jsonb)) with ordinality as e(val, ord)
         join questions q on q.id = e.val::uuid and q.deleted_at is null;
     end loop;
 
-    -- The foreign key alone would take a batch of any institute.
+    -- The foreign key alone would take a deleted batch.
     if exists (select 1
                from unnest(coalesce(p_batch_ids, array[]::uuid[])) as sent(batch_id)
                where not exists (select 1
@@ -9483,7 +9483,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_wa_campaigns_due.sql
 -- ---------------------------------------------------------------------------
--- The campaigns whose time has come, for every institute, oldest first. Run by the worker as the platform.
+-- The campaigns whose time has come, oldest first. Run by the worker as the platform.
 do $$ begin perform app_drop_routine('fn_wa_campaigns_due'); end $$;
 
 create function fn_wa_campaigns_due(p_limit integer)
@@ -9801,7 +9801,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_wa_messages_claim.sql
 -- ---------------------------------------------------------------------------
--- Takes up to p_limit queued messages whose time has come, for every institute, and marks them as being sent by p_worker.
+-- Takes up to p_limit queued messages whose time has come, and marks them as being sent by p_worker.
 -- "for update skip locked" means two workers never take the same row. attempts counts this try.
 do $$ begin perform app_drop_routine('fn_wa_messages_claim'); end $$;
 
@@ -10518,7 +10518,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_wa_templates_pending.sql
 -- ---------------------------------------------------------------------------
--- The templates that wait for WhatsApp's answer, for every institute, the oldest first. Run by the review job as the platform.
+-- The templates that wait for WhatsApp's answer, the oldest first. Run by the review job as the platform.
 do $$ begin perform app_drop_routine('fn_wa_templates_pending'); end $$;
 
 create function fn_wa_templates_pending(p_limit integer)

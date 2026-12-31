@@ -4,7 +4,7 @@
 --   p_admin_id  the institute's admin: the one who "did" it all
 --   p_today     today in India. Every date is counted from it, so the data is "current" whenever it is made.
 -- Returns one row. code is 'ok', 'already_seeded' (the institute already has a batch, so nothing was touched), 'no_staff' (no counsellor
--- and no admin to look after the leads) or 'email_taken' (a demo address belongs to another institute; nothing was made).
+-- and no admin to look after the leads) or 'email_taken' (a demo address is in use already; nothing was made).
 -- Never called in Production: the SeedService only calls it when Seed:DemoData is on.
 select app_drop_routine('fn_seed_demo_data');
 
@@ -69,8 +69,8 @@ begin
         return;
     end if;
 
-    -- Everything from here on is undone if one of the demo addresses already belongs to another institute (an address is one
-    -- person's login in one institute only).
+    -- Everything from here on is undone if one of the demo addresses is in use already (an address is one
+    -- person's login).
     begin
     -- ------------------------------------------------------------ Students (their addresses only work with the development login)
     for v_i in 1..10 loop

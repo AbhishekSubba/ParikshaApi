@@ -1,5 +1,5 @@
 -- Attempts that are still running after their clock and the grace after it. The sweep submits them.
--- Run in platform scope, since it looks across institutes. At most p_limit, the oldest first.
+-- Platform call. At most p_limit, the oldest first.
 select app_drop_routine('fn_attempts_expired');
 
 create function fn_attempts_expired(p_now timestamptz, p_limit integer)

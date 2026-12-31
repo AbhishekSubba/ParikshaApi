@@ -2,7 +2,8 @@
 --
 -- On an existing database: stop the API, take a backup, run ONLY this file (as pariksha_migrator), then 03_routines.sql, then start the
 -- new API. The old API does not work after this file, and there is no way back except the backup.
--- It keeps every row. It stops, and changes nothing, when the database holds more than one institute or a row of another one.
+-- It keeps every row. It is one transaction, so it stops and changes nothing when the database holds more than one institute, a row of
+-- another one, or an institute that is suspended or deleted, and at any other error.
 --
 -- What it removes
 --   tenants                   becomes platform_profile: the one row with the name, address, tax and contact details that receipts need.
@@ -13,6 +14,8 @@
 --   Row-level security        goes from every table but audit_logs. It only kept institutes apart. audit_logs keeps the rule that only a
 --                             platform call may delete from it.
 --   app_tenant_id()           and the routines that looked an institute up.
+
+begin;
 
 set app.platform = 'on';
 
@@ -28,7 +31,15 @@ begin
     if exists (select 1 from tenants where deleted_at is not null) then
         raise exception 'The one institute of this database is marked as deleted. Clear its deleted_at, then run this file again.';
     end if;
+    if exists (select 1 from tenants where status = 'suspended') then
+        raise exception 'The one institute of this database is suspended, and a platform cannot be. Change its status, then run this file again.';
+    end if;
     select id into v_home from tenants;
+
+    select count(*) into v_found from audit_logs where tenant_id is null;
+    if v_found > 0 then
+        raise notice '% old rows of the audit log belong to no institute. Until now only a SuperAdmin saw them. From now on every Admin does.', v_found;
+    end if;
 
     -- The foreign keys promise this. It is checked again because there is no way to tell afterwards.
     for r in
@@ -153,3 +164,5 @@ begin
     perform app_drop_routine('app_tenant_id');
 end
 $$;
+
+commit;
