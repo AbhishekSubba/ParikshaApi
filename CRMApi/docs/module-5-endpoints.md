@@ -122,7 +122,7 @@ Connect to `/hubs/results` with the access token in the query string (`?access_t
 | `GET /admin/dashboard` | `publish-tests` | | `200` AdminDashboard |
 | `GET /admin/analytics/tests` | `publish-tests` | | `200` AdminTestRow[] (finished tests) |
 | `GET /admin/analytics/tests/{testId}?batchId=` | `publish-tests` | | `200` TestAnalytics |
-| `GET /admin/question-issues?status=&page=&pageSize=` | `edit-questions` | | `200` `{ items, total, page, pageSize }` |
+| `GET /admin/question-issues?status=&category=&page=&pageSize=` | `edit-questions` | | `200` `{ items, total, page, pageSize }` |
 | `POST /admin/question-issues/{issueId}/resolve` | `edit-questions` | | `204` |
 | `POST /admin/questions/{questionId}/correct-key` | Admin | `{ correctKeys \| numericAnswer, numericTolerance?, alternateAnswers?, marksToAll?, reason }` | `200` `{ correctionId, attemptsToRescore, finished }` |
 | `POST /admin/tests/{testId}/rescore` | `publish-tests` | | `200` `{ rescored, queued }` |

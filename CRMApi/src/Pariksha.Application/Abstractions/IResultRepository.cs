@@ -57,7 +57,7 @@ public interface IResultRepository
     /// <summary>ok, not_found, hidden or not_in_attempt.</summary>
     Task<string> CreateIssueAsync(Guid tenantId, Guid studentId, Guid attemptId, Guid questionId, string category, string note, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<QuestionIssueRecord>> GetIssuesAsync(Guid tenantId, string? status, IReadOnlyCollection<Guid>? subjectIds, int offset, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<QuestionIssueRecord>> GetIssuesAsync(Guid tenantId, string? status, string? category, IReadOnlyCollection<Guid>? subjectIds, int offset, int limit, CancellationToken cancellationToken);
 
     /// <summary>ok or not_found.</summary>
     Task<string> ResolveIssueAsync(Guid tenantId, Guid issueId, Guid userId, IReadOnlyCollection<Guid>? subjectIds, DateTimeOffset now, CancellationToken cancellationToken);

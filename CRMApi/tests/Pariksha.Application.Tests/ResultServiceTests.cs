@@ -265,6 +265,7 @@ public sealed class ResultServiceTests
     [InlineData("ok", null)]
     [InlineData("not_found", "RESULT_NOT_FOUND")]
     [InlineData("not_in_attempt", "QUESTION_NOT_IN_ATTEMPT")]
+    [InlineData("hidden", "RESULT_NOT_PUBLISHED")]
     public async Task A_report_is_saved_for_the_student_with_the_note_trimmed(string code, string? expectedError)
     {
         _results.CreateIssueAsync(TestData.TenantId, StudentId, AttemptId, QuestionOne, "wrong-key", "I think B is the answer", Arg.Any<CancellationToken>())

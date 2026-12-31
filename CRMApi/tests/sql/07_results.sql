@@ -496,12 +496,15 @@ begin
   assert failed, 'a note needs ten characters';
 
   assert fn_issues_open_count(ta,null) = 3, 'typo, wrong-key by Aarav, wrong-key by Bela';
-  assert (select total_count from fn_issues_list(ta,'open',null,0,2) limit 1) = 3, 'the total is not the page size';
-  assert (select count(*) from fn_issues_list(ta,'open',null,0,2)) = 2 and (select count(*) from fn_issues_list(ta,'open',null,2,2)) = 1;
-  assert (select count(*) from fn_issues_list(ta,'resolved',null,0,20)) = 0;
-  assert (select count(*) from fn_issues_list(ta,null,array[gen_random_uuid()],0,20)) = 0, 'a teacher limited to other subjects sees none';
+  assert (select total_count from fn_issues_list(ta,'open',null,null,0,2) limit 1) = 3, 'the total is not the page size';
+  assert (select count(*) from fn_issues_list(ta,'open',null,null,0,2)) = 2 and (select count(*) from fn_issues_list(ta,'open',null,null,2,2)) = 1;
+  assert (select count(*) from fn_issues_list(ta,'resolved',null,null,0,20)) = 0;
+  assert (select count(*) from fn_issues_list(ta,null,null,array[gen_random_uuid()],0,20)) = 0, 'a teacher limited to other subjects sees none';
+  assert (select count(*) from fn_issues_list(ta,'open','wrong-key',null,0,20)) = 2 and (select count(*) from fn_issues_list(ta,'open','typo',null,0,20)) = 1, 'one kind of report';
+  assert (select count(*) from fn_issues_list(ta,'open','unclear',null,0,20)) = 0;
+  assert (select count(*) from fn_issues_list(tb,null,'wrong-key',null,0,20)) = 0, 'another institute sees none';
   assert fn_issues_open_count(ta,array[gen_random_uuid()]) = 0;
-  select * into res from fn_issues_list(ta,'open',null,0,20) where student_name = 'Bela Rao';
+  select * into res from fn_issues_list(ta,'open',null,null,0,20) where student_name = 'Bela Rao';
   assert res.question_id = q1 and res.question_no is not null and res.stem_preview = 'Q1 which?' and res.subject = 'Physics' and res.topic = 'Gravitation'
      and res.test_name = 'Results test one' and res.category = 'wrong-key' and res.status = 'open', res::text;
 

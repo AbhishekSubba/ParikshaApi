@@ -10,7 +10,9 @@ public static class AdminInsightsBuilder
     public static class Paths
     {
         public const string QuestionImport = "/admin/questions/import";
-        public const string Questions = "/admin/questions";
+
+        /// <summary>The count covers every kind of report, so the page opens with every kind shown.</summary>
+        public const string QuestionIssues = "/admin/question-issues?category=all";
         public const string Tests = "/admin/tests";
 
         public static string TestBuilder(Guid testId) => $"/admin/tests/{testId}";
@@ -28,7 +30,7 @@ public static class AdminInsightsBuilder
 
         if (row.ReportedQuestions > 0)
         {
-            items.Add(new AttentionItemDto { Id = "att-reports", Kind = "reported-questions", Count = row.ReportedQuestions, To = Paths.Questions });
+            items.Add(new AttentionItemDto { Id = "att-reports", Kind = "reported-questions", Count = row.ReportedQuestions, To = Paths.QuestionIssues });
         }
 
         if (row.IncompleteTestId is { } testId && row.IncompleteMissing is > 0)

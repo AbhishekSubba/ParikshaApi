@@ -201,6 +201,7 @@ public sealed class ResultRepository : IResultRepository
     public Task<IReadOnlyList<QuestionIssueRecord>> GetIssuesAsync(
         Guid tenantId,
         string? status,
+        string? category,
         IReadOnlyCollection<Guid>? subjectIds,
         int offset,
         int limit,
@@ -208,7 +209,7 @@ public sealed class ResultRepository : IResultRepository
         _db.QueryAsync<QuestionIssueRecord>(
             DbScope.ForTenant(tenantId),
             "fn_issues_list",
-            new { tenantId, status, subjectIds = subjectIds?.ToArray(), offset, limit },
+            new { tenantId, status, category, subjectIds = subjectIds?.ToArray(), offset, limit },
             cancellationToken);
 
     public Task<string> ResolveIssueAsync(Guid tenantId, Guid issueId, Guid userId, IReadOnlyCollection<Guid>? subjectIds, DateTimeOffset now, CancellationToken cancellationToken) =>

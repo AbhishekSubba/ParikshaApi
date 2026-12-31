@@ -105,6 +105,10 @@ public sealed class QuestionIssueQueryValidator : AbstractValidator<QuestionIssu
             .Must(status => string.IsNullOrWhiteSpace(status) || status == "all" || IssueStatuses.IsValid(status))
             .WithMessage("Use open or resolved.");
 
+        RuleFor(query => query.Category)
+            .Must(category => string.IsNullOrWhiteSpace(category) || category == "all" || IssueCategories.IsValid(category))
+            .WithMessage("Use wrong-key, wrong-solution, unclear, typo or other.");
+
         RuleFor(query => query.Page)
             .GreaterThanOrEqualTo(1).WithMessage("The page starts at 1.")
             .When(query => query.Page.HasValue);
