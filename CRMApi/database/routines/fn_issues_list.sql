@@ -5,7 +5,6 @@
 select app_drop_routine('fn_issues_list');
 
 create function fn_issues_list(
-    p_tenant_id uuid,
     p_status text,
     p_category text,
     p_subject_ids uuid[],
@@ -50,8 +49,7 @@ begin
     join topics tp on tp.id = q.topic_id
     join tests t on t.id = i.test_id
     join users u on u.id = i.student_id
-    where i.tenant_id = p_tenant_id
-      and (p_status is null or i.status = p_status)
+    where (p_status is null or i.status = p_status)
       and (p_category is null or i.category = p_category)
       and (p_subject_ids is null or q.subject_id = any (p_subject_ids))
     order by i.created_at desc, i.id

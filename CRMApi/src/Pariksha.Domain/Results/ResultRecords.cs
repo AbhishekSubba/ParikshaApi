@@ -93,6 +93,10 @@ public sealed class SaveResultRow
 public sealed class UnscoredAttemptRecord
 {
     public Guid TenantId { get; init; }
+
+    /// <summary>The id of the platform's own row, as the database names it.</summary>
+    public Guid PlatformId { init => TenantId = value; }
+
     public Guid AttemptId { get; init; }
 }
 

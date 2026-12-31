@@ -1,7 +1,7 @@
 -- The institute's Razorpay keys, as they are stored: the secrets are encrypted bytes. No row when none were saved.
 select app_drop_routine('fn_payment_settings_get');
 
-create function fn_payment_settings_get(p_tenant_id uuid)
+create function fn_payment_settings_get()
 returns table (
     razorpay_key_id text,
     razorpay_key_secret_enc bytea,
@@ -14,6 +14,6 @@ language sql
 stable
 as $$
     select s.razorpay_key_id, s.razorpay_key_secret_enc, s.razorpay_webhook_secret_enc, s.key_version, s.is_live, s.enabled, s.updated_at
-    from tenant_payment_settings s
-    where s.tenant_id = p_tenant_id and s.deleted_at is null
+    from payment_settings s
+    where s.deleted_at is null
 $$;

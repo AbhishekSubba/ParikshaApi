@@ -7,7 +7,7 @@
 -- Returns ok | not_found | protected | unknown_kind
 select app_drop_routine('fn_platform_delete');
 
-create function fn_platform_delete(p_tenant_id uuid, p_kind text, p_id uuid, p_now timestamptz)
+create function fn_platform_delete(p_kind text, p_id uuid, p_now timestamptz)
 returns text
 language plpgsql
 as $$
@@ -18,7 +18,7 @@ declare
 begin
     if p_kind = 'people' then
         select u.role into v_role from users u
-        where u.id = p_id and u.tenant_id = p_tenant_id and u.deleted_at is null and u.role <> 'Guest'
+        where u.id = p_id and u.deleted_at is null and u.role <> 'Guest'
         for update;
         if not found then
             return 'not_found';
@@ -34,27 +34,27 @@ begin
         update refresh_tokens set revoked_at = p_now, revoked_reason = 'account_removed' where user_id = p_id and revoked_at is null;
         return 'ok';
     elsif p_kind = 'tests' then
-        update tests set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update tests set deleted_at = p_now where id = p_id and deleted_at is null;
     elsif p_kind = 'series' then
-        update test_series set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update test_series set deleted_at = p_now where id = p_id and deleted_at is null;
         get diagnostics v_count = row_count;
         if v_count > 0 then
-            update tests set deleted_at = p_now where series_id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+            update tests set deleted_at = p_now where series_id = p_id and deleted_at is null;
         end if;
         return case when v_count > 0 then 'ok' else 'not_found' end;
     elsif p_kind = 'questions' then
-        update questions set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update questions set deleted_at = p_now where id = p_id and deleted_at is null;
     elsif p_kind = 'batches' then
-        update batches set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update batches set deleted_at = p_now where id = p_id and deleted_at is null;
         get diagnostics v_count = row_count;
         if v_count > 0 then
             update batch_students set left_on = greatest(v_today, joined_on) where batch_id = p_id and left_on is null;
         end if;
         return case when v_count > 0 then 'ok' else 'not_found' end;
     elsif p_kind = 'leads' then
-        update leads set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update leads set deleted_at = p_now where id = p_id and deleted_at is null;
     elsif p_kind = 'coupons' then
-        update series_coupons set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update series_coupons set deleted_at = p_now where id = p_id and deleted_at is null;
     else
         return 'unknown_kind';
     end if;

@@ -3,7 +3,7 @@
 -- next_test_at is set once the series has started. starts_at is set until then.
 select app_drop_routine('fn_series_list');
 
-create function fn_series_list(p_tenant_id uuid, p_id uuid, p_slug text, p_published_only boolean)
+create function fn_series_list(p_id uuid, p_slug text, p_published_only boolean)
 returns table (
     id uuid,
     slug text,
@@ -76,8 +76,7 @@ begin
           and t.deleted_at is null
           and t.status in ('scheduled', 'live', 'closed')
     ) a on true
-    where s.tenant_id = p_tenant_id
-      and s.deleted_at is null
+    where s.deleted_at is null
       and (p_id is null or s.id = p_id)
       and (p_slug is null or s.slug = p_slug)
       and (not coalesce(p_published_only, false) or s.status = 'published')

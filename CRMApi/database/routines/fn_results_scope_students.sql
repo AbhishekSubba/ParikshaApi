@@ -3,7 +3,7 @@
 --   my-batch  students who share a batch with this student (Module 6; none until then)
 select app_drop_routine('fn_results_scope_students');
 
-create function fn_results_scope_students(p_tenant_id uuid, p_student_id uuid, p_scope text)
+create function fn_results_scope_students(p_student_id uuid, p_scope text)
 returns table (student_id uuid)
 language plpgsql
 stable
@@ -16,7 +16,7 @@ begin
         select nullif(lower(btrim(sp.city)), '')
         into v_city
         from student_profiles sp
-        where sp.user_id = p_student_id and sp.tenant_id = p_tenant_id;
+        where sp.user_id = p_student_id;
 
         if v_city is null then
             return;
@@ -25,12 +25,11 @@ begin
         return query
         select sp.user_id
         from student_profiles sp
-        where sp.tenant_id = p_tenant_id
-          and sp.city is not null
+        where sp.city is not null
           and lower(btrim(sp.city)) = v_city;
     elsif p_scope = 'my-batch' then
         return query
-        select m.student_id from fn_batch_mates(p_tenant_id, p_student_id) m;
+        select m.student_id from fn_batch_mates(p_student_id) m;
     end if;
 end;
 $$;

@@ -3,7 +3,6 @@
 select app_drop_routine('fn_teacher_applications_submit');
 
 create function fn_teacher_applications_submit(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_qualification text,
@@ -20,7 +19,7 @@ declare
     v_role text;
 begin
     select u.role into v_role from users u
-    where u.id = p_user_id and u.tenant_id = p_tenant_id and u.deleted_at is null
+    where u.id = p_user_id and u.deleted_at is null
     for update;
 
     if v_role = 'Applicant' then
@@ -30,11 +29,11 @@ begin
         return 'not_allowed';
     end if;
 
-    insert into teacher_applications (id, tenant_id, user_id, qualification, subjects_text, experience, phone)
-    values (p_id, p_tenant_id, p_user_id, btrim(p_qualification), btrim(p_subjects_text), coalesce(btrim(p_experience), ''), p_phone);
+    insert into teacher_applications (id, user_id, qualification, subjects_text, experience, phone)
+    values (p_id, p_user_id, btrim(p_qualification), btrim(p_subjects_text), coalesce(btrim(p_experience), ''), p_phone);
 
-    insert into teacher_documents (application_id, tenant_id, file_name, content_type, content)
-    values (p_id, p_tenant_id, p_file_name, p_content_type, p_content);
+    insert into teacher_documents (application_id, file_name, content_type, content)
+    values (p_id, p_file_name, p_content_type, p_content);
 
     update users set role = 'Applicant' where id = p_user_id;
     return 'ok';

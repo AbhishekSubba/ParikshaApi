@@ -2,7 +2,7 @@
 -- The plan's instalments are locked. Returns the part that was placed. An amount above the balance places only the balance.
 select app_drop_routine('fn_fees_allocate');
 
-create function fn_fees_allocate(p_tenant_id uuid, p_plan_id uuid, p_payment_id uuid, p_amount numeric, p_paid_on date)
+create function fn_fees_allocate(p_plan_id uuid, p_payment_id uuid, p_amount numeric, p_paid_on date)
 returns numeric
 language plpgsql
 as $$
@@ -16,7 +16,7 @@ begin
     for v_row in
         select i.id, i.amount, i.paid_amount
         from fee_instalments i
-        where i.plan_id = p_plan_id and i.tenant_id = p_tenant_id and i.paid_amount < i.amount
+        where i.plan_id = p_plan_id and i.paid_amount < i.amount
         order by i.no
         for update
     loop
@@ -28,8 +28,8 @@ begin
         set paid_amount = i.paid_amount + v_use,
             paid_on = case when i.paid_amount + v_use >= i.amount then p_paid_on else i.paid_on end
         where i.id = v_row.id;
-        insert into payment_allocations (payment_id, instalment_id, tenant_id, amount)
-        values (p_payment_id, v_row.id, p_tenant_id, v_use);
+        insert into payment_allocations (payment_id, instalment_id, amount)
+        values (p_payment_id, v_row.id, v_use);
 
         v_left := v_left - v_use;
     end loop;

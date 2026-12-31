@@ -4,7 +4,6 @@
 select app_drop_routine('fn_analytics_distribution');
 
 create function fn_analytics_distribution(
-    p_tenant_id uuid,
     p_test_id uuid,
     p_batch_id uuid,
     p_width numeric,
@@ -18,10 +17,9 @@ begin
     return query
     select floor((r.score - p_origin) / p_width)::integer as bucket, count(*)::integer
     from attempt_results r
-    where r.tenant_id = p_tenant_id
-      and r.test_id = p_test_id
+    where r.test_id = p_test_id
       and r.is_ranked
-      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_tenant_id, p_batch_id) s))
+      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_batch_id) s))
     group by 1
     order by 1;
 end;

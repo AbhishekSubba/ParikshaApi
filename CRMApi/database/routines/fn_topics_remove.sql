@@ -2,13 +2,13 @@
 -- question still uses it.
 select app_drop_routine('fn_topics_remove');
 
-create function fn_topics_remove(p_tenant_id uuid, p_id uuid)
+create function fn_topics_remove(p_id uuid)
 returns boolean
 language plpgsql
 as $$
 begin
     perform 1 from topics t
-    where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null
+    where t.id = p_id and t.deleted_at is null
     for update;
 
     if not found then

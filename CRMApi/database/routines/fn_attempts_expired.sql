@@ -3,14 +3,14 @@
 select app_drop_routine('fn_attempts_expired');
 
 create function fn_attempts_expired(p_now timestamptz, p_limit integer)
-returns table (attempt_id uuid, tenant_id uuid)
+returns table (attempt_id uuid, platform_id uuid)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select a.id, a.tenant_id
+    select a.id, (select g.id from platform_profile g)
     from attempts a
     join tests t on t.id = a.test_id
     where a.status = 'in_progress'

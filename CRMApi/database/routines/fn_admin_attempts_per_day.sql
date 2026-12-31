@@ -1,7 +1,7 @@
 -- How many attempts were started on each of the last p_days days (India time), today last, with zeros for quiet days.
 select app_drop_routine('fn_admin_attempts_per_day');
 
-create function fn_admin_attempts_per_day(p_tenant_id uuid, p_days integer, p_now timestamptz)
+create function fn_admin_attempts_per_day(p_days integer, p_now timestamptz)
 returns table (day date, attempts integer)
 language plpgsql
 stable
@@ -18,8 +18,7 @@ begin
     left join (select (a.started_at at time zone 'Asia/Kolkata')::date as started_on,
                       count(*)::integer as n
                from attempts a
-               where a.tenant_id = p_tenant_id
-                 and a.started_at >= (v_first::timestamp at time zone 'Asia/Kolkata')
+               where a.started_at >= (v_first::timestamp at time zone 'Asia/Kolkata')
                group by 1) c on c.started_on = g.d::date
     order by g.d;
 end;

@@ -1,7 +1,7 @@
 -- One lead with everything the lead page shows. No row when the lead is not found.
 select app_drop_routine('fn_leads_get');
 
-create function fn_leads_get(p_tenant_id uuid, p_id uuid)
+create function fn_leads_get(p_id uuid)
 returns table (
     id uuid,
     name text,
@@ -45,6 +45,6 @@ begin
     from leads l
     join exams e on e.id = l.exam_id
     join users c on c.id = l.counsellor_id
-    where l.tenant_id = p_tenant_id and l.id = p_id and l.deleted_at is null;
+    where l.id = p_id and l.deleted_at is null;
 end;
 $$;

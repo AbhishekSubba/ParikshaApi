@@ -7,7 +7,6 @@
 select app_drop_routine('fn_leads_admit');
 
 create function fn_leads_admit(
-    p_tenant_id uuid,
     p_lead_id uuid,
     p_actor_id uuid,
     p_actor_name text,
@@ -21,7 +20,6 @@ as $$
 declare
     v_lead leads%rowtype;
     v_user_id uuid;
-    v_user_tenant uuid;
     v_user_role text;
     v_student uuid;
     v_seats integer;
@@ -30,7 +28,7 @@ declare
     v_plan uuid := gen_random_uuid();
 begin
     select * into v_lead
-    from leads l where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null
+    from leads l where l.id = p_lead_id and l.deleted_at is null
     for update;
 
     if not found then
@@ -53,11 +51,11 @@ begin
         return;
     end if;
 
-    select u.id, u.tenant_id, u.role into v_user_id, v_user_tenant, v_user_role
+    select u.id, u.role into v_user_id, v_user_role
     from users u where u.email_key = v_lead.email_key and u.deleted_at is null;
 
     if v_user_id is not null then
-        if v_user_tenant is distinct from p_tenant_id or v_user_role <> 'Student' then
+        if v_user_role <> 'Student' then
             return query select 'email_taken'::text, null::uuid;
             return;
         end if;
@@ -72,7 +70,7 @@ begin
 
     if p_batch_id is not null then
         select b.seats into v_seats
-        from batches b where b.id = p_batch_id and b.tenant_id = p_tenant_id and b.deleted_at is null
+        from batches b where b.id = p_batch_id and b.deleted_at is null
         for update;
 
         if not found then
@@ -90,7 +88,7 @@ begin
     if v_user_id is null then
         -- Another institute's account is invisible from here, so the unique index on the Gmail is what finds it.
         begin
-            perform fn_students_create(p_tenant_id, v_student, v_lead.email, v_lead.email_key, v_lead.name, v_lead.phone, nullif(v_lead.city, ''));
+            perform fn_students_create(v_student, v_lead.email, v_lead.email_key, v_lead.name, v_lead.phone, nullif(v_lead.city, ''));
         exception
             when unique_violation then
                 return query select 'email_taken'::text, null::uuid;
@@ -107,22 +105,22 @@ begin
     where sp.user_id = v_student;
 
     if p_batch_id is not null and not v_member then
-        perform fn_batches_add_students(p_tenant_id, p_actor_id, p_batch_id, array[v_student]);
+        perform fn_batches_add_students(p_actor_id, p_batch_id, array[v_student]);
     end if;
 
-    insert into fee_plans (id, tenant_id, student_id, batch_id, lead_id, course_fee, scholarship_percent, total_fee, created_by)
-    values (v_plan, p_tenant_id, v_student, p_batch_id, v_lead.id, v_lead.course_fee, v_lead.scholarship_percent, v_payable, p_actor_id);
+    insert into fee_plans (id, student_id, batch_id, lead_id, course_fee, scholarship_percent, total_fee, created_by)
+    values (v_plan, v_student, p_batch_id, v_lead.id, v_lead.course_fee, v_lead.scholarship_percent, v_payable, p_actor_id);
 
-    insert into fee_instalments (tenant_id, plan_id, no, amount, due_on)
-    select p_tenant_id, v_plan, (i ->> 'no')::smallint, (i ->> 'amount')::numeric, (i ->> 'due_on')::date
+    insert into fee_instalments (plan_id, no, amount, due_on)
+    select v_plan, (i ->> 'no')::smallint, (i ->> 'amount')::numeric, (i ->> 'due_on')::date
     from jsonb_array_elements(p_schedule) i;
 
     update leads l
     set stage = 'admitted', lost_reason = null, lost_note = null, admitted_student_id = v_student, admitted_at = now()
     where l.id = v_lead.id;
 
-    insert into lead_events (tenant_id, lead_id, code, params, by_user_id, by_name)
-    values (p_tenant_id, v_lead.id, 'stage-changed', jsonb_build_object('from', v_lead.stage, 'to', 'admitted'), p_actor_id, p_actor_name);
+    insert into lead_events (lead_id, code, params, by_user_id, by_name)
+    values (v_lead.id, 'stage-changed', jsonb_build_object('from', v_lead.stage, 'to', 'admitted'), p_actor_id, p_actor_name);
 
     return query select 'ok'::text, v_student;
 end;

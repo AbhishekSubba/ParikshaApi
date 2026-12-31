@@ -6,7 +6,7 @@
 --       | TEMPLATE_UNAVAILABLE (WhatsApp turned the changed template down; the campaign is dropped).
 select app_drop_routine('fn_wa_campaigns_start');
 
-create function fn_wa_campaigns_start(p_tenant_id uuid, p_id uuid, p_today date)
+create function fn_wa_campaigns_start(p_id uuid, p_today date)
 returns table (code text, queued integer, skipped integer)
 language plpgsql
 as $$
@@ -20,7 +20,6 @@ begin
     select c.* into v_campaign
     from whatsapp_campaigns c
     where c.id = p_id
-      and c.tenant_id = p_tenant_id
       and c.deleted_at is null
       and c.status = 'scheduled'
       and c.scheduled_at <= now()
@@ -47,9 +46,8 @@ begin
     end if;
 
     insert into whatsapp_messages
-        (tenant_id, kind, campaign_id, template_id, student_id, to_phone, body, variables, status, error, created_by)
-    select p_tenant_id,
-           'campaign',
+        (kind, campaign_id, template_id, student_id, to_phone, body, variables, status, error, created_by)
+    select 'campaign',
            v_campaign.id,
            v_template.id,
            m.student_id,
@@ -59,8 +57,8 @@ begin
            case when cardinality(y.missing) > 0 then 'skipped' else 'queued' end,
            case when cardinality(y.missing) > 0 then 'Missing: ' || array_to_string(y.missing, ', ') end,
            v_campaign.created_by
-    from fn_wa_audience_members(p_tenant_id, v_campaign.audience_key, p_today) m
-    cross join lateral (select fn_wa_student_values(p_tenant_id, m.student_id) as vals) x
+    from fn_wa_audience_members(v_campaign.audience_key, p_today) m
+    cross join lateral (select fn_wa_student_values(m.student_id) as vals) x
     cross join lateral (
         select coalesce(array(select v from unnest(v_template.variables) as v where not (x.vals ? v)), '{}'::text[]) as missing
     ) y

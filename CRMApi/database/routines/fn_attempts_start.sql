@@ -22,7 +22,6 @@
 select app_drop_routine('fn_attempts_start');
 
 create function fn_attempts_start(
-    p_tenant_id uuid,
     p_test_id uuid,
     p_student_id uuid,
     p_language text,
@@ -42,7 +41,7 @@ begin
     perform pg_advisory_xact_lock(hashtextextended(p_test_id::text || ':' || p_student_id::text, 11));
 
     select * into t from tests
-    where id = p_test_id and tenant_id = p_tenant_id and deleted_at is null;
+    where id = p_test_id and deleted_at is null;
     if not found then
         return query select 'not_found'::text, null::uuid, null::timestamptz, null::integer;
         return;
@@ -54,8 +53,8 @@ begin
         if p_now > v_running.deadline_at then
             return query select 'running_expired'::text, v_running.id, v_running.deadline_at, t.submit_grace_seconds::integer;
         else
-            insert into attempt_events (attempt_id, tenant_id, kind, detail)
-            values (v_running.id, p_tenant_id, 'resumed', '{}');
+            insert into attempt_events (attempt_id, kind, detail)
+            values (v_running.id, 'resumed', '{}');
             return query select 'resumed'::text, v_running.id, v_running.deadline_at, t.submit_grace_seconds::integer;
         end if;
         return;
@@ -93,7 +92,7 @@ begin
 
     -- A browser that has not signed in: previous-year papers only, and only so many of them. The second lock is per visitor, so two
     -- papers started at the same moment are counted one after the other.
-    if exists (select 1 from users g where g.id = p_student_id and g.tenant_id = p_tenant_id and g.role = 'Guest') then
+    if exists (select 1 from users g where g.id = p_student_id and g.role = 'Guest') then
         perform pg_advisory_xact_lock(hashtextextended('guest:' || p_student_id::text, 12));
 
         if t.access_mode = 'batches'
@@ -104,7 +103,7 @@ begin
         end if;
 
         if v_used = 0 and (select count(distinct a.test_id) from attempts a
-                           where a.student_id = p_student_id and a.tenant_id = p_tenant_id) >= fn_guest_paper_limit() then
+                           where a.student_id = p_student_id) >= fn_guest_paper_limit() then
             return query select 'guest_limit'::text, null::uuid, null::timestamptz, null::integer;
             return;
         end if;
@@ -115,15 +114,15 @@ begin
         v_deadline := least(v_deadline, t.closes_at);
     end if;
 
-    insert into attempts (tenant_id, test_id, student_id, attempt_no, language, status,
+    insert into attempts (test_id, student_id, attempt_no, language, status,
                           started_at, deadline_at, paper_seed)
-    values (p_tenant_id, p_test_id, p_student_id, v_used + 1, p_language, 'in_progress',
+    values (p_test_id, p_student_id, v_used + 1, p_language, 'in_progress',
             p_now, v_deadline,
             ('x' || substr(md5(gen_random_uuid()::text || clock_timestamp()::text), 1, 16))::bit(64)::bigint)
     returning id into v_id;
 
-    insert into attempt_events (attempt_id, tenant_id, kind, detail)
-    values (v_id, p_tenant_id, 'started', jsonb_build_object('attemptNo', v_used + 1));
+    insert into attempt_events (attempt_id, kind, detail)
+    values (v_id, 'started', jsonb_build_object('attemptNo', v_used + 1));
 
     return query select 'ok'::text, v_id, v_deadline, t.submit_grace_seconds::integer;
 end;

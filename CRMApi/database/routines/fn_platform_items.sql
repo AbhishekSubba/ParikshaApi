@@ -5,7 +5,6 @@
 select app_drop_routine('fn_platform_items');
 
 create function fn_platform_items(
-    p_tenant_id uuid,
     p_kind text,
     p_search text,
     p_deleted boolean,
@@ -23,31 +22,31 @@ begin
     with every as (
         select u.id, u.full_name as title, u.email as detail, u.role as tag, u.created_at, u.deleted_at
         from users u
-        where p_kind = 'people' and u.tenant_id = p_tenant_id and u.role <> 'Guest'
+        where p_kind = 'people' and u.role <> 'Guest'
         union all
         select t.id, t.name, coalesce(s.name, ''), fn_test_effective_status(t.status, t.opens_at, t.closes_at), t.created_at, t.deleted_at
         from tests t left join test_series s on s.id = t.series_id
-        where p_kind = 'tests' and t.tenant_id = p_tenant_id
+        where p_kind = 'tests'
         union all
         select s.id, s.name, e.name, s.status, s.created_at, s.deleted_at
         from test_series s join exams e on e.id = s.exam_id
-        where p_kind = 'series' and s.tenant_id = p_tenant_id
+        where p_kind = 'series'
         union all
         select q.id, 'Q-' || q.question_no || ' ' || left(q.stem_text, 140), su.name || ' / ' || tp.name, q.status, q.created_at, q.deleted_at
         from questions q join subjects su on su.id = q.subject_id join topics tp on tp.id = q.topic_id
-        where p_kind = 'questions' and q.tenant_id = p_tenant_id
+        where p_kind = 'questions'
         union all
         select b.id, b.name, b.schedule, b.family, b.created_at, b.deleted_at
         from batches b
-        where p_kind = 'batches' and b.tenant_id = p_tenant_id
+        where p_kind = 'batches'
         union all
         select l.id, l.name, l.city, l.stage, l.created_at, l.deleted_at
         from leads l
-        where p_kind = 'leads' and l.tenant_id = p_tenant_id
+        where p_kind = 'leads'
         union all
         select c.id, c.code, coalesce(s.name, ''), case when c.active then 'active' else 'off' end, c.created_at, c.deleted_at
         from series_coupons c left join test_series s on s.id = c.series_id
-        where p_kind = 'coupons' and c.tenant_id = p_tenant_id
+        where p_kind = 'coupons'
     )
     select e.id, e.title, e.detail, e.tag, e.created_at, e.deleted_at, count(*) over ()
     from every e

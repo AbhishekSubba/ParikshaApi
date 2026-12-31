@@ -4,7 +4,7 @@
 -- on a first start.
 select app_drop_routine('fn_question_usage');
 
-create function fn_question_usage(p_tenant_id uuid, p_id uuid)
+create function fn_question_usage(p_id uuid)
 returns table (used_in_tests integer, is_locked boolean)
 language plpgsql
 stable
@@ -14,7 +14,6 @@ begin
     select fn_question_used_in_tests(q.id), fn_question_is_locked(q.id)
     from questions q
     where q.id = p_id
-      and q.tenant_id = p_tenant_id
       and q.deleted_at is null;
 end;
 $$;

@@ -5,7 +5,7 @@ select app_drop_routine('fn_wa_messages_claim');
 create function fn_wa_messages_claim(p_limit integer, p_worker text)
 returns table (
     id uuid,
-    tenant_id uuid,
+    platform_id uuid,
     template_id uuid,
     template_name text,
     provider_template_id text,
@@ -28,9 +28,9 @@ as $$
         set status = 'sending', locked_at = now(), locked_by = p_worker, attempts = m.attempts + 1
         from picked
         where m.id = picked.id
-        returning m.id, m.tenant_id, m.template_id, m.to_phone, m.body, m.variables, m.attempts
+        returning m.id, m.template_id, m.to_phone, m.body, m.variables, m.attempts
     )
-    select k.id, k.tenant_id, k.template_id, t.name, t.provider_template_id, k.to_phone, k.body, k.variables::text, k.attempts::integer
+    select k.id, (select g.id from platform_profile g), k.template_id, t.name, t.provider_template_id, k.to_phone, k.body, k.variables::text, k.attempts::integer
     from taken k
     join whatsapp_templates t on t.id = k.template_id
     order by k.id

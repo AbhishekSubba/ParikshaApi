@@ -7,7 +7,6 @@
 select app_drop_routine('fn_payments_refund');
 
 create function fn_payments_refund(
-    p_tenant_id uuid,
     p_payment_id uuid,
     p_actor_id uuid,
     p_reason text,
@@ -18,7 +17,7 @@ as $$
 #variable_conflict use_column
 declare
     v_pay payments%rowtype;
-    v_t tenants%rowtype;
+    v_t platform_profile%rowtype;
     v_rec receipts%rowtype;
     v_today date := (now() at time zone 'Asia/Kolkata')::date;
     v_fy integer;
@@ -26,7 +25,7 @@ declare
     v_number text;
     v_alloc record;
 begin
-    select * into v_pay from payments p where p.id = p_payment_id and p.tenant_id = p_tenant_id for update;
+    select * into v_pay from payments p where p.id = p_payment_id for update;
     if not found then
         return query select 'not_found'::text, null::text;
         return;
@@ -71,25 +70,25 @@ begin
         end loop;
     end if;
 
-    select * into v_t from tenants t where t.id = p_tenant_id;
+    select * into v_t from platform_profile;
     v_fy := extract(year from v_today)::integer - case when extract(month from v_today) < 4 then 1 else 0 end;
 
-    insert into receipt_counters (tenant_id, doc_type, fy, last_seq)
-    values (p_tenant_id, 'credit-note', v_fy, 0)
-    on conflict (tenant_id, doc_type, fy) do nothing;
+    insert into receipt_counters (doc_type, fy, last_seq)
+    values ('credit-note', v_fy, 0)
+    on conflict (doc_type, fy) do nothing;
 
     update receipt_counters c
     set last_seq = c.last_seq + 1
-    where c.tenant_id = p_tenant_id and c.doc_type = 'credit-note' and c.fy = v_fy
+    where c.doc_type = 'credit-note' and c.fy = v_fy
     returning c.last_seq into v_seq;
 
     v_number := 'CN/' || lpad((v_fy % 100)::text, 2, '0') || lpad(((v_fy + 1) % 100)::text, 2, '0') || '/' || lpad(v_seq::text, 6, '0');
 
     -- A credit note repeats the amounts of the receipt it takes back.
-    insert into receipts (tenant_id, payment_id, doc_type, number, fy, seq, issued_on, student_id, student_name, description,
+    insert into receipts (payment_id, doc_type, number, fy, seq, issued_on, student_id, student_name, description,
                           total, taxable, gst_rate, cgst, sgst, igst, place_of_supply,
                           seller_name, seller_gstin, seller_address, seller_state_code, sac_code, related_receipt_id)
-    values (p_tenant_id, p_payment_id, 'credit-note', v_number, v_fy, v_seq, v_today, v_rec.student_id, v_rec.student_name,
+    values (p_payment_id, 'credit-note', v_number, v_fy, v_seq, v_today, v_rec.student_id, v_rec.student_name,
             'Refund of ' || v_rec.number || ': ' || v_rec.description,
             v_rec.total, v_rec.taxable, v_rec.gst_rate, v_rec.cgst, v_rec.sgst, v_rec.igst, v_rec.place_of_supply,
             v_rec.seller_name, v_rec.seller_gstin, v_rec.seller_address, v_rec.seller_state_code, v_rec.sac_code, v_rec.id);

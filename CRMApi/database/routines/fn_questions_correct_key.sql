@@ -17,7 +17,6 @@
 select app_drop_routine('fn_questions_correct_key');
 
 create function fn_questions_correct_key(
-    p_tenant_id uuid,
     p_question_id uuid,
     p_user_id uuid,
     p_correct_keys text[],
@@ -51,7 +50,7 @@ begin
     select q.type, q.numeric_answer, q.numeric_tolerance, q.alternate_answers, q.marks_to_all
     into v_type, v_old_numeric, v_old_tolerance, v_old_alternates, v_old_to_all
     from questions q
-    where q.id = p_question_id and q.tenant_id = p_tenant_id and q.deleted_at is null
+    where q.id = p_question_id and q.deleted_at is null
     for update;
 
     if not found then
@@ -143,15 +142,14 @@ begin
     select count(*)::integer
     into v_count
     from attempts a
-    where a.tenant_id = p_tenant_id
-      and a.status = 'submitted'
+    where a.status = 'submitted'
       and exists (select 1 from test_questions tq where tq.test_id = a.test_id and tq.question_id = p_question_id);
 
-    insert into question_key_corrections (tenant_id, question_id, corrected_by, reason, old_correct_keys, new_correct_keys,
+    insert into question_key_corrections (question_id, corrected_by, reason, old_correct_keys, new_correct_keys,
                                           old_numeric_answer, new_numeric_answer, old_numeric_tolerance,
                                           new_numeric_tolerance, attempts_to_rescore, created_at,
                                           old_alternate_answers, new_alternate_answers, old_marks_to_all, new_marks_to_all)
-    values (p_tenant_id, p_question_id, p_user_id, btrim(p_reason), v_old_keys, v_new_keys,
+    values (p_question_id, p_user_id, btrim(p_reason), v_old_keys, v_new_keys,
             v_old_numeric, case when v_type = 'numerical' then v_new_numeric end, v_old_tolerance,
             case when v_type = 'numerical' then v_new_tolerance end, v_count, p_now,
             v_old_alternates, v_new_alternates, v_old_to_all, v_new_to_all)

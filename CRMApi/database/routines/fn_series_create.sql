@@ -4,7 +4,6 @@
 select app_drop_routine('fn_series_create');
 
 create function fn_series_create(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_exam_code text,
@@ -32,16 +31,16 @@ begin
         raise exception 'Unknown exam %', p_exam_code using errcode = 'PK021';
     end if;
 
-    while exists (select 1 from test_series s where s.tenant_id = p_tenant_id and s.slug = v_slug and s.deleted_at is null) loop
+    while exists (select 1 from test_series s where s.slug = v_slug and s.deleted_at is null) loop
         v_n := v_n + 1;
         v_slug := left(p_slug_base, 70) || '-' || v_n;
     end loop;
 
-    insert into test_series (id, tenant_id, exam_id, slug, name, tagline, description_html, features, status,
+    insert into test_series (id, exam_id, slug, name, tagline, description_html, features, status,
                              price, mrp, validity_months, free_test_count, kind, display_order, created_by, updated_by)
-    values (p_id, p_tenant_id, v_exam_id, v_slug, btrim(p_name), coalesce(p_tagline, ''), coalesce(p_description_html, ''),
+    values (p_id, v_exam_id, v_slug, btrim(p_name), coalesce(p_tagline, ''), coalesce(p_description_html, ''),
             coalesce(p_features, array[]::text[]), 'draft', p_price, p_mrp, p_validity_months, p_free_test_count, p_kind,
-            coalesce((select max(s.display_order) from test_series s where s.tenant_id = p_tenant_id), 0) + 1,
+            coalesce((select max(s.display_order) from test_series s), 0) + 1,
             p_user_id, p_user_id);
 
     return query select p_id, v_slug;

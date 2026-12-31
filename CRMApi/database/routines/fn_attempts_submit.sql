@@ -15,7 +15,6 @@
 select app_drop_routine('fn_attempts_submit');
 
 create function fn_attempts_submit(
-    p_tenant_id uuid,
     p_attempt_id uuid,
     p_student_id uuid,
     p_answers jsonb,
@@ -41,8 +40,7 @@ declare
     v_at timestamptz;
 begin
     select * into a from attempts
-    where id = p_attempt_id and tenant_id = p_tenant_id
-      and (p_student_id is null or student_id = p_student_id)
+    where id = p_attempt_id and (p_student_id is null or student_id = p_student_id)
     for update;
     if not found then
         return query select 'not_found'::text, null::timestamptz, false, null::uuid, null::uuid;
@@ -57,7 +55,7 @@ begin
 
     v_tabs := a.tab_switch_count;
     if p_now <= a.deadline_at + make_interval(secs => t.submit_grace_seconds) then
-        v_write := fn_attempts_write_answers(p_tenant_id, p_attempt_id, a.test_id, p_answers);
+        v_write := fn_attempts_write_answers(p_attempt_id, a.test_id, p_answers);
         if v_write <> 'ok' then
             return query select v_write, null::timestamptz, false, null::uuid, null::uuid;
             return;
@@ -67,8 +65,8 @@ begin
     end if;
 
     if v_tabs > a.tab_switch_count then
-        insert into attempt_events (attempt_id, tenant_id, kind, detail)
-        values (p_attempt_id, p_tenant_id, 'tab_switch',
+        insert into attempt_events (attempt_id, kind, detail)
+        values (p_attempt_id, 'tab_switch',
                 jsonb_build_object('from', a.tab_switch_count, 'to', v_tabs));
     end if;
 
@@ -88,8 +86,8 @@ begin
         last_saved_at = case when v_saved then p_now else last_saved_at end
     where id = p_attempt_id;
 
-    insert into attempt_events (attempt_id, tenant_id, kind, detail)
-    values (p_attempt_id, p_tenant_id, 'submitted',
+    insert into attempt_events (attempt_id, kind, detail)
+    values (p_attempt_id, 'submitted',
             jsonb_build_object('reason', v_reason, 'by', case when p_student_id is null then 'system' else 'student' end));
 
     return query select 'ok'::text, v_at, true, a.test_id, a.student_id;

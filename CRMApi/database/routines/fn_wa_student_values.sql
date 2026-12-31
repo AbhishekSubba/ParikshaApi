@@ -8,7 +8,7 @@
 --   Test time     when that test opens, in Indian time, "Sun 6 Dec, 9:00 am"
 select app_drop_routine('fn_wa_student_values');
 
-create function fn_wa_student_values(p_tenant_id uuid, p_student_id uuid)
+create function fn_wa_student_values(p_student_id uuid)
 returns jsonb
 language plpgsql
 stable
@@ -24,15 +24,14 @@ declare
 begin
     select u.full_name into v_name
     from users u
-    where u.id = p_student_id and u.tenant_id = p_tenant_id and u.deleted_at is null;
+    where u.id = p_student_id and u.deleted_at is null;
 
-    v_batch := fn_student_batch_name(p_tenant_id, p_student_id);
+    v_batch := fn_student_batch_name(p_student_id);
 
     select i.amount - i.paid_amount, i.due_on into v_amount, v_due
     from fee_plans fp
     join fee_instalments i on i.plan_id = fp.id
     where fp.student_id = p_student_id
-      and fp.tenant_id = p_tenant_id
       and fp.status = 'active'
       and fp.deleted_at is null
       and i.paid_amount < i.amount
@@ -46,7 +45,6 @@ begin
       and s.status = 'active'
       and s.valid_from <= now()
       and s.valid_until > now()
-      and t.tenant_id = p_tenant_id
       and t.deleted_at is null
       and t.status in ('scheduled', 'live')
       and t.opens_at > now()

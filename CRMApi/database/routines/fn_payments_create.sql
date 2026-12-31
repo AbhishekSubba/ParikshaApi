@@ -5,7 +5,6 @@
 select app_drop_routine('fn_payments_create');
 
 create function fn_payments_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_student_id uuid,
     p_kind text,
@@ -26,18 +25,18 @@ declare
 begin
     if p_kind = 'series' then
         if not exists (select 1 from test_series s
-                       where s.id = p_series_id and s.tenant_id = p_tenant_id and s.deleted_at is null and s.status = 'published') then
+                       where s.id = p_series_id and s.deleted_at is null and s.status = 'published') then
             return 'series_not_found';
         end if;
 
-        insert into payments (id, tenant_id, student_id, kind, status, mode, amount, series_id, coupon_id, list_price, discount, razorpay_order_id)
-        values (p_id, p_tenant_id, p_student_id, 'series', 'created', 'online', p_amount, p_series_id, p_coupon_id, p_list_price, p_discount, p_order_id);
+        insert into payments (id, student_id, kind, status, mode, amount, series_id, coupon_id, list_price, discount, razorpay_order_id)
+        values (p_id, p_student_id, 'series', 'created', 'online', p_amount, p_series_id, p_coupon_id, p_list_price, p_discount, p_order_id);
         return 'ok';
     end if;
 
     select fp.id, fp.total_fee into v_plan, v_total
     from fee_plans fp
-    where fp.tenant_id = p_tenant_id and fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null;
+    where fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null;
     if not found then
         return 'plan_not_found';
     end if;
@@ -47,8 +46,8 @@ begin
         return 'exceeds_balance';
     end if;
 
-    insert into payments (id, tenant_id, student_id, kind, status, mode, amount, plan_id, razorpay_order_id)
-    values (p_id, p_tenant_id, p_student_id, 'fee', 'created', 'online', p_amount, v_plan, p_order_id);
+    insert into payments (id, student_id, kind, status, mode, amount, plan_id, razorpay_order_id)
+    values (p_id, p_student_id, 'fee', 'created', 'online', p_amount, v_plan, p_order_id);
     return 'ok';
 end;
 $$;

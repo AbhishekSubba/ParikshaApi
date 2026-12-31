@@ -4,7 +4,7 @@
 select app_drop_routine('fn_tests_sync_status');
 
 create function fn_tests_sync_status()
-returns table (test_id uuid, tenant_id uuid, new_status text)
+returns table (test_id uuid, platform_id uuid, new_status text)
 language plpgsql
 as $$
 #variable_conflict use_column
@@ -17,7 +17,7 @@ begin
           and t.status in ('scheduled', 'live')
           and t.closes_at is not null
           and t.closes_at <= now()
-        returning t.id, t.tenant_id, t.status
+        returning t.id, t.status
     ),
     opened as (
         update tests t
@@ -27,10 +27,10 @@ begin
           and t.opens_at is not null
           and t.opens_at <= now()
           and (t.closes_at is null or t.closes_at > now())
-        returning t.id, t.tenant_id, t.status
+        returning t.id, t.status
     )
-    select c.id, c.tenant_id, c.status from closed c
+    select c.id, (select g.id from platform_profile g), c.status from closed c
     union all
-    select o.id, o.tenant_id, o.status from opened o;
+    select o.id, (select g.id from platform_profile g), o.status from opened o;
 end;
 $$;

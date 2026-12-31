@@ -3,7 +3,6 @@
 select app_drop_routine('fn_subscriptions_grant');
 
 create function fn_subscriptions_grant(
-    p_tenant_id uuid,
     p_actor_id uuid,
     p_student_id uuid,
     p_series_id uuid,
@@ -21,9 +20,9 @@ declare
     v_existing uuid;
 begin
     if not exists (select 1 from users u
-                   where u.id = p_student_id and u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null)
+                   where u.id = p_student_id and u.role = 'Student' and u.deleted_at is null)
        or not exists (select 1 from test_series s
-                      where s.id = p_series_id and s.tenant_id = p_tenant_id and s.deleted_at is null) then
+                      where s.id = p_series_id and s.deleted_at is null) then
         return;
     end if;
 
@@ -43,9 +42,9 @@ begin
         returning u.id, u.valid_until, true;
     else
         return query
-        insert into series_subscriptions (tenant_id, student_id, series_id, source, payment_id, coupon_id,
+        insert into series_subscriptions (student_id, series_id, source, payment_id, coupon_id,
                                           amount_paid, valid_from, valid_until, status, created_by)
-        values (p_tenant_id, p_student_id, p_series_id, p_source, p_payment_id, p_coupon_id,
+        values (p_student_id, p_series_id, p_source, p_payment_id, p_coupon_id,
                 coalesce(p_amount_paid, 0), p_valid_from, p_valid_until, 'active', p_actor_id)
         returning series_subscriptions.id, series_subscriptions.valid_until, false;
     end if;

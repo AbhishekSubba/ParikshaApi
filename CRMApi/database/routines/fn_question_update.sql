@@ -13,7 +13,6 @@
 select app_drop_routine('fn_question_update');
 
 create function fn_question_update(
-    p_tenant_id uuid,
     p_id uuid,
     p_user_id uuid,
     p_subject_id uuid,
@@ -48,7 +47,7 @@ declare
 begin
     select q.passage_id into v_passage_id
     from questions q
-    where q.id = p_id and q.tenant_id = p_tenant_id and q.deleted_at is null
+    where q.id = p_id and q.deleted_at is null
     for update;
 
     if not found then
@@ -58,8 +57,8 @@ begin
     if p_type = 'passage' then
         if v_passage_id is null then
             v_passage_id := p_new_passage_id;
-            insert into passages (id, tenant_id, title, body_html, created_by, updated_by)
-            values (v_passage_id, p_tenant_id, coalesce(p_passage_title, ''), coalesce(p_passage_body_html, ''), p_user_id, p_user_id);
+            insert into passages (id, title, body_html, created_by, updated_by)
+            values (v_passage_id, coalesce(p_passage_title, ''), coalesce(p_passage_body_html, ''), p_user_id, p_user_id);
         else
             update passages p
             set title = coalesce(p_passage_title, ''), body_html = coalesce(p_passage_body_html, ''), updated_by = p_user_id
@@ -110,8 +109,8 @@ begin
            or o.option_key not in (select x.key
                                    from jsonb_to_recordset(coalesce(p_options, '[]'::jsonb)) as x(key text, html text, correct boolean)));
 
-    insert into question_options (tenant_id, question_id, option_key, body_html, is_correct, display_order)
-    select p_tenant_id, p_id, x.key, coalesce(x.html, ''), coalesce(x.correct, false), x.ord::smallint
+    insert into question_options (question_id, option_key, body_html, is_correct, display_order)
+    select p_id, x.key, coalesce(x.html, ''), coalesce(x.correct, false), x.ord::smallint
     from jsonb_to_recordset(coalesce(p_options, '[]'::jsonb)) as x(key text, html text, correct boolean, ord integer)
     where p_type <> 'numerical'
       and not exists (select 1 from question_options o where o.question_id = p_id and o.option_key = x.key);

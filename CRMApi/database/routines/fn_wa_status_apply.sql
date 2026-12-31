@@ -4,7 +4,6 @@
 select app_drop_routine('fn_wa_status_apply');
 
 create function fn_wa_status_apply(
-    p_tenant_id uuid,
     p_provider_message_id text,
     p_status text,
     p_at timestamptz,
@@ -20,7 +19,7 @@ declare
 begin
     select m.id, m.status into v_id, v_status
     from whatsapp_messages m
-    where m.tenant_id = p_tenant_id and m.provider_message_id = p_provider_message_id
+    where m.provider_message_id = p_provider_message_id
     for update;
 
     if not found then

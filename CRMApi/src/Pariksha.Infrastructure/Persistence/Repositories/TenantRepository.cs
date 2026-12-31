@@ -12,21 +12,13 @@ public sealed class TenantRepository : ITenantRepository
         _db = db;
     }
 
-    // The tenants table has no row-level security: it is the platform's own row. Routines filter on the id.
+    // There is one row (platform_profile). An id or a slug that is not its own finds nothing, as before.
 
-    public Task<Tenant?> GetAsync(Guid id, CancellationToken cancellationToken) =>
-        _db.QueryFirstOrDefaultAsync<Tenant>(
-            DbScope.Platform,
-            "fn_tenants_get",
-            new { id },
-            cancellationToken);
+    public async Task<Tenant?> GetAsync(Guid id, CancellationToken cancellationToken) =>
+        await GetPlatformAsync(cancellationToken) is { } platform && platform.Id == id ? platform : null;
 
-    public Task<Tenant?> GetBySlugAsync(string slug, CancellationToken cancellationToken) =>
-        _db.QueryFirstOrDefaultAsync<Tenant>(
-            DbScope.Platform,
-            "fn_tenants_get_by_slug",
-            new { slug },
-            cancellationToken);
+    public async Task<Tenant?> GetBySlugAsync(string slug, CancellationToken cancellationToken) =>
+        await GetPlatformAsync(cancellationToken) is { } platform && string.Equals(platform.Slug, slug, StringComparison.OrdinalIgnoreCase) ? platform : null;
 
     public Task<Tenant?> GetPlatformAsync(CancellationToken cancellationToken) =>
         _db.QueryFirstOrDefaultAsync<Tenant>(DbScope.Platform, "fn_platform_get", null, cancellationToken);
@@ -53,7 +45,7 @@ public sealed class TenantRepository : ITenantRepository
     public Task<Tenant?> UpdateProfileAsync(Guid tenantId, TenantProfile profile, CancellationToken cancellationToken) =>
         _db.QueryFirstOrDefaultAsync<Tenant>(
             DbScope.ForTenant(tenantId),
-            "fn_tenants_update_profile",
+            "fn_platform_update_profile",
             new
             {
                 tenantId,

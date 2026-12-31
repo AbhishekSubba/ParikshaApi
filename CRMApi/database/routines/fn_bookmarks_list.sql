@@ -4,7 +4,7 @@
 -- alternate_answers are the other accepted answers: [{"html":["...","..."]}] for options, [{"answer":3.1,"tolerance":0}] for numbers.
 select app_drop_routine('fn_bookmarks_list');
 
-create function fn_bookmarks_list(p_tenant_id uuid, p_student_id uuid)
+create function fn_bookmarks_list(p_student_id uuid)
 returns table (
     id uuid,
     question_id uuid,
@@ -55,8 +55,7 @@ begin
     join subjects su on su.id = q.subject_id
     join topics tp on tp.id = q.topic_id
     left join attempt_question_results qr on qr.attempt_id = b.attempt_id and qr.question_id = b.question_id
-    where b.tenant_id = p_tenant_id
-      and b.student_id = p_student_id
+    where b.student_id = p_student_id
       and b.deleted_at is null
       and t.show_answers_after_test
       and fn_results_visible(t.results_policy, t.results_published_at,

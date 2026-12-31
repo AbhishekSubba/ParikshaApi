@@ -4,7 +4,7 @@
 -- as one who could, so the share never goes past 100. Zero when no test opened.
 select app_drop_routine('fn_admin_attempt_rate');
 
-create function fn_admin_attempt_rate(p_tenant_id uuid, p_from timestamptz, p_to timestamptz)
+create function fn_admin_attempt_rate(p_from timestamptz, p_to timestamptz)
 returns numeric
 language plpgsql
 stable
@@ -17,7 +17,7 @@ declare
 begin
     select count(*)::integer into v_students
     from users u
-    where u.tenant_id = p_tenant_id and u.role = 'Student' and u.status = 'active' and u.deleted_at is null;
+    where u.role = 'Student' and u.status = 'active' and u.deleted_at is null;
 
     select coalesce(sum(case when t.access_mode = 'free' or t.series_id is null
                              then v_students
@@ -30,8 +30,7 @@ begin
            coalesce(sum((select count(distinct a.student_id) from attempts a join users u on u.id = a.student_id and u.role <> 'Guest' where a.test_id = t.id)), 0)
     into v_eligible, v_attempted
     from tests t
-    where t.tenant_id = p_tenant_id
-      and t.deleted_at is null
+    where t.deleted_at is null
       and t.status in ('scheduled', 'live', 'closed', 'archived')
       and t.opens_at >= p_from
       and t.opens_at < p_to;

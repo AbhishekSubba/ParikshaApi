@@ -1,13 +1,13 @@
 namespace Pariksha.Domain.Tenancy;
 
-/// <summary>One institute. Properties are settable so Dapper can fill them from the tenants table.</summary>
+/// <summary>The platform's own details. Properties are settable so Dapper can fill them from the platform_profile table.</summary>
 public sealed class Tenant
 {
     public Guid Id { get; init; }
     public string Slug { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
     public string LegalName { get; init; } = string.Empty;
-    public string Status { get; init; } = TenantStatuses.Trial;
+    public string Status { get; init; } = TenantStatuses.Active;
     public string Plan { get; init; } = string.Empty;
     public string? LogoUrl { get; init; }
     public string? PrimaryColor { get; init; }

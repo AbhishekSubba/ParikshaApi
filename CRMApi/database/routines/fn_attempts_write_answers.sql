@@ -11,7 +11,6 @@
 select app_drop_routine('fn_attempts_write_answers');
 
 create function fn_attempts_write_answers(
-    p_tenant_id uuid,
     p_attempt_id uuid,
     p_test_id uuid,
     p_answers jsonb)
@@ -32,11 +31,10 @@ begin
         return 'unknown_question';
     end if;
 
-    insert into attempt_answers as x (attempt_id, question_id, tenant_id, selected_keys, numeric_text,
+    insert into attempt_answers as x (attempt_id, question_id, selected_keys, numeric_text,
                                       status, time_spent_seconds, client_seq)
     select p_attempt_id,
            w.question_id,
-           p_tenant_id,
            w.selected_keys,
            w.numeric_text,
            w.status,

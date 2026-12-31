@@ -92,6 +92,7 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
         public string Outcome { get; init; } = string.Empty;
         public Guid? UserId { get; init; }
         public Guid? TenantId { get; init; }
+        public Guid PlatformId { init => TenantId = value; }
         public Guid? FamilyId { get; init; }
     }
 }

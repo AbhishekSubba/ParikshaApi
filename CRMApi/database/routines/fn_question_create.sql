@@ -8,7 +8,6 @@
 select app_drop_routine('fn_question_create');
 
 create function fn_question_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_user_id uuid,
     p_family text,
@@ -43,24 +42,24 @@ declare
     v_correct integer;
 begin
     if p_type = 'passage' then
-        insert into passages (id, tenant_id, title, body_html, created_by, updated_by)
-        values (p_passage_id, p_tenant_id, coalesce(p_passage_title, ''), coalesce(p_passage_body_html, ''), p_user_id, p_user_id);
+        insert into passages (id, title, body_html, created_by, updated_by)
+        values (p_passage_id, coalesce(p_passage_title, ''), coalesce(p_passage_body_html, ''), p_user_id, p_user_id);
     end if;
 
-    insert into questions (id, tenant_id, family, subject_id, topic_id, type, difficulty,
+    insert into questions (id, family, subject_id, topic_id, type, difficulty,
                            stem_html, stem_text, stem_hash, solution_html,
                            default_marks, default_negative, numeric_answer, numeric_tolerance,
                            passage_id, figure_url, figure_alt, figure_caption,
                            status, copied_from_id, created_by, updated_by, alternate_answers, marks_to_all)
-    values (p_id, p_tenant_id, p_family, p_subject_id, p_topic_id, p_type, p_difficulty,
+    values (p_id, p_family, p_subject_id, p_topic_id, p_type, p_difficulty,
             coalesce(p_stem_html, ''), coalesce(p_stem_text, ''), coalesce(p_stem_hash, ''), coalesce(p_solution_html, ''),
             p_marks, coalesce(p_negative, 0), p_numeric_answer, p_numeric_tolerance,
             case when p_type = 'passage' then p_passage_id end, p_figure_url, p_figure_alt, p_figure_caption,
             p_status, p_copied_from_id, p_user_id, p_user_id,
             coalesce(p_alternate_answers, '[]'::jsonb), coalesce(p_marks_to_all, false));
 
-    insert into question_options (tenant_id, question_id, option_key, body_html, is_correct, display_order)
-    select p_tenant_id, p_id, o.key, coalesce(o.html, ''), coalesce(o.correct, false), o.ord::smallint
+    insert into question_options (question_id, option_key, body_html, is_correct, display_order)
+    select p_id, o.key, coalesce(o.html, ''), coalesce(o.correct, false), o.ord::smallint
     from jsonb_to_recordset(coalesce(p_options, '[]'::jsonb)) as o(key text, html text, correct boolean, ord integer)
     where p_type <> 'numerical';
 
@@ -82,7 +81,6 @@ begin
         update questions q
         set status = 'archived', updated_by = p_user_id
         where q.id = p_supersedes_id
-          and q.tenant_id = p_tenant_id
           and q.deleted_at is null;
     end if;
 

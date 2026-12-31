@@ -8,7 +8,6 @@
 select app_drop_routine('fn_fees_list');
 
 create function fn_fees_list(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_batch_id uuid,
     p_status text,
@@ -70,8 +69,7 @@ begin
             order by i.no
             limit 1
         ) nx on true
-        where fp.tenant_id = p_tenant_id
-          and fp.status = 'active'
+        where fp.status = 'active'
           and fp.deleted_at is null
           and (p_student_id is null or fp.student_id = p_student_id)
           and (p_batch_id is null or fp.batch_id = p_batch_id)

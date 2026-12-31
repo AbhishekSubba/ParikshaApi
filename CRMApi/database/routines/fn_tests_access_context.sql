@@ -3,7 +3,7 @@
 -- opening date, and for every test of a published previous-year series. subscription_valid_until is set when the student holds an active subscription to the series.
 select app_drop_routine('fn_tests_access_context');
 
-create function fn_tests_access_context(p_tenant_id uuid, p_test_id uuid, p_student_id uuid)
+create function fn_tests_access_context(p_test_id uuid, p_student_id uuid)
 returns table (
     test_id uuid,
     series_id uuid,
@@ -55,10 +55,9 @@ begin
               and u.valid_until > now()
             order by u.valid_until desc
             limit 1),
-           fn_test_batch_access(p_tenant_id, t.id, p_student_id)
+           fn_test_batch_access(t.id, p_student_id)
     from tests t
     where t.id = p_test_id
-      and t.tenant_id = p_tenant_id
       and t.deleted_at is null;
 end;
 $$;

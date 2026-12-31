@@ -4,7 +4,6 @@
 select app_drop_routine('fn_wa_templates_update');
 
 create function fn_wa_templates_update(
-    p_tenant_id uuid,
     p_id uuid,
     p_name text,
     p_body text,
@@ -18,7 +17,7 @@ declare
 begin
     select t.status into v_status
     from whatsapp_templates t
-    where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null
+    where t.id = p_id and t.deleted_at is null
     for update;
 
     if not found then
@@ -32,7 +31,7 @@ begin
     end if;
 
     if exists (select 1 from whatsapp_templates t
-               where t.tenant_id = p_tenant_id and t.deleted_at is null and t.id <> p_id
+               where t.deleted_at is null and t.id <> p_id
                  and lower(t.name) = lower(btrim(p_name))) then
         return query select 'NAME_TAKEN'::text, null::uuid;
         return;

@@ -6,7 +6,7 @@
 -- and in those cases nothing is saved and the job stays as it was.
 select app_drop_routine('fn_import_students_commit');
 
-create function fn_import_students_commit(p_tenant_id uuid, p_actor_id uuid, p_job_id uuid, p_rows jsonb)
+create function fn_import_students_commit(p_actor_id uuid, p_job_id uuid, p_rows jsonb)
 returns integer
 language plpgsql
 as $$
@@ -24,7 +24,7 @@ begin
     for v_batch in
         select b.id, b.seats, count(r.id) as incoming
         from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, batch_id uuid)
-        join batches b on b.id = r.batch_id and b.tenant_id = p_tenant_id and b.deleted_at is null
+        join batches b on b.id = r.batch_id and b.deleted_at is null
         group by b.id, b.seats
         order by b.id
     loop
@@ -34,14 +34,14 @@ begin
         end if;
     end loop;
 
-    insert into users (id, tenant_id, email, email_key, full_name, phone, role, status)
-    select r.id, p_tenant_id, r.email, r.email_key, r.name, nullif(r.phone, ''), 'Student', 'invited'
+    insert into users (id, email, email_key, full_name, phone, role, status)
+    select r.id, r.email, r.email_key, r.name, nullif(r.phone, ''), 'Student', 'invited'
     from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, email text, email_key text, name text, phone text);
 
     get diagnostics v_count = row_count;
 
-    insert into student_profiles (user_id, tenant_id, city)
-    select r.id, p_tenant_id, nullif(r.city, '')
+    insert into student_profiles (user_id, city)
+    select r.id, nullif(r.city, '')
     from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, city text);
 
     for v_batch in
@@ -50,12 +50,12 @@ begin
         where r.batch_id is not null
         group by r.batch_id
     loop
-        perform fn_batches_add_students(p_tenant_id, p_actor_id, v_batch.batch_id, v_batch.ids);
+        perform fn_batches_add_students(p_actor_id, v_batch.batch_id, v_batch.ids);
     end loop;
 
     update import_jobs j
     set status = 'completed', imported_rows = v_count, file_content = null, completed_at = now()
-    where j.id = p_job_id and j.tenant_id = p_tenant_id and j.status = 'processing';
+    where j.id = p_job_id and j.status = 'processing';
 
     return v_count;
 end;

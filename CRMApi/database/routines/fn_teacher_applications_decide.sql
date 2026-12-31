@@ -4,7 +4,6 @@
 select app_drop_routine('fn_teacher_applications_decide');
 
 create function fn_teacher_applications_decide(
-    p_tenant_id uuid,
     p_actor_id uuid,
     p_id uuid,
     p_approve boolean,
@@ -17,7 +16,7 @@ as $$
 declare
     a record;
 begin
-    select * into a from teacher_applications where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    select * into a from teacher_applications where id = p_id and deleted_at is null for update;
     if not found or not exists (select 1 from users u where u.id = a.user_id and u.deleted_at is null) then
         return 'not_found';
     end if;
@@ -41,13 +40,13 @@ begin
         -- A teacher does not keep a student's seat in a batch.
         update batch_students
         set left_on = greatest(joined_on, (p_now at time zone 'Asia/Kolkata')::date)
-        where student_id = a.user_id and tenant_id = p_tenant_id and left_on is null;
+        where student_id = a.user_id and left_on is null;
 
-        insert into staff_profiles (user_id, tenant_id, area)
-        values (a.user_id, p_tenant_id, left(a.subjects_text, 60))
+        insert into staff_profiles (user_id, area)
+        values (a.user_id, left(a.subjects_text, 60))
         on conflict (user_id) do update set area = excluded.area, deleted_at = null;
 
-        perform 1 from fn_teacher_subjects_replace(p_tenant_id, a.user_id, coalesce(p_subject_ids, array[]::uuid[]));
+        perform 1 from fn_teacher_subjects_replace(a.user_id, coalesce(p_subject_ids, array[]::uuid[]));
     end if;
 
     return 'ok';

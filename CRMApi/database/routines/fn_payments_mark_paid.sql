@@ -7,7 +7,6 @@
 select app_drop_routine('fn_payments_mark_paid');
 
 create function fn_payments_mark_paid(
-    p_tenant_id uuid,
     p_payment_id uuid,
     p_razorpay_payment_id text,
     p_method text,
@@ -22,7 +21,7 @@ declare
     v_months integer;
     v_receipt record;
 begin
-    select * into v_pay from payments p where p.id = p_payment_id and p.tenant_id = p_tenant_id for update;
+    select * into v_pay from payments p where p.id = p_payment_id for update;
     if not found then
         return query select 'not_found'::text, false, null::uuid, null::text;
         return;
@@ -53,7 +52,7 @@ begin
     if v_pay.kind = 'series' then
         select s.validity_months into v_months from test_series s where s.id = v_pay.series_id;
 
-        perform fn_subscriptions_grant(p_tenant_id, null, v_pay.student_id, v_pay.series_id, 'purchase', p_payment_id,
+        perform fn_subscriptions_grant(null, v_pay.student_id, v_pay.series_id, 'purchase', p_payment_id,
                                        v_pay.coupon_id, v_pay.amount, p_paid_at, p_paid_at + make_interval(months => v_months));
 
         if v_pay.coupon_id is not null then
@@ -61,10 +60,10 @@ begin
         end if;
     else
         perform 1 from fee_plans fp where fp.id = v_pay.plan_id for update;
-        perform fn_fees_allocate(p_tenant_id, v_pay.plan_id, p_payment_id, v_pay.amount, v_paid_on);
+        perform fn_fees_allocate(v_pay.plan_id, p_payment_id, v_pay.amount, v_paid_on);
     end if;
 
-    select * into v_receipt from fn_receipts_issue(p_tenant_id, p_payment_id);
+    select * into v_receipt from fn_receipts_issue(p_payment_id);
     return query select 'ok'::text, true, v_receipt.receipt_id, v_receipt.receipt_number;
 end;
 $$;

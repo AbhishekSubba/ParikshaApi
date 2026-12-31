@@ -16,7 +16,7 @@ create function fn_auth_rotate_refresh_token(
     p_created_ip inet,
     p_user_agent text,
     p_reuse_grace_seconds int)
-returns table (outcome text, user_id uuid, tenant_id uuid, family_id uuid)
+returns table (outcome text, user_id uuid, platform_id uuid, family_id uuid)
 language plpgsql
 as $$
 #variable_conflict use_column
@@ -36,7 +36,7 @@ begin
     if v_old.revoked_at is not null then
         if v_old.revoked_reason = 'rotated' then
             if v_old.revoked_at > now() - make_interval(secs => p_reuse_grace_seconds) then
-                return query select 'recently_rotated'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+                return query select 'recently_rotated'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
                 return;
             end if;
 
@@ -44,27 +44,27 @@ begin
             set revoked_at = now(), revoked_reason = 'reuse_detected'
             where rt.family_id = v_old.family_id and rt.revoked_at is null;
 
-            return query select 'reused'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+            return query select 'reused'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
             return;
         end if;
 
-        return query select 'revoked'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+        return query select 'revoked'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
         return;
     end if;
 
     if v_old.expires_at <= now() then
-        return query select 'expired'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+        return query select 'expired'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
         return;
     end if;
 
-    insert into refresh_tokens (id, user_id, tenant_id, token_hash, family_id, expires_at, created_ip, user_agent)
-    values (p_new_id, v_old.user_id, v_old.tenant_id, p_new_hash, v_old.family_id, p_new_expires_at,
+    insert into refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_ip, user_agent)
+    values (p_new_id, v_old.user_id, p_new_hash, v_old.family_id, p_new_expires_at,
             p_created_ip, left(p_user_agent, 300));
 
     update refresh_tokens rt
     set revoked_at = now(), revoked_reason = 'rotated', replaced_by_id = p_new_id
     where rt.id = v_old.id;
 
-    return query select 'ok'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+    return query select 'ok'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
 end;
 $$;

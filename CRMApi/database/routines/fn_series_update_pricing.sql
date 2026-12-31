@@ -3,7 +3,6 @@
 select app_drop_routine('fn_series_update_pricing');
 
 create function fn_series_update_pricing(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_price numeric,
@@ -22,7 +21,6 @@ begin
         free_test_count = p_free_test_count,
         updated_by = p_user_id
     where s.id = p_id
-      and s.tenant_id = p_tenant_id
       and s.deleted_at is null;
 
     return found;

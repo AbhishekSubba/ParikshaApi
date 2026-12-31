@@ -8,7 +8,7 @@
 -- Never called in Production: the SeedService only calls it when Seed:DemoData is on.
 select app_drop_routine('fn_seed_demo_data');
 
-create function fn_seed_demo_data(p_tenant_id uuid, p_admin_id uuid, p_today date)
+create function fn_seed_demo_data(p_admin_id uuid, p_today date)
 returns table (code text, students integer, batches integer, leads integer, payments integer, tests integer)
 language plpgsql
 as $$
@@ -45,23 +45,23 @@ declare
     v_test uuid := gen_random_uuid();
     v_row record;
 begin
-    perform pg_advisory_xact_lock(hashtextextended('seed-demo-' || p_tenant_id::text, 0));
+    perform pg_advisory_xact_lock(hashtextextended('seed-demo', 0));
 
-    if exists (select 1 from batches b where b.tenant_id = p_tenant_id and b.deleted_at is null) then
+    if exists (select 1 from batches b where b.deleted_at is null) then
         return query select 'already_seeded'::text, 0, 0, 0, 0, 0;
         return;
     end if;
 
     select u.id, u.full_name into v_counsellor, v_counsellor_name
     from users u
-    where u.tenant_id = p_tenant_id and u.role = 'Counsellor' and u.deleted_at is null
+    where u.role = 'Counsellor' and u.deleted_at is null
     order by u.created_at, u.id
     limit 1;
 
     if v_counsellor is null then
         -- Without a counsellor the admin looks after the leads.
         select u.id, u.full_name into v_counsellor, v_counsellor_name
-        from users u where u.id = p_admin_id and u.tenant_id = p_tenant_id and u.deleted_at is null;
+        from users u where u.id = p_admin_id and u.deleted_at is null;
     end if;
 
     if v_counsellor is null then
@@ -76,8 +76,7 @@ begin
     for v_i in 1..10 loop
         v_id := gen_random_uuid();
         v_phone := '98' || lpad((50000000 + v_i * 1111)::text, 8, '0');
-        perform fn_students_create(
-            p_tenant_id, v_id,
+        perform fn_students_create(v_id,
             'demo.student' || (v_i + 2) || '@example.com', 'demo.student' || (v_i + 2) || '@example.com',
             v_names[v_i], v_phone, v_cities[v_i]);
         v_ids := v_ids || v_id;
@@ -86,7 +85,7 @@ begin
 
     select coalesce(array_agg(u.id order by u.email_key), array[]::uuid[]) into v_demo
     from users u
-    where u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null
+    where u.role = 'Student' and u.deleted_at is null
       and u.email_key in ('demo.student1@example.com', 'demo.student2@example.com');
 
     v_jee := v_demo || v_ids[1:5];
@@ -94,60 +93,60 @@ begin
     v_ssc := v_ids[9:10];
 
     -- ------------------------------------------------------------ Test series (published) and a coupon
-    perform fn_series_create(p_tenant_id, p_admin_id, v_jee_series, 'jee-main', 'jee-main-2028', 'JEE Main 2028 Test Series',
+    perform fn_series_create(p_admin_id, v_jee_series, 'jee-main', 'jee-main-2028', 'JEE Main 2028 Test Series',
         'Practice like the real thing', '<p>Full-length mock tests with an all-India rank and percentile.</p>',
         array['25 full-length tests', 'Rank and percentile', 'Detailed solutions'], 2999, 4999, 12, 2);
-    perform fn_series_update(p_tenant_id, p_admin_id, v_jee_series, 'JEE Main 2028 Test Series', null, 'published', null, null);
+    perform fn_series_update(p_admin_id, v_jee_series, 'JEE Main 2028 Test Series', null, 'published', null, null);
 
-    perform fn_series_create(p_tenant_id, p_admin_id, v_neet_series, 'neet-ug', 'neet-ug-2027', 'NEET UG 2027 Test Series',
+    perform fn_series_create(p_admin_id, v_neet_series, 'neet-ug', 'neet-ug-2027', 'NEET UG 2027 Test Series',
         'Biology first', '<p>Chapter tests and full mocks in the NEET pattern.</p>',
         array['20 full-length tests', 'Chapter-wise tests', 'Rank and percentile'], 2499, 3999, 12, 1);
-    perform fn_series_update(p_tenant_id, p_admin_id, v_neet_series, 'NEET UG 2027 Test Series', null, 'published', null, null);
+    perform fn_series_update(p_admin_id, v_neet_series, 'NEET UG 2027 Test Series', null, 'published', null, null);
 
-    perform fn_coupons_create(p_tenant_id, p_admin_id, gen_random_uuid(), v_jee_series, 'WELCOME10', 'percent', 10,
+    perform fn_coupons_create(p_admin_id, gen_random_uuid(), v_jee_series, 'WELCOME10', 'percent', 10,
         (p_today + 60)::timestamp at time zone 'Asia/Kolkata', 100);
 
     -- ------------------------------------------------------------ Batches and who is in them
-    perform fn_batches_create(p_tenant_id, v_jee_batch, p_admin_id, 'JEE Main 2028 - Morning', 'jee',
+    perform fn_batches_create(v_jee_batch, p_admin_id, 'JEE Main 2028 - Morning', 'jee',
         'Mon to Sat, 7:00 am to 12:00 pm', 'Rajesh Kulkarni', 60, 120000, p_today - 60, array[v_jee_series]);
-    perform fn_batches_create(p_tenant_id, v_neet_batch, p_admin_id, 'NEET 2027 - Evening', 'neet',
+    perform fn_batches_create(v_neet_batch, p_admin_id, 'NEET 2027 - Evening', 'neet',
         'Mon to Sat, 4:00 pm to 8:00 pm', 'Meera Nair', 40, 150000, p_today - 45, array[v_neet_series]);
-    perform fn_batches_create(p_tenant_id, v_ssc_batch, p_admin_id, 'SSC CGL Foundation', 'ssc',
+    perform fn_batches_create(v_ssc_batch, p_admin_id, 'SSC CGL Foundation', 'ssc',
         'Saturday and Sunday, 10:00 am to 2:00 pm', 'Anil Verma', 80, 24000, p_today + 14, array[]::uuid[]);
 
-    perform fn_batches_add_students(p_tenant_id, p_admin_id, v_jee_batch, v_jee);
-    perform fn_batches_add_students(p_tenant_id, p_admin_id, v_neet_batch, v_neet);
-    perform fn_batches_add_students(p_tenant_id, p_admin_id, v_ssc_batch, v_ssc);
+    perform fn_batches_add_students(p_admin_id, v_jee_batch, v_jee);
+    perform fn_batches_add_students(p_admin_id, v_neet_batch, v_neet);
+    perform fn_batches_add_students(p_admin_id, v_ssc_batch, v_ssc);
 
     -- ------------------------------------------------------------ Fees: a plan for each student, then the money that came in
     -- JEE: 120000 in three parts of 40000, due 50 days ago, 5 days ago and in 25 days.
     foreach v_id in array v_jee loop
         v_plan := gen_random_uuid();
-        insert into fee_plans (id, tenant_id, student_id, batch_id, course_fee, total_fee)
-        values (v_plan, p_tenant_id, v_id, v_jee_batch, 120000, 120000);
-        insert into fee_instalments (tenant_id, plan_id, no, amount, due_on, paid_amount) values
-            (p_tenant_id, v_plan, 1, 40000, p_today - 50, 0),
-            (p_tenant_id, v_plan, 2, 40000, p_today - 5, 0),
-            (p_tenant_id, v_plan, 3, 40000, p_today + 25, 0);
+        insert into fee_plans (id, student_id, batch_id, course_fee, total_fee)
+        values (v_plan, v_id, v_jee_batch, 120000, 120000);
+        insert into fee_instalments (plan_id, no, amount, due_on, paid_amount) values
+            (v_plan, 1, 40000, p_today - 50, 0),
+            (v_plan, 2, 40000, p_today - 5, 0),
+            (v_plan, 3, 40000, p_today + 25, 0);
     end loop;
 
     -- NEET: 150000 in two parts of 75000, due 40 days ago and in 20 days.
     foreach v_id in array v_neet loop
         v_plan := gen_random_uuid();
-        insert into fee_plans (id, tenant_id, student_id, batch_id, course_fee, total_fee)
-        values (v_plan, p_tenant_id, v_id, v_neet_batch, 150000, 150000);
-        insert into fee_instalments (tenant_id, plan_id, no, amount, due_on, paid_amount) values
-            (p_tenant_id, v_plan, 1, 75000, p_today - 40, 0),
-            (p_tenant_id, v_plan, 2, 75000, p_today + 20, 0);
+        insert into fee_plans (id, student_id, batch_id, course_fee, total_fee)
+        values (v_plan, v_id, v_neet_batch, 150000, 150000);
+        insert into fee_instalments (plan_id, no, amount, due_on, paid_amount) values
+            (v_plan, 1, 75000, p_today - 40, 0),
+            (v_plan, 2, 75000, p_today + 20, 0);
     end loop;
 
     -- SSC: one payment of 24000, due in 14 days.
     foreach v_id in array v_ssc loop
         v_plan := gen_random_uuid();
-        insert into fee_plans (id, tenant_id, student_id, batch_id, course_fee, total_fee)
-        values (v_plan, p_tenant_id, v_id, v_ssc_batch, 24000, 24000);
-        insert into fee_instalments (tenant_id, plan_id, no, amount, due_on, paid_amount)
-        values (p_tenant_id, v_plan, 1, 24000, p_today + 14, 0);
+        insert into fee_plans (id, student_id, batch_id, course_fee, total_fee)
+        values (v_plan, v_id, v_ssc_batch, 24000, 24000);
+        insert into fee_instalments (plan_id, no, amount, due_on, paid_amount)
+        values (v_plan, 1, 24000, p_today + 14, 0);
     end loop;
 
     -- Money: (student, amount, mode, days ago, reference). The first JEE student has paid everything, the second is up to date,
@@ -169,8 +168,7 @@ begin
         ) as m(student_id, amount, mode, days_ago, reference)
     loop
         if v_row.student_id is not null then
-            perform fn_fees_record_payment(
-                p_tenant_id, v_row.student_id, p_admin_id, gen_random_uuid(), v_row.amount, v_row.mode,
+            perform fn_fees_record_payment(v_row.student_id, p_admin_id, gen_random_uuid(), v_row.amount, v_row.mode,
                 p_today - v_row.days_ago, v_row.reference, 'Demo payment');
             v_payments := v_payments + 1;
         end if;
@@ -191,14 +189,13 @@ begin
         ) as l(name, phone, city, parent, exam, target_year, level, source, course_fee, admission, instalments, opt_in, stage, lost_reason, follow_days)
     loop
         v_id := gen_random_uuid();
-        perform fn_leads_create(
-            p_tenant_id, v_id, v_counsellor, v_counsellor_name, v_row.name, v_row.phone, null, null, v_row.city, v_row.parent,
+        perform fn_leads_create(v_id, v_counsellor, v_counsellor_name, v_row.name, v_row.phone, null, null, v_row.city, v_row.parent,
             v_row.exam, v_row.target_year, v_row.level, v_row.source, null, null, v_counsellor,
             v_row.course_fee, v_row.admission, v_row.instalments, v_row.opt_in,
             case when v_row.follow_days is null then null
                  else ((p_today + v_row.follow_days)::timestamp + interval '11 hours') at time zone 'Asia/Kolkata' end);
         if v_row.stage <> 'new' then
-            perform fn_leads_move(p_tenant_id, v_id, v_counsellor, v_counsellor_name, v_row.stage, v_row.lost_reason,
+            perform fn_leads_move(v_id, v_counsellor, v_counsellor_name, v_row.stage, v_row.lost_reason,
                 case when v_row.stage = 'lost' then 'Demo lead' end);
         end if;
         v_leads := v_leads + 1;
@@ -208,7 +205,7 @@ begin
     -- Only when the institute has sample questions (the application adds them after the institute is created).
     select array_agg(q.id order by q.question_no) into v_questions
     from (select q.id, q.question_no from questions q
-          where q.tenant_id = p_tenant_id and q.family = 'jee' and q.status = 'published' and q.deleted_at is null
+          where q.family = 'jee' and q.status = 'published' and q.deleted_at is null
             and q.type in ('single', 'multiple', 'numerical')
           order by q.question_no limit 8) q;
 
@@ -231,15 +228,14 @@ begin
 
         v_opens := ((p_today + 2)::timestamp + interval '9 hours') at time zone 'Asia/Kolkata';
 
-        perform fn_tests_save(
-            p_tenant_id, p_admin_id, v_test, true, v_jee_series, 'jee-main', 'JEE Main Mock Test 1', 'full', 60,
+        perform fn_tests_save(p_admin_id, v_test, true, v_jee_series, 'jee-main', 'JEE Main Mock Test 1', 'full', 60,
             array_length(v_questions, 1), 4 * array_length(v_questions, 1), 'scheduled', v_opens, v_opens + interval '30 hours', false,
             'free', array['en'], 'overall', true, true, true, 3, true, false, 2, 'immediate', v_sections, null, 'approved');
         v_tests := 1;
     end if;
 
     -- ------------------------------------------------------------ WhatsApp templates (the six the screen starts with)
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     return query select 'ok'::text, v_students, 3, v_leads, v_payments, v_tests;
     exception when unique_violation then

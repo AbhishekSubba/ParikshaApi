@@ -2,7 +2,7 @@
 -- answered counts the questions with an answer saved. minutes_left rounds up.
 select app_drop_routine('fn_me_running');
 
-create function fn_me_running(p_tenant_id uuid, p_student_id uuid, p_now timestamptz)
+create function fn_me_running(p_student_id uuid, p_now timestamptz)
 returns table (attempt_id uuid, test_id uuid, test_name text, answered integer, total_questions integer, minutes_left integer)
 language plpgsql
 stable
@@ -19,8 +19,7 @@ begin
            greatest(0, ceil(extract(epoch from (a.deadline_at - p_now)) / 60.0))::integer
     from attempts a
     join tests t on t.id = a.test_id
-    where a.tenant_id = p_tenant_id
-      and a.student_id = p_student_id
+    where a.student_id = p_student_id
       and a.status = 'in_progress'
       and a.deadline_at + make_interval(secs => t.submit_grace_seconds) > p_now
     order by a.started_at desc

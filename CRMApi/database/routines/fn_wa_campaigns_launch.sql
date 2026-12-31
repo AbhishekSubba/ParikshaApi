@@ -2,7 +2,7 @@
 -- code: ok | NOT_FOUND | NOT_DRAFT | TEMPLATE_NOT_APPROVED.
 select app_drop_routine('fn_wa_campaigns_launch');
 
-create function fn_wa_campaigns_launch(p_tenant_id uuid, p_id uuid)
+create function fn_wa_campaigns_launch(p_id uuid)
 returns table (code text)
 language plpgsql
 as $$
@@ -14,7 +14,7 @@ begin
     select c.status, t.status into v_status, v_template_status
     from whatsapp_campaigns c
     join whatsapp_templates t on t.id = c.template_id
-    where c.id = p_id and c.tenant_id = p_tenant_id and c.deleted_at is null
+    where c.id = p_id and c.deleted_at is null
     for update of c;
 
     if not found or v_status = 'cancelled' then

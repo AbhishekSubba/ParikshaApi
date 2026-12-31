@@ -2,7 +2,6 @@
 select app_drop_routine('fn_profile_update_preferences');
 
 create function fn_profile_update_preferences(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_question_language text,
     p_whatsapp_reminders boolean,
@@ -14,12 +13,12 @@ as $$
 #variable_conflict use_column
 begin
     if not exists (select 1 from users u
-                   where u.id = p_student_id and u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null) then
+                   where u.id = p_student_id and u.role = 'Student' and u.deleted_at is null) then
         return 0;
     end if;
 
-    insert into student_profiles (user_id, tenant_id)
-    values (p_student_id, p_tenant_id)
+    insert into student_profiles (user_id)
+    values (p_student_id)
     on conflict (user_id) do nothing;
 
     update student_profiles sp

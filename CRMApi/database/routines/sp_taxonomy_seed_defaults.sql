@@ -1,9 +1,9 @@
 -- Gives an institute the starting subjects and topics for each exam family. Safe to run again: a
 -- subject or topic that already exists is left alone, and one that was removed comes back.
--- fn_tenants_create calls this for a new institute.
+-- fn_platform_ensure calls this for a new platform.
 select app_drop_routine('sp_taxonomy_seed_defaults');
 
-create procedure sp_taxonomy_seed_defaults(p_tenant_id uuid)
+create procedure sp_taxonomy_seed_defaults()
 language plpgsql
 as $$
 declare
@@ -74,19 +74,18 @@ begin
     loop
         v_order := v_order + 1;
 
-        insert into subjects (tenant_id, family, name, display_order)
-        values (p_tenant_id, v_def ->> 'family', v_def ->> 'subject', v_order)
-        on conflict (tenant_id, family, lower(name)) where deleted_at is null do nothing;
+        insert into subjects (family, name, display_order)
+        values (v_def ->> 'family', v_def ->> 'subject', v_order)
+        on conflict (family, lower(name)) where deleted_at is null do nothing;
 
         select s.id into v_subject_id
         from subjects s
-        where s.tenant_id = p_tenant_id
-          and s.family = v_def ->> 'family'
+        where s.family = v_def ->> 'family'
           and lower(s.name) = lower(v_def ->> 'subject')
           and s.deleted_at is null;
 
-        insert into topics (tenant_id, subject_id, name, display_order)
-        select p_tenant_id, v_subject_id, t.name, t.ordinality::integer
+        insert into topics (subject_id, name, display_order)
+        select v_subject_id, t.name, t.ordinality::integer
         from jsonb_array_elements_text(v_def -> 'topics') with ordinality as t(name, ordinality)
         on conflict (subject_id, lower(name)) where deleted_at is null do nothing;
     end loop;

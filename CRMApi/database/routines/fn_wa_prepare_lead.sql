@@ -6,7 +6,7 @@
 -- Nothing is written.
 select app_drop_routine('fn_wa_prepare_lead');
 
-create function fn_wa_prepare_lead(p_tenant_id uuid, p_lead_id uuid, p_template_id uuid)
+create function fn_wa_prepare_lead(p_lead_id uuid, p_template_id uuid)
 returns table (
     code text,
     template_id uuid,
@@ -26,12 +26,12 @@ declare
     v_values jsonb;
     v_missing text[];
 begin
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     select l.name, l.phone, l.whatsapp_opt_in, l.preferred_batch, l.course_fee, l.scholarship_percent
     into v_lead
     from leads l
-    where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null;
+    where l.id = p_lead_id and l.deleted_at is null;
 
     if not found then
         return query select 'LEAD_NOT_FOUND'::text, null::uuid, null::text, null::text, null::text, null::text, null::text, null::text, null::text[];
@@ -40,7 +40,7 @@ begin
 
     select t.id, t.name, t.body, t.variables, t.status, t.provider_template_id into v_template
     from whatsapp_templates t
-    where t.id = p_template_id and t.tenant_id = p_tenant_id and t.deleted_at is null;
+    where t.id = p_template_id and t.deleted_at is null;
 
     if not found then
         return query select 'TEMPLATE_NOT_FOUND'::text, null::uuid, null::text, null::text, v_lead.name, null::text, null::text, null::text, null::text[];

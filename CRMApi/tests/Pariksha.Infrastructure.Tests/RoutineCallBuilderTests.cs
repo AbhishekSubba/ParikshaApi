@@ -150,4 +150,16 @@ public sealed class RoutineCallBuilderTests
 
         Assert.Equal("select * from fn_x(p_ids => cast(@ids as uuid[]), p_at => cast(@at as timestamp with time zone))", call.Sql);
     }
+
+    [Fact]
+    public void The_platform_id_is_left_out_when_the_routine_does_not_take_it()
+    {
+        var routine = new RoutineSignature("fn_batches_list", false, true, ["p_id"], ["uuid"], 0);
+
+        var call = RoutineCallBuilder.Build(routine, new { tenantId = Guid.NewGuid(), id = Guid.Empty });
+
+        Assert.Equal("select * from fn_batches_list(p_id => cast(@id as uuid))", call.Sql);
+        Assert.Equal("id", Assert.Single(call.Values).Key);
+        Assert.Throws<ArgumentException>(() => RoutineCallBuilder.Build(routine, new { tenantId = Guid.NewGuid(), id = Guid.Empty, other = 1 }));
+    }
 }

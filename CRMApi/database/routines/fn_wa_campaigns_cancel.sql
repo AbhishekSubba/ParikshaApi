@@ -2,7 +2,7 @@
 -- already handed to WhatsApp; the messages still waiting are left unsent. code: ok | NOT_FOUND | ALREADY_SENT.
 select app_drop_routine('fn_wa_campaigns_cancel');
 
-create function fn_wa_campaigns_cancel(p_tenant_id uuid, p_id uuid)
+create function fn_wa_campaigns_cancel(p_id uuid)
 returns table (code text, stopped integer)
 language plpgsql
 as $$
@@ -13,7 +13,7 @@ declare
 begin
     select c.status into v_status
     from whatsapp_campaigns c
-    where c.id = p_id and c.tenant_id = p_tenant_id and c.deleted_at is null
+    where c.id = p_id and c.deleted_at is null
     for update;
 
     if not found or v_status = 'cancelled' then

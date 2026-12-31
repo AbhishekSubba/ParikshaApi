@@ -4,14 +4,14 @@
 select app_drop_routine('fn_results_unscored');
 
 create function fn_results_unscored(p_now timestamptz, p_limit integer)
-returns table (tenant_id uuid, attempt_id uuid)
+returns table (platform_id uuid, attempt_id uuid)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select a.tenant_id, a.id
+    select (select g.id from platform_profile g), a.id
     from attempts a
     where a.status = 'submitted'
       and a.submitted_at >= p_now - interval '3 days'

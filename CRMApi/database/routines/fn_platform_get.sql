@@ -1,14 +1,10 @@
--- The platform: the one row of tenants that everybody and everything belongs to. Returns no row on a database that was never started.
+-- The platform's own name, address, tax and contact details: the one row of platform_profile. No row on a database that was never started.
 select app_drop_routine('fn_platform_get');
 
 create function fn_platform_get()
-returns setof tenants
+returns setof platform_profile
 language sql
 stable
 as $$
-    select t.*
-    from tenants t
-    where t.deleted_at is null
-    order by t.created_at, t.id
-    limit 1
+    select g.* from platform_profile g
 $$;

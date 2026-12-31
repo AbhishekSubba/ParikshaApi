@@ -2,7 +2,7 @@
 -- A question that does not exist, or belongs to another institute, is simply missing from the result.
 select app_drop_routine('fn_tests_question_info');
 
-create function fn_tests_question_info(p_tenant_id uuid, p_ids uuid[])
+create function fn_tests_question_info(p_ids uuid[])
 returns table (
     id uuid,
     family text,
@@ -20,8 +20,7 @@ begin
     from questions q
     join subjects sb on sb.id = q.subject_id
     join topics tp on tp.id = q.topic_id
-    where q.tenant_id = p_tenant_id
-      and q.deleted_at is null
+    where q.deleted_at is null
       and q.id = any (coalesce(p_ids, array[]::uuid[]));
 end;
 $$;
