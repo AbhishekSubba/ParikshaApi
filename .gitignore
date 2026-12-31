@@ -32,3 +32,4 @@ appsettings.Local.json
 
 # The answers of those questions. Never put this file in a folder that is served.
 /CRMApi/papers-data/
+CRMUI/
