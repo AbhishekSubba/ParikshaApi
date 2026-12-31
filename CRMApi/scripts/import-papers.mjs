@@ -47,21 +47,30 @@ const labelOf = (paper, question) => `${paper.title}, Question ${question.n}`;
 // The official papers have an answer key but no worked solutions, and the bank wants something to show after the test.
 const rounded = (value) => String(Number(value.toFixed(6)));
 const numberText = ({ value, tolerance }) => (tolerance > 0 ? `${rounded(value - tolerance)} to ${rounded(value + tolerance)}` : rounded(value));
-const answerText = ({ keys, numeric }) => (numeric ? numberText(numeric) : keys.join(', '));
-function solutionOf(question) {
+// An AIEEE paper numbers its options (1) to (4), the app calls them A to D.
+const optionText = (paper, key) => `Option ${paper.optionLabels?.['ABCD'.indexOf(key)] ?? key}`;
+const answerText = (paper, { keys, numeric }) => (numeric ? numberText(numeric) : paper.optionLabels ? keys.map((key) => optionText(paper, key)).join(', ') : keys.join(', '));
+// What the answer rests on, said to the student as it is.
+const SOURCES = {
+  official: (answer) => `Official answer: ${answer}. The official paper has no worked solution.`,
+  provisional: (answer) => `Answer in the provisional official key: ${answer}. The final key may differ. The official paper has no worked solution.`,
+  coaching: (answer) => `Answer: ${answer}. It comes from a coaching institute's key, not from an official one.`,
+};
+function solutionOf(paper, question) {
   if (question.marksToAll) return '<p>The official key gives everyone full marks for this question.</p>';
-  return `<p>Official answer: ${[question, ...question.alternates].map(answerText).join(' or ')}. The official paper has no worked solution.</p>`;
+  const answer = [question, ...question.alternates].map((item) => answerText(paper, item)).join(' or ');
+  return `<p>${SOURCES[paper.source ?? 'official'](answer)}</p>`;
 }
 const marking = ([correct, wrong]) => ({ correct, wrong });
 function inputOf(paper, question) {
   const label = labelOf(paper, question);
-  const options = question.type === 'numerical' ? [] : ['A', 'B', 'C', 'D'].map((key) => ({ key, text: { html: `<p>Option ${key}</p>` } }));
+  const options = question.type === 'numerical' ? [] : ['A', 'B', 'C', 'D'].map((key) => ({ key, text: { html: `<p>${optionText(paper, key)}</p>` } }));
   // A question the exam dropped has no right answer. The form still wants one, and everyone gets the marks whatever it is.
   const keys = question.marksToAll && options.length > 0 ? ['A'] : question.keys;
   return {
     exam: 'jee', subject: question.subject, topic: TOPIC, type: question.type, difficulty: 'medium',
     stem: { html: `<p>${label}</p>` }, options, correctKeys: keys, numericAnswer: question.numeric ?? undefined,
-    solution: { html: solutionOf(question) }, marking: marking(question.marks),
+    solution: { html: solutionOf(paper, question) }, marking: marking(question.marks),
     figure: { src: question.picture, alt: `The question and its options as printed: ${label}` },
     alternateAnswers: question.alternates, marksToAll: question.marksToAll,
   };
@@ -115,9 +124,10 @@ if (failed.length > 0) process.exit(1);
 // ---------------------------------------------------------------- a draft test of every complete paper
 const seriesIds = {};
 const allSeries = await call('GET', '/admin/series');
-for (const [exam, name] of Object.entries(SERIES)) {
+const seriesOf = (paper) => paper.series ?? SERIES[paper.exam];
+for (const { exam, name } of new Map(papers.filter((paper) => paper.test).map((paper) => [seriesOf(paper), { exam: paper.exam, name: seriesOf(paper) }])).values()) {
   const found = (allSeries.items ?? allSeries).find((item) => item.name === name);
-  seriesIds[exam] = (found ?? await call('POST', '/admin/series', { name, exam, kind: 'previous-year', price: 0, mrp: 0, validityMonths: 12 })).id;
+  seriesIds[name] = (found ?? await call('POST', '/admin/series', { name, exam, kind: 'previous-year', price: 0, mrp: 0, validityMonths: 12 })).id;
 }
 const names = new Set();
 for (let page = 1; ; page += 1) {
@@ -136,7 +146,7 @@ for (const paper of papers.filter((item) => item.test && !names.has(item.title))
     };
   }));
   await call('POST', '/admin/tests', { test: {
-    name: paper.title, seriesId: seriesIds[paper.exam], exam: paper.exam, durationMinutes: 180, languages: ['en'], timingMode: 'overall', sections, kind: 'full',
+    name: paper.title, seriesId: seriesIds[seriesOf(paper)], exam: paper.exam, durationMinutes: 180, languages: ['en'], timingMode: 'overall', sections, kind: 'full',
     // The letters A to D are part of the picture, so the options must stay in their order.
     rules: { shuffleQuestions: false, shuffleOptions: false, warnOnTabSwitch: true, tabSwitchLimit: 0, showAnswersAfterTest: true, allowPause: true },
     accessMode: 'free', maxAttempts: 5, examYear: paper.year, ...(paper.paperNo ? { paperNo: paper.paperNo } : {}),
