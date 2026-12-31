@@ -217,4 +217,29 @@ begin
   assert ok = 5, 'a picture needs a description';
   update questions set figure_url = null, figure_alt = null, figure_caption = null where id = q;
 end $$;
+\echo '=== 14.8 a correction can bring its solution along'
+do $$
+declare
+  u uuid := '00000000-0000-7000-8000-0000000000b1'; q4 uuid := '00000000-0000-7000-8000-000000000f74';
+  why text := 'The solution named the old answer'; was text; stem text; n int;
+begin
+  select solution_html, stem_html into was, stem from questions where id = q4;
+  select count(*) into n from question_key_corrections;
+  -- the same answer with another solution is no correction, and leaves the solution alone
+  assert (select code from fn_questions_correct_key(q4,u,null,null,null,why,now(),'[{"answer":21,"tolerance":0}]',null,'<p>Now 21 too.</p>')) = 'ok';
+  assert (select solution_html from questions where id = q4) = '<p>Now 21 too.</p>';
+  assert (select code from fn_questions_correct_key(q4,u,null,null,null,why,now(),'[{"answer":21,"tolerance":0}]',null,'<p>Other words.</p>')) = 'no_change';
+  assert (select solution_html from questions where id = q4) = '<p>Now 21 too.</p>', 'no_change saves nothing';
+  -- left out: it stays
+  assert (select code from fn_questions_correct_key(q4,u,null,null,null,why,now(),'[]')) = 'ok';
+  assert (select solution_html from questions where id = q4) = '<p>Now 21 too.</p>', 'null keeps the solution';
+  -- a refused answer does not touch it, and nothing but the solution moved
+  assert (select code from fn_questions_correct_key(q4,u,null,null,null,why,now(),'[{"keys":["A"]}]',null,'<p>Wrong.</p>')) = 'invalid_keys';
+  assert (select solution_html = '<p>Now 21 too.</p>' and stem_html = stem from questions where id = q4);
+  assert (select count(*) from question_key_corrections) = n + 2;
+  -- the switch is off again, and an option question takes one too
+  assert coalesce(current_setting('app.key_correction', true), '') <> 'on';
+  assert (select code from fn_questions_correct_key('00000000-0000-7000-8000-000000000f71',u,array['D'],null,null,why,now(),'[]',false,'<p>It is D.</p>')) = 'ok';
+  assert (select solution_html from questions where id = '00000000-0000-7000-8000-000000000f71') = '<p>It is D.</p>';
+end $$;
 \echo 'PAST PAPER KEYS OK'

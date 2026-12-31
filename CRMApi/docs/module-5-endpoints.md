@@ -124,7 +124,7 @@ Connect to `/hubs/results` with the access token in the query string (`?access_t
 | `GET /admin/analytics/tests/{testId}?batchId=` | `publish-tests` | | `200` TestAnalytics |
 | `GET /admin/question-issues?status=&category=&page=&pageSize=` | `edit-questions` | | `200` `{ items, total, page, pageSize }` |
 | `POST /admin/question-issues/{issueId}/resolve` | `edit-questions` | | `204` |
-| `POST /admin/questions/{questionId}/correct-key` | Admin | `{ correctKeys \| numericAnswer, numericTolerance?, alternateAnswers?, marksToAll?, reason }` | `200` `{ correctionId, attemptsToRescore, finished }` |
+| `POST /admin/questions/{questionId}/correct-key` | Admin | `{ correctKeys \| numericAnswer, numericTolerance?, alternateAnswers?, marksToAll?, solution?, reason }` | `200` `{ correctionId, attemptsToRescore, finished }` |
 | `POST /admin/tests/{testId}/rescore` | `publish-tests` | | `200` `{ rescored, queued }` |
 | `POST /admin/tests/{testId}/publish-results` | `publish-tests` | | `200` `{ testId }` |
 
@@ -152,7 +152,7 @@ Answers `409 TEST_NOT_FINISHED` for a test still running, and `404 BATCH_NOT_FOU
 { "correctKeys": ["C"], "reason": "The printed key was B but the question asks about kinetic friction." }
 ```
 
-or, for a numerical question, `{ "numericAnswer": 9.8, "numericTolerance": 0.05, "reason": "..." }`. Keys use the question's own letters. `alternateAnswers` (at most five) replaces the other accepted answers, and an empty list removes them; `marksToAll: true` drops the question, so everyone gets its marks. Left out, they stay as they are. With one of them sent, the main answer may be left out and stays too. Only for a question students have already answered (`409 QUESTION_NOT_LOCKED` otherwise: use the question editor). The old answer, the new one, who changed it and why are kept in an audit row. The affected attempts are scored again by a background job (`finished: false`); when background jobs are off, or nothing could be queued, they are scored inside the request (`finished: true`).
+or, for a numerical question, `{ "numericAnswer": 9.8, "numericTolerance": 0.05, "reason": "..." }`. Keys use the question's own letters. `alternateAnswers` (at most five) replaces the other accepted answers, and an empty list removes them; `marksToAll: true` drops the question, so everyone gets its marks. `solution` (`{ "html": "..." }`) replaces the solution in the same transaction, so students never read one that names the old answer; it is cleaned like every rich text, may not be blank, and does not count as a correction by itself (`409 KEY_UNCHANGED`: use the question editor). Left out, they stay as they are. With `alternateAnswers` or `marksToAll` sent, the main answer may be left out and stays too. Only for a question students have already answered (`409 QUESTION_NOT_LOCKED` otherwise: use the question editor). The old answer, the new one, who changed it and why are kept in an audit row. The affected attempts are scored again by a background job (`finished: false`); when background jobs are off, or nothing could be queued, they are scored inside the request (`finished: true`).
 
 ## Background jobs
 

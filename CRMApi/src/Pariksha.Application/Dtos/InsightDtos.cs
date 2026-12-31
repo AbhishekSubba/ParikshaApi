@@ -169,6 +169,12 @@ public sealed record CorrectKeyRequest
     /// <summary>True drops the question: everyone gets its full marks. Left out: it stays as it is.</summary>
     public bool? MarksToAll { get; init; }
 
+    /// <summary>
+    /// The solution that goes with the new answer. It is saved together with the answer, so students never read one that names the old
+    /// answer. Left out: it stays as it is.
+    /// </summary>
+    public RichTextDto? Solution { get; init; }
+
     /// <summary>10 to 500 characters.</summary>
     public string Reason { get; init; } = string.Empty;
 }

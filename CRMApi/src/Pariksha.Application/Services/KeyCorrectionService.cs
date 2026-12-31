@@ -5,6 +5,7 @@ using Pariksha.Application.Common;
 using Pariksha.Application.Dtos;
 using Pariksha.Application.Mapping;
 using Pariksha.Application.Validators;
+using Pariksha.Domain.Content;
 
 namespace Pariksha.Application.Services;
 
@@ -16,6 +17,7 @@ public sealed class KeyCorrectionService : IKeyCorrectionService
     private readonly IRescoreScheduler _scheduler;
     private readonly IResultsCache _cache;
     private readonly IResultsNotifier _notifier;
+    private readonly IRichTextSanitizer _sanitizer;
     private readonly ICurrentUser _currentUser;
     private readonly IClock _clock;
     private readonly IValidator<CorrectKeyRequest> _validator;
@@ -28,6 +30,7 @@ public sealed class KeyCorrectionService : IKeyCorrectionService
         IRescoreScheduler scheduler,
         IResultsCache cache,
         IResultsNotifier notifier,
+        IRichTextSanitizer sanitizer,
         ICurrentUser currentUser,
         IClock clock,
         IValidator<CorrectKeyRequest> validator,
@@ -39,6 +42,7 @@ public sealed class KeyCorrectionService : IKeyCorrectionService
         _scheduler = scheduler;
         _cache = cache;
         _notifier = notifier;
+        _sanitizer = sanitizer;
         _currentUser = currentUser;
         _clock = clock;
         _validator = validator;
@@ -59,6 +63,12 @@ public sealed class KeyCorrectionService : IKeyCorrectionService
             return invalid;
         }
 
+        var solutionHtml = request.Solution is { } solution ? _sanitizer.Sanitize(solution.Html) : null;
+        if (solutionHtml is not null && RichTextRules.IsBlank(solutionHtml))
+        {
+            return Errors.ValidationField("solution", "Write the solution, or leave it out to keep the one there is.");
+        }
+
         var keys = request.CorrectKeys is { Count: > 0 }
             ? request.CorrectKeys.OrderBy(key => key, StringComparer.Ordinal).ToList()
             : null;
@@ -72,6 +82,7 @@ public sealed class KeyCorrectionService : IKeyCorrectionService
             request.NumericTolerance,
             request.AlternateAnswers.ToAlternates(),
             request.MarksToAll,
+            solutionHtml,
             request.Reason.Trim(),
             _clock.UtcNow,
             cancellationToken);

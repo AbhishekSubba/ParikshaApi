@@ -230,6 +230,7 @@ public sealed class ResultRepository : IResultRepository
         double? numericTolerance,
         IReadOnlyList<AlternateAnswer>? alternates,
         bool? marksToAll,
+        string? solutionHtml,
         string reason,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -237,7 +238,7 @@ public sealed class ResultRepository : IResultRepository
         var row = await _db.QueryFirstOrDefaultAsync<CorrectKeyRow>(
             DbScope.ForTenant(tenantId),
             "fn_questions_correct_key",
-            new { tenantId, questionId, userId, correctKeys = correctKeys?.ToArray(), numericAnswer, numericTolerance, reason, now, alternateAnswers = alternates is null ? null : AlternateAnswers.ToJson(alternates), marksToAll },
+            new { tenantId, questionId, userId, correctKeys = correctKeys?.ToArray(), numericAnswer, numericTolerance, reason, now, alternateAnswers = alternates is null ? null : AlternateAnswers.ToJson(alternates), marksToAll, solutionHtml },
             cancellationToken);
 
         return row ?? throw new InvalidOperationException("fn_questions_correct_key returned no row.");

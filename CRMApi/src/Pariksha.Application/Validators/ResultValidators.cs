@@ -3,6 +3,7 @@ using Pariksha.Application.Dtos;
 using Pariksha.Domain.Attempts;
 using Pariksha.Domain.Results;
 using AlternateAnswers = Pariksha.Domain.Content.AlternateAnswers;
+using QuestionLimits = Pariksha.Domain.Content.QuestionLimits;
 
 namespace Pariksha.Application.Validators;
 
@@ -92,6 +93,14 @@ public sealed class CorrectKeyRequestValidator : AbstractValidator<CorrectKeyReq
         RuleFor(request => request.NumericTolerance)
             .Must(_ => false).WithMessage("A tolerance goes with a numerical answer.")
             .When(request => request.NumericTolerance.HasValue && !request.NumericAnswer.HasValue);
+
+        // Whether anything is left of it once it is cleaned is checked by the service.
+        RuleFor(request => request.Solution!.Html)
+            .Cascade(CascadeMode.Stop)
+            .NotNull().WithMessage("Write the solution, or leave it out to keep the one there is.")
+            .MaximumLength(QuestionLimits.MaxHtmlLength).WithMessage("The solution is too long.")
+            .When(request => request.Solution is not null)
+            .OverridePropertyName("solution");
     }
 
     private static bool HasKeys(CorrectKeyRequest request) => request.CorrectKeys is { Count: > 0 };

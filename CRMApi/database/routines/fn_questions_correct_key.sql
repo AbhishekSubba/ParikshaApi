@@ -5,6 +5,8 @@
 -- answer and tolerance), and writes a row to question_key_corrections with the old and the new key and the reason.
 -- p_alternate_answers (the other accepted answers) and p_marks_to_all (a dropped question: everyone gets the marks) change too when they
 -- are given; null keeps them. With one of them given, the main answer may be left out and stays as it is.
+-- p_solution_html replaces the solution in the same step, so students never read a solution that names the old answer; null keeps it. A new
+-- solution alone is no correction: the question editor saves that.
 -- It changes nothing else: not the type, not the marks, not the wording. The caller then scores the affected
 -- attempts again (fn_results_rescore_targets lists them).
 --
@@ -25,7 +27,8 @@ create function fn_questions_correct_key(
     p_reason text,
     p_now timestamptz,
     p_alternate_answers jsonb default null,
-    p_marks_to_all boolean default null)
+    p_marks_to_all boolean default null,
+    p_solution_html text default null)
 returns table (code text, correction_id uuid, attempts_to_rescore integer)
 language plpgsql
 as $$
@@ -122,6 +125,7 @@ begin
             numeric_tolerance = v_new_tolerance,
             alternate_answers = v_new_alternates,
             marks_to_all = v_new_to_all,
+            solution_html = coalesce(p_solution_html, solution_html),
             updated_by = p_user_id
         where id = p_question_id;
     else
@@ -133,6 +137,7 @@ begin
         update questions
         set alternate_answers = v_new_alternates,
             marks_to_all = v_new_to_all,
+            solution_html = coalesce(p_solution_html, solution_html),
             updated_by = p_user_id
         where id = p_question_id;
     end if;

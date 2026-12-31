@@ -17,6 +17,18 @@ public sealed class ResultValidatorTests
     }
 
     [Fact]
+    public void A_solution_is_optional_and_may_not_be_too_long()
+    {
+        var request = Correct(["A"]);
+
+        Assert.True(_correct.Validate(request with { Solution = new RichTextDto { Html = "<p>It is A.</p>" } }).IsValid);
+
+        var tooLong = _correct.Validate(request with { Solution = new RichTextDto { Html = new string('a', 50_001) } });
+        Assert.Equal("solution", Assert.Single(tooLong.Errors).PropertyName);
+        Assert.False(_correct.Validate(request with { Solution = new RichTextDto { Html = null! } }).IsValid);
+    }
+
+    [Fact]
     public void A_new_number_with_a_tolerance_is_accepted()
     {
         Assert.True(_correct.Validate(Correct(numeric: 9.8, tolerance: 0.05)).IsValid);

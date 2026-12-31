@@ -22,6 +22,7 @@ public sealed class KeyCorrectionServiceTests
     private readonly IRescoreScheduler _scheduler = Substitute.For<IRescoreScheduler>();
     private readonly IResultsCache _cache = Substitute.For<IResultsCache>();
     private readonly IResultsNotifier _notifier = Substitute.For<IResultsNotifier>();
+    private readonly IRichTextSanitizer _sanitizer = Substitute.For<IRichTextSanitizer>();
     private readonly ICurrentUser _currentUser = Substitute.For<ICurrentUser>();
     private readonly FakeClock _clock = new();
     private readonly KeyCorrectionService _service;
@@ -39,6 +40,8 @@ public sealed class KeyCorrectionServiceTests
         _scoring.RescoreAsync(TestData.TenantId, Arg.Any<Guid?>(), Arg.Any<Guid?>(), Arg.Any<Func<int, Task>?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new RescoreSummary(40, 0)));
 
+        _sanitizer.Sanitize(Arg.Any<string?>()).Returns(call => (call.ArgAt<string?>(0) ?? string.Empty).Replace("<script>x</script>", string.Empty));
+
         _service = new KeyCorrectionService(
             _results,
             _tests,
@@ -46,6 +49,7 @@ public sealed class KeyCorrectionServiceTests
             _scheduler,
             _cache,
             _notifier,
+            _sanitizer,
             _currentUser,
             _clock,
             new CorrectKeyRequestValidator(),
@@ -57,7 +61,7 @@ public sealed class KeyCorrectionServiceTests
 
     private void TheDatabaseSays(string code, int attempts = 0, Guid? correctionId = null) =>
         _results.CorrectKeyAsync(
-                TestData.TenantId, QuestionOne, TestData.AdminId, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<double?>(), Arg.Any<double?>(), Arg.Any<IReadOnlyList<AlternateAnswer>?>(), Arg.Any<bool?>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+                TestData.TenantId, QuestionOne, TestData.AdminId, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<double?>(), Arg.Any<double?>(), Arg.Any<IReadOnlyList<AlternateAnswer>?>(), Arg.Any<bool?>(), Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new CorrectKeyRow { Code = code, CorrectionId = correctionId, AttemptsToRescore = attempts }));
 
     // ------------------------------------------------------------------ Correct the key
@@ -69,7 +73,7 @@ public sealed class KeyCorrectionServiceTests
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorType.Validation, result.Error.Type);
-        await _results.DidNotReceiveWithAnyArgs().CorrectKeyAsync(default, default, default, default, default, default, default, default, default!, default, default);
+        await _results.DidNotReceiveWithAnyArgs().CorrectKeyAsync(default, default, default, default, default, default, default, default, default, default!, default, default);
     }
 
     [Fact]
@@ -170,6 +174,7 @@ public sealed class KeyCorrectionServiceTests
             Arg.Any<double?>(),
             null,
             null,
+            null,
             "The printed key was wrong",
             Arg.Any<DateTimeOffset>(),
             Arg.Any<CancellationToken>());
@@ -189,7 +194,33 @@ public sealed class KeyCorrectionServiceTests
         await _results.Received(1).CorrectKeyAsync(
             TestData.TenantId, QuestionOne, TestData.AdminId, null, null, null,
             Arg.Is<IReadOnlyList<AlternateAnswer>?>(answers => answers!.Single().Canonical == "A,D"),
-            true, Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            true, Arg.Is<string?>(html => html == null), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_new_solution_is_cleaned_and_saved_with_the_answer()
+    {
+        TheDatabaseSays("ok", attempts: 0, correctionId: CorrectionId);
+
+        var result = await _service.CorrectKeyAsync(
+            QuestionOne, Request(["C"]) with { Solution = new RichTextDto { Html = "<p>It is C.</p><script>x</script>" } }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        await _results.Received(1).CorrectKeyAsync(
+            TestData.TenantId, QuestionOne, TestData.AdminId, Arg.Any<IReadOnlyList<string>?>(), null, null, null, null,
+            "<p>It is C.</p>", Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<p> </p>")]
+    [InlineData("<script>x</script>")]
+    public async Task A_solution_with_nothing_in_it_is_refused_before_the_database_is_asked(string html)
+    {
+        var result = await _service.CorrectKeyAsync(QuestionOne, Request(["C"]) with { Solution = new RichTextDto { Html = html } }, CancellationToken.None);
+
+        Assert.Equal(ErrorType.Validation, result.Error.Type);
+        await _results.DidNotReceiveWithAnyArgs().CorrectKeyAsync(default, default, default, default, default, default, default, default, default, default!, default, default);
     }
 
     [Fact]

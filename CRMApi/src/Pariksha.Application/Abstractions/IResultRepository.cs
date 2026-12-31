@@ -64,7 +64,7 @@ public interface IResultRepository
 
     // ------------------------------------------------------------------ Corrections
 
-    /// <summary>Alternates and marksToAll: null leaves them as they are. With one of them given, the main answer may be null and stays.</summary>
+    /// <summary>Alternates, marksToAll and solutionHtml (already cleaned): null leaves them as they are. With one of them given, the main answer may be null and stays.</summary>
     Task<CorrectKeyRow> CorrectKeyAsync(
         Guid tenantId,
         Guid questionId,
@@ -74,6 +74,7 @@ public interface IResultRepository
         double? numericTolerance,
         IReadOnlyList<AlternateAnswer>? alternates,
         bool? marksToAll,
+        string? solutionHtml,
         string reason,
         DateTimeOffset now,
         CancellationToken cancellationToken);
