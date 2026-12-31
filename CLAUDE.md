@@ -1,6 +1,6 @@
 # Pariksha
 
-Test-series portal for students all over India, with a built-in CRM. There is one platform: `tenants` holds exactly one row, and `tenant_id` with row-level security stays as a second barrier. Roles: SuperAdmin, Admin, Teacher, Counsellor, Accounts, Student, and two stages: Applicant (applied to teach) and Guest (a browser that is not signed in).
+Test-series portal for students all over India, with a built-in CRM. There is one platform and the database has no institutes: `platform_profile` holds one row (name, address, tax details), and only `audit_logs` has row-level security. The C# services still pass the platform's id as `tenantId`; `RoutineCallBuilder` leaves it out of the call. Roles: SuperAdmin, Admin, Teacher, Counsellor, Accounts, Student, and two stages: Applicant (applied to teach) and Guest (a browser that is not signed in).
 
 - `CRMApi`: ASP.NET Core on .NET 10, Dapper, PostgreSQL. Optional Redis. Hangfire jobs run inside the API.
 - `CRMUI`: React 18, TypeScript, Vite, Tailwind.
@@ -34,13 +34,13 @@ From `CRMUI`:
 ## Architecture
 
 - Dependencies point inward: Api -> Infrastructure -> Application -> Domain. Controllers only translate HTTP. Rules live in `Application` services, which return a `Result` for expected failures.
-- Repositories call stored routines by name through `DbExecutor`. It opens a transaction and sets the tenant for row-level security.
+- Repositories call stored routines by name through `DbExecutor`. It opens a transaction and says whether it is a platform call, which the audit log's delete rule reads.
 - Database source files are `CRMApi/database/tables/` and `CRMApi/database/routines/`. The API never creates or changes the database.
 - In `CRMUI`, `src/types/` is the API contract. Each function in `src/api/` has a mock branch and a real branch: keep both working.
 
 ## Rules
 
-- **Tenant isolation.** Use `DbScope.ForTenant` for work inside one institute. `DbScope.Platform` sees every institute: use it only for sign-in, token refresh, SuperAdmin work, seeding and background jobs, and say why when you add a use.
+- **Whose rows.** Nothing in the database separates rows by itself. A routine that serves a student or a limited teacher must filter by that person or their subjects. Use `DbScope.Platform` only for sign-in, token refresh, SuperAdmin work, seeding and background jobs, and say why when you add a use.
 - **No SQL text in C#.** Add or change a routine instead.
 - **Generated files.** Never edit `02_tables.sql`, `03_routines.sql` or `install_all.sql` in `CRMApi/database`. Edit the source and rebuild.
 - **Database changes.** Follow the `database-change` skill. After a change to tables, routines, repositories, `DbScope` or tenant resolution, have `tenant-isolation-reviewer` check it.

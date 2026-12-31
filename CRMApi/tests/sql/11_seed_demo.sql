@@ -25,6 +25,15 @@ begin
     perform fn_question_create(gen_random_uuid(),adm,'jee',jsid,jtid,'single','easy','<p>Seed question '||i||'?</p>','Seed question '||i||'?',md5('seed-'||i),'<p>B.</p>',4,1,null,null,null,null,null,'published',opts,null,null,null,null,null);
   end loop;
   assert (select count(*) from batches) = 0 and (select count(*) from leads) = 0;
+
+  -- a demo address that somebody has already: nothing is made (the block is undone)
+  begin
+    perform fn_students_create(gen_random_uuid(),'demo.student5@example.com','demo.student5@example.com','Somebody Else',null,'Pune');
+    assert (select code from fn_seed_demo_data(adm, current_date)) = 'email_taken';
+    assert (select count(*) from batches) = 0 and (select count(*) from leads) = 0 and (select count(*) from payments) = 0, 'it was all undone';
+    raise exception 'undo' using errcode = 'P0001';
+  exception when raise_exception then null;
+  end;
 end $$;
 
 \echo '=== 11.2 the first call fills the platform'
