@@ -213,4 +213,22 @@ begin
   begin update tests set exam_year = 1900 where id = t; exception when check_violation then ok := ok + 1; end;
   assert ok = 2, 'refused: ' || ok;
 end $$;
+
+\echo '=== 14.7 a picture from https or from the papers the API serves'
+do $$
+declare
+  ta uuid := '00000000-0000-7000-8000-0000000000a1'; q uuid; bad text; ok int := 0;
+begin
+  perform set_config('app.tenant_id', ta::text, true);
+  select id into q from questions where tenant_id = ta and deleted_at is null limit 1;
+  update questions set figure_url = '/papers/jee-main-2024-01-30-s2/0123456789abcdef0123456789abcdef.webp', figure_alt = 'The question' where id = q;
+  update questions set figure_url = 'https://cdn.example.in/a.png' where id = q;
+  foreach bad in array array['http://x.in/a.png', '/papers/../secret.webp', '/papers/a/b.webp', '//x.in/papers/a/0123456789abcdef0123456789abcdef.webp', '/papers/a/0123456789abcdef0123456789abcdef.svg'] loop
+    begin update questions set figure_url = bad where id = q; exception when check_violation then ok := ok + 1; end;
+  end loop;
+  assert ok = 5, 'refused: ' || ok;
+  begin update questions set figure_url = '/papers/a/0123456789abcdef0123456789abcdef.webp', figure_alt = ' ' where id = q; ok := 0; exception when check_violation then null; end;
+  assert ok = 5, 'a picture needs a description';
+  update questions set figure_url = null, figure_alt = null, figure_caption = null where id = q;
+end $$;
 \echo 'PAST PAPER KEYS OK'

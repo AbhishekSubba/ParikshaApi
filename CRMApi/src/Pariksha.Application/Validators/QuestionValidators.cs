@@ -105,7 +105,7 @@ public sealed class QuestionInputValidator : AbstractValidator<QuestionInputDto>
         When(question => question.Figure is not null, () =>
         {
             RuleFor(question => question.Figure!.Src)
-                .Must(IsHttpsUrl).WithMessage("The picture needs a link that starts with https://.")
+                .Must(PictureLinks.IsAllowed).WithMessage("The picture needs a link that starts with https://.")
                 .MaximumLength(QuestionLimits.MaxFigureUrlLength).WithMessage("The picture link is too long.");
 
             RuleFor(question => question.Figure!.Alt)
@@ -129,9 +129,6 @@ public sealed class QuestionInputValidator : AbstractValidator<QuestionInputDto>
     private static string Inv(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
     private static bool HasAtMostTwoDecimals(decimal value) => decimal.Round(value, 2) == value;
-
-    private static bool IsHttpsUrl(string value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host.Length > 0;
 }
 
 /// <summary>What another accepted answer may look like. The question editor and the key correction use the same rules.</summary>

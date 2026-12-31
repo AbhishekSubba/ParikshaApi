@@ -36,6 +36,23 @@ public sealed class QuestionInputValidatorTests
         Assert.True(_validator.Validate(question).IsValid);
     }
 
+    [Theory]
+    [InlineData("/papers/jee-main-2024-01-30-s2/0123456789abcdef0123456789abcdef.webp", true)]
+    [InlineData("https://cdn.example.in/a.png", true)]
+    [InlineData("http://cdn.example.in/a.png", false)]
+    [InlineData("//evil.example/papers/a/0123456789abcdef0123456789abcdef.webp", false)]
+    [InlineData("/papers/../appsettings.json", false)]
+    [InlineData("/papers/a/../0123456789abcdef0123456789abcdef.webp", false)]
+    [InlineData("/papers/a/0123456789abcdef0123456789abcdef.svg", false)]
+    [InlineData("/papers/a/0123456789abcdef0123456789abcdef.webp\n", false)]
+    [InlineData("javascript:alert(1)", false)]
+    public void A_picture_comes_from_https_or_from_the_papers_the_api_serves(string src, bool allowed)
+    {
+        var result = _validator.Validate(ValidSingle() with { Figure = new QuestionFigureDto { Src = src, Alt = "The question" } });
+
+        Assert.Equal(allowed, result.IsValid);
+    }
+
     [Fact]
     public void The_same_correct_option_cannot_be_listed_twice()
     {

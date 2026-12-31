@@ -26,3 +26,9 @@ appsettings.Local.json
 
 # Claude Code personal settings
 .claude/settings.local.json
+
+# Pictures of the questions of earlier papers: made on this PC, copied to the server by hand
+/CRMApi/src/Pariksha.Api/papers/
+
+# The answers of those questions. Never put this file in a folder that is served.
+/CRMApi/papers-data/

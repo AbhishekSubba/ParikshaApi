@@ -69,6 +69,7 @@ var app = builder.Build();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseSerilogRequestLogging();
+app.UsePaperPictures();
 app.UseCors(CorsPolicy);
 app.UseAuthentication();
 app.UseMiddleware<PlatformContextMiddleware>();

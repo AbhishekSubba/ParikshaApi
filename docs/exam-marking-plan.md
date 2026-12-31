@@ -123,3 +123,13 @@ JEE Advanced 2018 Paper 1 जैसा पुराना पेपर ऐप �
 2. शिक्षक अंक खुद नहीं बदल सकते।
 3. JEE Main और Advanced के pattern सुधरेंगे, सिर्फ़ नए टेस्टों के लिए।
 4. चरण 3, चरण 2 के साथ होगा।
+
+## पुराने पेपरों के सवाल जोड़ना
+
+सवाल तस्वीर के रूप में हैं: सरकारी PDF से काटी गई तस्वीर, जिसमें विकल्प भी हैं। API उन्हें `Papers:Folder` (बिना setting के `src/Pariksha.Api/papers`) से `/papers/...` पते पर देता है। तस्वीरें और उत्तर (`CRMApi/papers-data`) git में नहीं हैं।
+
+1. मौजूदा database पर `0021_question_pictures.sql` चलाएँ।
+2. API को इसी PC पर Development में चलाएँ, `Auth:EnableDevLogin` के साथ।
+3. `CRMApi` से: `node scripts/import-papers.mjs --email <admin का ईमेल>`। दोबारा चलाने पर सिर्फ़ छूटे सवाल जुड़ते हैं।
+
+पूरे पेपर ड्राफ़्ट टेस्ट बनते हैं। उनमें "विकल्प फेंटें" बंद रहना चाहिए, क्योंकि A से D तस्वीर में ही छपे हैं।
