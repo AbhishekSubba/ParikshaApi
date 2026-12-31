@@ -2,7 +2,7 @@
 -- twice keeps the first time. code: ok, not_found or not_finished (the test is still open or has not opened).
 select app_drop_routine('fn_tests_publish_results');
 
-create function fn_tests_publish_results(p_tenant_id uuid, p_test_id uuid, p_now timestamptz)
+create function fn_tests_publish_results(p_test_id uuid, p_now timestamptz)
 returns text
 language plpgsql
 as $$
@@ -13,7 +13,7 @@ begin
     select fn_test_effective_status(t.status, t.opens_at, t.closes_at)
     into v_status
     from tests t
-    where t.id = p_test_id and t.tenant_id = p_tenant_id and t.deleted_at is null
+    where t.id = p_test_id and t.deleted_at is null
     for update;
 
     if not found then

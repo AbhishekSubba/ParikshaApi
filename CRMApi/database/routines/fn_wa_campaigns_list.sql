@@ -3,7 +3,7 @@
 -- (a read message was also delivered). failed = gave up after retrying, skipped = left out because a detail was missing.
 select app_drop_routine('fn_wa_campaigns_list');
 
-create function fn_wa_campaigns_list(p_tenant_id uuid, p_id uuid default null)
+create function fn_wa_campaigns_list(p_id uuid default null)
 returns table (
     id uuid,
     name text,
@@ -41,8 +41,7 @@ begin
         from whatsapp_messages x
         where x.campaign_id = c.id
     ) m on true
-    where c.tenant_id = p_tenant_id
-      and c.deleted_at is null
+    where c.deleted_at is null
       and c.status <> 'cancelled'
       and (p_id is null or c.id = p_id)
     order by c.scheduled_at desc, c.id

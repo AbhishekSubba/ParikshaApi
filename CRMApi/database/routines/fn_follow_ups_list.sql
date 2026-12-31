@@ -8,7 +8,6 @@
 select app_drop_routine('fn_follow_ups_list');
 
 create function fn_follow_ups_list(
-    p_tenant_id uuid,
     p_id uuid,
     p_lead_id uuid,
     p_open_only boolean,
@@ -43,8 +42,7 @@ begin
     join leads l on l.id = f.lead_id and l.deleted_at is null
     join exams e on e.id = l.exam_id
     join users c on c.id = l.counsellor_id
-    where f.tenant_id = p_tenant_id
-      and (p_id is null or f.id = p_id)
+    where (p_id is null or f.id = p_id)
       and (p_lead_id is null or f.lead_id = p_lead_id)
       and (p_counsellor_id is null or l.counsellor_id = p_counsellor_id)
       and (not coalesce(p_open_only, false) or not f.done)

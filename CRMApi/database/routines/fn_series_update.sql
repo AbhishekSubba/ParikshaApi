@@ -3,7 +3,6 @@
 select app_drop_routine('fn_series_update');
 
 create function fn_series_update(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_name text,
@@ -25,7 +24,6 @@ begin
         published_at = case when p_status = 'published' and s.published_at is null then now() else s.published_at end,
         updated_by = p_user_id
     where s.id = p_id
-      and s.tenant_id = p_tenant_id
       and s.deleted_at is null;
 
     return found;

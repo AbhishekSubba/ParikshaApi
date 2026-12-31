@@ -2,7 +2,7 @@
 -- Returns no row for an unknown test.
 select app_drop_routine('fn_tests_get');
 
-create function fn_tests_get(p_tenant_id uuid, p_id uuid)
+create function fn_tests_get(p_id uuid)
 returns table (
     id uuid,
     series_id uuid,
@@ -88,7 +88,6 @@ begin
     left join users u on u.id = coalesce(t.updated_by, t.created_by)
     left join users rv on rv.id = t.reviewed_by
     where t.id = p_id
-      and t.tenant_id = p_tenant_id
       and t.deleted_at is null;
 end;
 $$;

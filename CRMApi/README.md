@@ -60,7 +60,7 @@ Everything in Docker instead: `docker compose up -d --build`. The API is then at
 
 ## One platform
 
-The `tenants` table holds exactly one row, `pariksha`. The API makes it on its first start, and `PlatformContextMiddleware` gives it to every request, so no header or setting names an institute any more. `tenant_id` and row-level security are still there as a second barrier.
+The `platform_profile` table holds exactly one row, `pariksha`. The API makes it on its first start, and `PlatformContextMiddleware` gives its id to every request. The database has no institutes: no table has a `tenant_id`.
 
 | Role | What it does |
 |---|---|
@@ -132,8 +132,8 @@ PostgreSQL and **Dapper only**. There is no ORM, no EF migration and **no SQL te
 - **All SQL is in `database/`**, as files you run by hand: `install_all.sql` (logins, tables, functions and procedures), or its three parts `01_roles_and_schema.sql`, `02_tables.sql` and `03_routines.sql`. The source is one file per routine in `database/routines/` and one per group of tables in `database/tables/`; `database/build.sh` (or `build.ps1`) builds the three files from them. Steps and rules: `database/README.md`.
 - **One Dapper class.** `DbExecutor` is the only place that talks to the database. A repository calls it with a routine name and its arguments, for example `_db.QueryAsync<Batch>(scope, "fn_batches_list", new { tenantId }, ct)`, and never opens a connection or writes SQL. `DbExecutor` reads the list of routines and their argument types from the database (`fn_db_routines()`), matches the C# names to the SQL names (`tenantId` is `p_tenant_id`), and runs `select * from fn_...(p_tenant_id => cast(@tenantId as uuid))` or `call sp_...(...)`. A wrong or missing argument is reported at once with the routine's name and arguments.
 - Naming: `fn_<area>_<verb>` is a function that returns rows or a value, including a write that returns the saved row. `sp_<area>_<verb>` is a procedure with no result (a PostgreSQL procedure cannot return rows, so lists are always functions). Parameters are `p_*`. A name has one signature only.
-- Every table has a GUID key, `created_at`, `updated_at` and `deleted_at` (soft delete). Tenant tables have `tenant_id`. Money is `numeric(12,2)`. Times are UTC `timestamptz`.
-- Row-level security is on for tenant tables. `DbExecutor` opens a transaction and calls `fn_app_set_context`, which sets `app.tenant_id` and `app.platform` for that transaction only. Sign-in, refresh and SuperAdmin work run in the platform scope.
+- Every table has a GUID key, `created_at`, `updated_at` and `deleted_at` (soft delete). Money is `numeric(12,2)`. Times are UTC `timestamptz`.
+- `DbExecutor` opens a transaction and calls `fn_app_set_context`, which sets `app.platform` for that transaction only. Only `audit_logs` has row-level security: rows can be deleted from it in the platform scope alone. The services still pass `tenantId` (the id of the platform row); `RoutineCallBuilder` drops it when the routine does not take it.
 - Two database logins: `pariksha_migrator` owns the schema and runs the scripts. `pariksha_app` is what the API uses: it can select, insert and update, but cannot delete rows or change the schema.
 - At start-up the API only checks that the scripts were run (`fn_db_ping`) and stops with a clear message if they were not.
 

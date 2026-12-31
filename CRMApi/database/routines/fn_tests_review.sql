@@ -6,14 +6,14 @@
 -- Returns ok | not_found | changed | wrong_state | open (students can already see it) | unknown_action
 select app_drop_routine('fn_tests_review');
 
-create function fn_tests_review(p_tenant_id uuid, p_user_id uuid, p_id uuid, p_action text, p_note text, p_now timestamptz, p_submitted_at timestamptz default null)
+create function fn_tests_review(p_user_id uuid, p_id uuid, p_action text, p_note text, p_now timestamptz, p_submitted_at timestamptz default null)
 returns text
 language plpgsql
 as $$
 declare
     t record;
 begin
-    select * into t from tests where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    select * into t from tests where id = p_id and deleted_at is null for update;
     if not found then
         return 'not_found';
     end if;

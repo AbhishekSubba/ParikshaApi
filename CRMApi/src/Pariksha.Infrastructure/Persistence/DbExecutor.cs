@@ -6,15 +6,15 @@ namespace Pariksha.Infrastructure.Persistence;
 
 /// <summary>
 /// The only class that runs anything against the database. Repositories call it by routine name; it looks the routine
-/// up in the list the database gives (fn_db_routines), builds the call (RoutineCallBuilder), opens a transaction, sets the
-/// institute for row-level security (fn_app_set_context) and runs the call through Dapper.
+/// up in the list the database gives (fn_db_routines), builds the call (RoutineCallBuilder), opens a transaction, says
+/// whether it is a platform call (fn_app_set_context, for the delete rule of the audit log) and runs the call through Dapper.
 /// </summary>
 public sealed class DbExecutor : IDbExecutor
 {
     // Two routines the executor needs before it can look anything up. Their arguments are fixed here instead of being read from the list.
     private static readonly RoutineSignature ListRoutines = new("fn_db_routines", false, true, [], [], 0);
 
-    private static readonly RoutineSignature SetContext = new("fn_app_set_context", false, false, ["p_tenant_id", "p_platform"], ["text", "text"], 0);
+    private static readonly RoutineSignature SetContext = new("fn_app_set_context", false, false, ["p_platform"], ["text"], 0);
 
     // PostgreSQL error 42883: no function with that name and those argument types. It means the routine scripts changed after the list was read.
     private const string UndefinedFunction = "42883";
@@ -144,12 +144,11 @@ public sealed class DbExecutor : IDbExecutor
             await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-            // fn_app_set_context lasts until the transaction ends, so a pooled connection never carries one institute's setting into the next request.
+            // fn_app_set_context lasts until the transaction ends, so a pooled connection never carries the setting into the next request.
             var context = RoutineCallBuilder.Build(
                 SetContext,
                 new
                 {
-                    tenantId = scope.TenantId?.ToString() ?? string.Empty,
                     platform = scope.IsPlatform ? "on" : "off",
                 });
             await connection.ExecuteAsync(Command(context, transaction, cancellationToken));

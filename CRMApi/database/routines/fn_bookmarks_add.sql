@@ -4,7 +4,6 @@
 select app_drop_routine('fn_bookmarks_add');
 
 create function fn_bookmarks_add(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_attempt_id uuid,
     p_question_id uuid,
@@ -27,7 +26,6 @@ begin
     from attempts a
     join tests t on t.id = a.test_id
     where a.id = p_attempt_id
-      and a.tenant_id = p_tenant_id
       and a.student_id = p_student_id
       and a.status = 'submitted';
 
@@ -46,8 +44,8 @@ begin
         return;
     end if;
 
-    insert into bookmarks (tenant_id, student_id, attempt_id, question_id, question_number)
-    values (p_tenant_id, p_student_id, p_attempt_id, p_question_id, greatest(coalesce(p_question_number, 0), 0))
+    insert into bookmarks (student_id, attempt_id, question_id, question_number)
+    values (p_student_id, p_attempt_id, p_question_id, greatest(coalesce(p_question_number, 0), 0))
     on conflict (student_id, question_id) where deleted_at is null do nothing
     returning bookmarks.id into v_id;
 

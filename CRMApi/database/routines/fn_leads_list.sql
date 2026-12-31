@@ -6,7 +6,6 @@
 select app_drop_routine('fn_leads_list');
 
 create function fn_leads_list(
-    p_tenant_id uuid,
     p_search text,
     p_digits text,
     p_counsellor_id uuid,
@@ -47,8 +46,7 @@ begin
     from leads l
     join exams e on e.id = l.exam_id
     join users c on c.id = l.counsellor_id
-    where l.tenant_id = p_tenant_id
-      and l.deleted_at is null
+    where l.deleted_at is null
       and (p_counsellor_id is null or l.counsellor_id = p_counsellor_id)
       and (p_family is null or e.family = p_family)
       and (p_source is null or l.source = p_source)

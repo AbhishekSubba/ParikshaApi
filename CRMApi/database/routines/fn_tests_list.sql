@@ -5,7 +5,6 @@
 select app_drop_routine('fn_tests_list');
 
 create function fn_tests_list(
-    p_tenant_id uuid,
     p_status text,
     p_series_id uuid,
     p_search text,
@@ -57,8 +56,7 @@ begin
         join exams e on e.id = t.exam_id
         left join test_series s on s.id = t.series_id
         left join users u on u.id = coalesce(t.updated_by, t.created_by)
-        where t.tenant_id = p_tenant_id
-          and t.deleted_at is null
+        where t.deleted_at is null
           and (p_series_id is null or t.series_id = p_series_id)
           and (p_exam_year is null or t.exam_year = p_exam_year)
           and (v_search is null or position(v_search in lower(t.name)) > 0)

@@ -3,7 +3,7 @@
 -- number is the question's place in the test as the author ordered it. A question nobody was scored on is left out.
 select app_drop_routine('fn_analytics_hardest');
 
-create function fn_analytics_hardest(p_tenant_id uuid, p_test_id uuid, p_batch_id uuid, p_limit integer)
+create function fn_analytics_hardest(p_test_id uuid, p_batch_id uuid, p_limit integer)
 returns table (
     question_id uuid,
     number integer,
@@ -23,7 +23,7 @@ begin
                (row_number() over (order by ts.display_order, tq.display_order, tq.question_id))::integer as place
         from test_questions tq
         join test_sections ts on ts.id = tq.section_id
-        where tq.tenant_id = p_tenant_id and tq.test_id = p_test_id
+        where tq.test_id = p_test_id
     ),
     stats as (
         select qr.question_id,
@@ -32,11 +32,10 @@ begin
                avg(qr.time_seconds) filter (where qr.time_seconds > 0) as seconds
         from attempt_question_results qr
         join attempt_results r on r.attempt_id = qr.attempt_id
-        where r.tenant_id = p_tenant_id
-          and r.test_id = p_test_id
+        where r.test_id = p_test_id
           and r.is_ranked
           and (p_batch_id is null
-               or r.student_id in (select b.student_id from fn_batch_students(p_tenant_id, p_batch_id) b))
+               or r.student_id in (select b.student_id from fn_batch_students(p_batch_id) b))
         group by qr.question_id
     )
     select p.question_id,

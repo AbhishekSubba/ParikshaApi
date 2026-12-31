@@ -5,7 +5,7 @@
 -- is already on a lead (nothing is saved then).
 select app_drop_routine('fn_import_leads_commit');
 
-create function fn_import_leads_commit(p_tenant_id uuid, p_actor_id uuid, p_actor_name text, p_job_id uuid, p_rows jsonb)
+create function fn_import_leads_commit(p_actor_id uuid, p_actor_name text, p_job_id uuid, p_rows jsonb)
 returns integer
 language plpgsql
 as $$
@@ -15,14 +15,14 @@ declare
 begin
     if exists (select 1
                from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(phone text)
-               join leads l on l.phone = r.phone and l.tenant_id = p_tenant_id and l.deleted_at is null) then
+               join leads l on l.phone = r.phone and l.deleted_at is null) then
         return -2;
     end if;
 
-    insert into leads (id, tenant_id, name, phone, email, email_key, city, parent_name, exam_id, target_year, level, source,
+    insert into leads (id, name, phone, email, email_key, city, parent_name, exam_id, target_year, level, source,
                        referred_by, preferred_batch, counsellor_id, whatsapp_opt_in, course_fee, admission_payment,
                        instalment_count, created_by)
-    select r.id, p_tenant_id, r.name, r.phone, nullif(r.email, ''), nullif(r.email_key, ''), coalesce(r.city, ''),
+    select r.id, r.name, r.phone, nullif(r.email, ''), nullif(r.email_key, ''), coalesce(r.city, ''),
            nullif(r.parent_name, ''), e.id, r.target_year, r.level, r.source, nullif(r.referred_by, ''),
            nullif(r.preferred_batch, ''), r.counsellor_id, coalesce(r.whatsapp_opt_in, false), r.course_fee,
            r.admission_payment, r.instalment_count, p_actor_id
@@ -34,15 +34,15 @@ begin
 
     get diagnostics v_count = row_count;
 
-    insert into lead_events (tenant_id, lead_id, code, params, by_user_id, by_name)
-    select p_tenant_id, r.id, 'created',
+    insert into lead_events (lead_id, code, params, by_user_id, by_name)
+    select r.id, 'created',
            jsonb_strip_nulls(jsonb_build_object('source', r.source, 'referredBy', nullif(r.referred_by, ''))),
            p_actor_id, p_actor_name
     from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, source text, referred_by text);
 
     update import_jobs j
     set status = 'completed', imported_rows = v_count, file_content = null, completed_at = now()
-    where j.id = p_job_id and j.tenant_id = p_tenant_id and j.status = 'processing';
+    where j.id = p_job_id and j.status = 'processing';
 
     return v_count;
 end;

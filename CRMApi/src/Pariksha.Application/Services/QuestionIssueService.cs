@@ -47,10 +47,11 @@ public sealed class QuestionIssueService : IQuestionIssueService
         var page = query.Page ?? 1;
         var pageSize = query.PageSize ?? ResultLimits.IssuePageSize;
         var status = string.IsNullOrWhiteSpace(query.Status) || query.Status == "all" ? null : query.Status;
+        var category = string.IsNullOrWhiteSpace(query.Category) || query.Category == "all" ? null : query.Category;
 
         // A teacher limited to some subjects reads the reports on those subjects only.
         var allowed = await _subjectAccess.GetAllowedAsync(tenantId, cancellationToken);
-        var rows = await _results.GetIssuesAsync(tenantId, status, allowed?.ToArray(), (page - 1) * pageSize, pageSize, cancellationToken);
+        var rows = await _results.GetIssuesAsync(tenantId, status, category, allowed?.ToArray(), (page - 1) * pageSize, pageSize, cancellationToken);
 
         var items = rows
             .Select(row => new QuestionIssueDto

@@ -168,4 +168,7 @@ public sealed class ExpiredAttemptRecord
 {
     public Guid AttemptId { get; init; }
     public Guid TenantId { get; init; }
+
+    /// <summary>The id of the platform's own row, as the database names it.</summary>
+    public Guid PlatformId { init => TenantId = value; }
 }

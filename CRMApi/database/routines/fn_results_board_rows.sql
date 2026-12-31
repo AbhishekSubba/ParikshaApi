@@ -5,7 +5,6 @@
 select app_drop_routine('fn_results_board_rows');
 
 create function fn_results_board_rows(
-    p_tenant_id uuid,
     p_test_id uuid,
     p_student_id uuid,
     p_scope text,
@@ -31,13 +30,13 @@ declare
 begin
     select r.attempt_id into v_attempt_id
     from attempt_results r
-    where r.tenant_id = p_tenant_id and r.test_id = p_test_id and r.student_id = p_student_id and r.is_ranked;
+    where r.test_id = p_test_id and r.student_id = p_student_id and r.is_ranked;
 
     if v_attempt_id is null then
         return;
     end if;
 
-    select pos.code, pos.rank into v_code, v_rank from fn_results_position(p_tenant_id, v_attempt_id, p_scope) pos;
+    select pos.code, pos.rank into v_code, v_rank from fn_results_position(v_attempt_id, p_scope) pos;
     if v_code <> 'ok' then
         return;
     end if;
@@ -48,11 +47,10 @@ begin
     with scoped as (
         select r.attempt_id, r.student_id, r.score, r.time_taken_seconds, r.submitted_at
         from attempt_results r
-        where r.tenant_id = p_tenant_id
-          and r.test_id = p_test_id
+        where r.test_id = p_test_id
           and r.is_ranked
           and (p_scope = 'all-india'
-               or r.student_id in (select s.student_id from fn_results_scope_students(p_tenant_id, p_student_id, p_scope) s))
+               or r.student_id in (select s.student_id from fn_results_scope_students(p_student_id, p_scope) s))
     ),
     top_rows as (
         select x.*, (row_number() over (order by x.score desc, x.time_taken_seconds, x.submitted_at, x.attempt_id))::integer as place

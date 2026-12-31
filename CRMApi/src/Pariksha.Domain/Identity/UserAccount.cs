@@ -27,6 +27,22 @@ public sealed class UserAccount
     public string? TenantName { get; init; }
     public string? TenantStatus { get; init; }
 
+    /// <summary>
+    /// The platform's own row, as the sign-in routines return it. Everybody belongs to it and it cannot be suspended, so an
+    /// account that comes with one is always allowed by the institute checks.
+    /// </summary>
+    public Guid PlatformId
+    {
+        init
+        {
+            TenantId = value;
+            TenantStatus = Tenancy.TenantStatuses.Active;
+        }
+    }
+
+    public string? PlatformSlug { init => TenantSlug = value; }
+    public string? PlatformName { init => TenantName = value; }
+
     /// <summary>Staff only: what they look after, for example "Physics".</summary>
     public string? Area { get; init; }
 

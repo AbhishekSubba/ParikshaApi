@@ -6,7 +6,7 @@
 -- Options are [{"key":"A","html":"..."}] in the author's order.
 select app_drop_routine('fn_attempts_paper');
 
-create function fn_attempts_paper(p_tenant_id uuid, p_test_id uuid)
+create function fn_attempts_paper(p_test_id uuid)
 returns table (
     section_id uuid,
     section_name text,
@@ -53,7 +53,7 @@ begin
            m.marks_negative,
            m.partial_per_option,
            ts.max_attempt_questions::integer
-    from fn_attempts_marking(p_tenant_id, p_test_id) m
+    from fn_attempts_marking(p_test_id) m
     join questions q on q.id = m.question_id
     join test_sections ts on ts.id = m.section_id
     left join passages p on p.id = q.passage_id

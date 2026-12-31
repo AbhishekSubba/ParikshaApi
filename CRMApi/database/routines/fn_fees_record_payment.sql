@@ -4,7 +4,6 @@
 select app_drop_routine('fn_fees_record_payment');
 
 create function fn_fees_record_payment(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_actor_id uuid,
     p_payment_id uuid,
@@ -26,7 +25,7 @@ declare
 begin
     select fp.id, fp.total_fee into v_plan, v_total
     from fee_plans fp
-    where fp.tenant_id = p_tenant_id and fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
+    where fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
     for update;
 
     if not found then
@@ -42,14 +41,14 @@ begin
         return;
     end if;
 
-    insert into payments (id, tenant_id, student_id, kind, status, mode, method, amount, plan_id, reference,
+    insert into payments (id, student_id, kind, status, mode, method, amount, plan_id, reference,
                           paid_on, paid_at, recorded_by, note)
-    values (p_payment_id, p_tenant_id, p_student_id, 'fee', 'paid', p_mode, null, p_amount, v_plan, nullif(btrim(p_reference), ''),
+    values (p_payment_id, p_student_id, 'fee', 'paid', p_mode, null, p_amount, v_plan, nullif(btrim(p_reference), ''),
             p_paid_on, now(), p_actor_id, nullif(btrim(p_note), ''));
 
-    perform fn_fees_allocate(p_tenant_id, v_plan, p_payment_id, p_amount, p_paid_on);
+    perform fn_fees_allocate(v_plan, p_payment_id, p_amount, p_paid_on);
 
-    select * into v_receipt from fn_receipts_issue(p_tenant_id, p_payment_id);
+    select * into v_receipt from fn_receipts_issue(p_payment_id);
 
     return query select 'ok'::text, v_balance - p_amount, v_receipt.receipt_id, v_receipt.receipt_number;
 end;

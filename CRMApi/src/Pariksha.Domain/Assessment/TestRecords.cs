@@ -126,6 +126,10 @@ public sealed class TestStatusChange
 {
     public Guid TestId { get; init; }
     public Guid TenantId { get; init; }
+
+    /// <summary>The id of the platform's own row, as the database names it.</summary>
+    public Guid PlatformId { init => TenantId = value; }
+
     public string NewStatus { get; init; } = string.Empty;
 }
 

@@ -19,7 +19,7 @@ set check_function_bodies = off;
 -- as one who could, so the share never goes past 100. Zero when no test opened.
 do $$ begin perform app_drop_routine('fn_admin_attempt_rate'); end $$;
 
-create function fn_admin_attempt_rate(p_tenant_id uuid, p_from timestamptz, p_to timestamptz)
+create function fn_admin_attempt_rate(p_from timestamptz, p_to timestamptz)
 returns numeric
 language plpgsql
 stable
@@ -32,7 +32,7 @@ declare
 begin
     select count(*)::integer into v_students
     from users u
-    where u.tenant_id = p_tenant_id and u.role = 'Student' and u.status = 'active' and u.deleted_at is null;
+    where u.role = 'Student' and u.status = 'active' and u.deleted_at is null;
 
     select coalesce(sum(case when t.access_mode = 'free' or t.series_id is null
                              then v_students
@@ -45,8 +45,7 @@ begin
            coalesce(sum((select count(distinct a.student_id) from attempts a join users u on u.id = a.student_id and u.role <> 'Guest' where a.test_id = t.id)), 0)
     into v_eligible, v_attempted
     from tests t
-    where t.tenant_id = p_tenant_id
-      and t.deleted_at is null
+    where t.deleted_at is null
       and t.status in ('scheduled', 'live', 'closed', 'archived')
       and t.opens_at >= p_from
       and t.opens_at < p_to;
@@ -65,7 +64,7 @@ $$;
 -- How many attempts were started on each of the last p_days days (India time), today last, with zeros for quiet days.
 do $$ begin perform app_drop_routine('fn_admin_attempts_per_day'); end $$;
 
-create function fn_admin_attempts_per_day(p_tenant_id uuid, p_days integer, p_now timestamptz)
+create function fn_admin_attempts_per_day(p_days integer, p_now timestamptz)
 returns table (day date, attempts integer)
 language plpgsql
 stable
@@ -82,8 +81,7 @@ begin
     left join (select (a.started_at at time zone 'Asia/Kolkata')::date as started_on,
                       count(*)::integer as n
                from attempts a
-               where a.tenant_id = p_tenant_id
-                 and a.started_at >= (v_first::timestamp at time zone 'Asia/Kolkata')
+               where a.started_at >= (v_first::timestamp at time zone 'Asia/Kolkata')
                group by 1) c on c.started_on = g.d::date
     order by g.d;
 end;
@@ -99,7 +97,7 @@ $$;
 --   draft_count          tests still in draft, and draft_latest_by the person who changed one last
 do $$ begin perform app_drop_routine('fn_admin_attention'); end $$;
 
-create function fn_admin_attention(p_tenant_id uuid, p_now timestamptz, p_subject_ids uuid[])
+create function fn_admin_attention(p_now timestamptz, p_subject_ids uuid[])
 returns table (
     failed_import_rows integer,
     reported_questions integer,
@@ -126,8 +124,7 @@ declare
 begin
     select coalesce((select j.error_rows
                      from import_jobs j
-                     where j.tenant_id = p_tenant_id
-                       and j.status = 'completed'
+                     where j.status = 'completed'
                        and j.error_rows > 0
                        and j.created_at >= p_now - interval '7 days'
                      order by j.created_at desc
@@ -139,8 +136,7 @@ begin
                greatest(s.question_count - (select count(*) from test_questions tq where tq.section_id = s.id), 0)::integer as missing
         from tests t
         join test_sections s on s.test_id = t.id
-        where t.tenant_id = p_tenant_id
-          and t.deleted_at is null
+        where t.deleted_at is null
           and t.status in ('draft', 'scheduled')
           and t.opens_at is not null
           and t.opens_at >= p_now - interval '1 day'
@@ -162,15 +158,15 @@ begin
            (select coalesce(u.full_name, '')
             from tests d
             left join users u on u.id = coalesce(d.updated_by, d.created_by)
-            where d.tenant_id = p_tenant_id and d.deleted_at is null and d.status = 'draft'
+            where d.deleted_at is null and d.status = 'draft'
             order by d.updated_at desc, d.id
             limit 1)
     into v_drafts, v_by
     from tests t
-    where t.tenant_id = p_tenant_id and t.deleted_at is null and t.status = 'draft';
+    where t.deleted_at is null and t.status = 'draft';
 
     return query select v_failed,
-                        fn_issues_open_count(p_tenant_id, p_subject_ids),
+                        fn_issues_open_count(p_subject_ids),
                         v_test_id,
                         v_test_name,
                         coalesce(v_missing, 0),
@@ -191,7 +187,7 @@ $$;
 --   revenue_this_month, new_enrolments   from series subscriptions created this month (Module 6 adds fees and refunds)
 do $$ begin perform app_drop_routine('fn_admin_dashboard'); end $$;
 
-create function fn_admin_dashboard(p_tenant_id uuid, p_now timestamptz)
+create function fn_admin_dashboard(p_now timestamptz)
 returns table (
     active_students integer,
     joined_this_month integer,
@@ -212,26 +208,26 @@ declare
 begin
     return query
     select (select count(*)::integer from users u
-            where u.tenant_id = p_tenant_id and u.role = 'Student' and u.status = 'active' and u.deleted_at is null),
+            where u.role = 'Student' and u.status = 'active' and u.deleted_at is null),
            (select count(*)::integer from users u
-            where u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null and u.created_at >= v_month),
+            where u.role = 'Student' and u.deleted_at is null and u.created_at >= v_month),
            (select count(*)::integer from tests t
-            where t.tenant_id = p_tenant_id and t.deleted_at is null
+            where t.deleted_at is null
               and (fn_test_effective_status(t.status, t.opens_at, t.closes_at) = 'live'
                    or (fn_test_effective_status(t.status, t.opens_at, t.closes_at) = 'scheduled'
                        and t.opens_at >= v_today and t.opens_at < v_today + interval '7 days'))),
            (select count(*)::integer from tests t
-            where t.tenant_id = p_tenant_id and t.deleted_at is null
+            where t.deleted_at is null
               and fn_test_effective_status(t.status, t.opens_at, t.closes_at) = 'live'),
            (select count(*)::integer from tests t
-            where t.tenant_id = p_tenant_id and t.deleted_at is null
+            where t.deleted_at is null
               and fn_test_effective_status(t.status, t.opens_at, t.closes_at) = 'scheduled'),
-           fn_admin_attempt_rate(p_tenant_id, p_now - interval '7 days', p_now),
-           fn_admin_attempt_rate(p_tenant_id, p_now - interval '14 days', p_now - interval '7 days'),
+           fn_admin_attempt_rate(p_now - interval '7 days', p_now),
+           fn_admin_attempt_rate(p_now - interval '14 days', p_now - interval '7 days'),
            (select coalesce(sum(s.amount_paid), 0) from series_subscriptions s
-            where s.tenant_id = p_tenant_id and s.source = 'purchase' and s.created_at >= v_month),
+            where s.source = 'purchase' and s.created_at >= v_month),
            (select count(*)::integer from series_subscriptions s
-            where s.tenant_id = p_tenant_id and s.status <> 'revoked' and s.created_at >= v_month);
+            where s.status <> 'revoked' and s.created_at >= v_month);
 end;
 $$;
 
@@ -244,7 +240,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_analytics_distribution'); end $$;
 
 create function fn_analytics_distribution(
-    p_tenant_id uuid,
     p_test_id uuid,
     p_batch_id uuid,
     p_width numeric,
@@ -258,10 +253,9 @@ begin
     return query
     select floor((r.score - p_origin) / p_width)::integer as bucket, count(*)::integer
     from attempt_results r
-    where r.tenant_id = p_tenant_id
-      and r.test_id = p_test_id
+    where r.test_id = p_test_id
       and r.is_ranked
-      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_tenant_id, p_batch_id) s))
+      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_batch_id) s))
     group by 1
     order by 1;
 end;
@@ -275,7 +269,7 @@ $$;
 -- number is the question's place in the test as the author ordered it. A question nobody was scored on is left out.
 do $$ begin perform app_drop_routine('fn_analytics_hardest'); end $$;
 
-create function fn_analytics_hardest(p_tenant_id uuid, p_test_id uuid, p_batch_id uuid, p_limit integer)
+create function fn_analytics_hardest(p_test_id uuid, p_batch_id uuid, p_limit integer)
 returns table (
     question_id uuid,
     number integer,
@@ -295,7 +289,7 @@ begin
                (row_number() over (order by ts.display_order, tq.display_order, tq.question_id))::integer as place
         from test_questions tq
         join test_sections ts on ts.id = tq.section_id
-        where tq.tenant_id = p_tenant_id and tq.test_id = p_test_id
+        where tq.test_id = p_test_id
     ),
     stats as (
         select qr.question_id,
@@ -304,11 +298,10 @@ begin
                avg(qr.time_seconds) filter (where qr.time_seconds > 0) as seconds
         from attempt_question_results qr
         join attempt_results r on r.attempt_id = qr.attempt_id
-        where r.tenant_id = p_tenant_id
-          and r.test_id = p_test_id
+        where r.test_id = p_test_id
           and r.is_ranked
           and (p_batch_id is null
-               or r.student_id in (select b.student_id from fn_batch_students(p_tenant_id, p_batch_id) b))
+               or r.student_id in (select b.student_id from fn_batch_students(p_batch_id) b))
         group by qr.question_id
     )
     select p.question_id,
@@ -334,7 +327,7 @@ $$;
 -- The lowest and highest score of a test, for sizing the score bands. Zero and zero when nobody has a score.
 do $$ begin perform app_drop_routine('fn_analytics_score_range'); end $$;
 
-create function fn_analytics_score_range(p_tenant_id uuid, p_test_id uuid, p_batch_id uuid)
+create function fn_analytics_score_range(p_test_id uuid, p_batch_id uuid)
 returns table (lowest numeric, highest numeric)
 language plpgsql
 stable
@@ -344,10 +337,9 @@ begin
     return query
     select coalesce(min(r.score), 0), coalesce(max(r.score), 0)
     from attempt_results r
-    where r.tenant_id = p_tenant_id
-      and r.test_id = p_test_id
+    where r.test_id = p_test_id
       and r.is_ranked
-      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_tenant_id, p_batch_id) s));
+      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_batch_id) s));
 end;
 $$;
 
@@ -357,7 +349,7 @@ $$;
 -- The average score in each section of a test, and the most a section can give, in the order of the paper.
 do $$ begin perform app_drop_routine('fn_analytics_sections'); end $$;
 
-create function fn_analytics_sections(p_tenant_id uuid, p_test_id uuid, p_batch_id uuid)
+create function fn_analytics_sections(p_test_id uuid, p_batch_id uuid)
 returns table (name text, average numeric, max_score numeric)
 language plpgsql
 stable
@@ -372,14 +364,12 @@ begin
     left join (select s.section_id, s.score, s.max_score
                from attempt_section_results s
                join attempt_results r on r.attempt_id = s.attempt_id
-               where r.tenant_id = p_tenant_id
-                 and r.test_id = p_test_id
+               where r.test_id = p_test_id
                  and r.is_ranked
                  and (p_batch_id is null
-                      or r.student_id in (select b.student_id from fn_batch_students(p_tenant_id, p_batch_id) b))) sr
+                      or r.student_id in (select b.student_id from fn_batch_students(p_batch_id) b))) sr
            on sr.section_id = ts.id
-    where ts.tenant_id = p_tenant_id
-      and ts.test_id = p_test_id
+    where ts.test_id = p_test_id
     group by ts.id, ts.name, ts.display_order
     order by ts.display_order;
 end;
@@ -395,7 +385,7 @@ $$;
 -- registered is the students who started the test. attempted is the students who submitted it.
 do $$ begin perform app_drop_routine('fn_analytics_summary'); end $$;
 
-create function fn_analytics_summary(p_tenant_id uuid, p_test_id uuid, p_batch_id uuid)
+create function fn_analytics_summary(p_test_id uuid, p_batch_id uuid)
 returns table (
     code text,
     test_name text,
@@ -433,7 +423,7 @@ begin
            fn_test_effective_status(t.status, t.opens_at, t.closes_at)
     into v_name, v_total, v_duration, v_opens, v_status
     from tests t
-    where t.id = p_test_id and t.tenant_id = p_tenant_id and t.deleted_at is null;
+    where t.id = p_test_id and t.deleted_at is null;
 
     if not found then
         return query select 'not_found'::text, ''::text, current_date, 0, 0, 0::numeric, 0::numeric, 0::numeric, 0::numeric,
@@ -447,7 +437,7 @@ begin
         return;
     end if;
 
-    if p_batch_id is not null and not fn_batch_exists(p_tenant_id, p_batch_id) then
+    if p_batch_id is not null and not fn_batch_exists(p_batch_id) then
         return query select 'no_batch'::text, v_name, current_date, 0, 0, v_total, 0::numeric, 0::numeric, 0::numeric,
                             ''::text, ''::text, 0, v_duration;
         return;
@@ -457,9 +447,8 @@ begin
     into v_registered
     from attempts a
     join users u on u.id = a.student_id and u.role <> 'Guest'
-    where a.tenant_id = p_tenant_id
-      and a.test_id = p_test_id
-      and (p_batch_id is null or a.student_id in (select s.student_id from fn_batch_students(p_tenant_id, p_batch_id) s));
+    where a.test_id = p_test_id
+      and (p_batch_id is null or a.student_id in (select s.student_id from fn_batch_students(p_batch_id) s));
 
     select count(*)::integer,
            coalesce(round(avg(r.score), 2), 0),
@@ -468,20 +457,18 @@ begin
            coalesce(round((percentile_cont(0.5) within group (order by r.time_taken_seconds))::numeric)::integer, 0)
     into v_attempted, v_avg, v_median, v_high, v_time
     from attempt_results r
-    where r.tenant_id = p_tenant_id
-      and r.test_id = p_test_id
+    where r.test_id = p_test_id
       and r.is_ranked
-      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_tenant_id, p_batch_id) s));
+      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_batch_id) s));
 
     select u.full_name, coalesce(btrim(sp.city), '')
     into v_topper, v_city
     from attempt_results r
     join users u on u.id = r.student_id
     left join student_profiles sp on sp.user_id = r.student_id
-    where r.tenant_id = p_tenant_id
-      and r.test_id = p_test_id
+    where r.test_id = p_test_id
       and r.is_ranked
-      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_tenant_id, p_batch_id) s))
+      and (p_batch_id is null or r.student_id in (select s.student_id from fn_batch_students(p_batch_id) s))
     order by r.score desc, r.time_taken_seconds, r.submitted_at, r.attempt_id
     limit 1;
 
@@ -504,20 +491,18 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_app_set_context.sql
 -- ---------------------------------------------------------------------------
--- Tells PostgreSQL which institute the next calls in this transaction work for, and whether they are platform calls.
--- Row-level security reads these two settings (see app_tenant_id and app_is_platform in 0001_foundation.sql).
--- The API calls this first in every transaction. Both settings last until the transaction ends, so a pooled
--- connection never carries one institute's setting into the next request.
---   p_tenant_id  the institute id as text, or an empty text for none
---   p_platform   'on' for a platform call, anything else for an institute call
+-- Says whether the calls in this transaction are platform calls (sign-in, SuperAdmin work, background jobs).
+-- Only the delete rule of audit_logs reads it (see app_is_platform in 0001_foundation.sql).
+-- The API calls this first in every transaction. The setting lasts until the transaction ends, so a pooled
+-- connection never carries it into the next request.
+--   p_platform   'on' for a platform call, anything else for any other call
 do $$ begin perform app_drop_routine('fn_app_set_context'); end $$;
 
-create function fn_app_set_context(p_tenant_id text, p_platform text)
+create function fn_app_set_context(p_platform text)
 returns void
 language plpgsql
 as $$
 begin
-    perform set_config('app.tenant_id', coalesce(p_tenant_id, ''), true);
     perform set_config('app.platform', case when p_platform = 'on' then 'on' else 'off' end, true);
 end;
 $$;
@@ -528,7 +513,7 @@ $$;
 -- The answers saved so far on one attempt, in the keys the student saw.
 do $$ begin perform app_drop_routine('fn_attempts_answers'); end $$;
 
-create function fn_attempts_answers(p_tenant_id uuid, p_attempt_id uuid)
+create function fn_attempts_answers(p_attempt_id uuid)
 returns table (
     question_id uuid,
     selected_keys text[],
@@ -543,8 +528,7 @@ begin
     return query
     select w.question_id, w.selected_keys, w.numeric_text, w.status, w.time_spent_seconds
     from attempt_answers w
-    where w.tenant_id = p_tenant_id
-      and w.attempt_id = p_attempt_id
+    where w.attempt_id = p_attempt_id
     order by w.question_id;
 end;
 $$;
@@ -560,7 +544,7 @@ $$;
 -- fn_tests_access_context for that and combines the two.
 do $$ begin perform app_drop_routine('fn_attempts_brief'); end $$;
 
-create function fn_attempts_brief(p_tenant_id uuid, p_test_id uuid, p_student_id uuid, p_now timestamptz)
+create function fn_attempts_brief(p_test_id uuid, p_student_id uuid, p_now timestamptz)
 returns table (
     test_id uuid,
     name text,
@@ -618,7 +602,6 @@ begin
     join exams e on e.id = t.exam_id
     left join test_series s on s.id = t.series_id
     where t.id = p_test_id
-      and t.tenant_id = p_tenant_id
       and t.deleted_at is null;
 end;
 $$;
@@ -630,7 +613,7 @@ $$;
 -- "answer any 5 of 10": only that many answers count.
 do $$ begin perform app_drop_routine('fn_attempts_brief_sections'); end $$;
 
-create function fn_attempts_brief_sections(p_tenant_id uuid, p_test_id uuid)
+create function fn_attempts_brief_sections(p_test_id uuid)
 returns table (id uuid, name text, display_order integer, question_count integer, max_attempt_questions integer)
 language plpgsql
 stable
@@ -642,8 +625,7 @@ begin
            (select count(*)::integer from test_questions tq where tq.section_id = s.id),
            s.max_attempt_questions::integer
     from test_sections s
-    where s.tenant_id = p_tenant_id
-      and s.test_id = p_test_id
+    where s.test_id = p_test_id
     order by s.display_order;
 end;
 $$;
@@ -652,18 +634,18 @@ $$;
 -- routines/fn_attempts_expired.sql
 -- ---------------------------------------------------------------------------
 -- Attempts that are still running after their clock and the grace after it. The sweep submits them.
--- Run in platform scope, since it looks across institutes. At most p_limit, the oldest first.
+-- Platform call. At most p_limit, the oldest first.
 do $$ begin perform app_drop_routine('fn_attempts_expired'); end $$;
 
 create function fn_attempts_expired(p_now timestamptz, p_limit integer)
-returns table (attempt_id uuid, tenant_id uuid)
+returns table (attempt_id uuid, platform_id uuid)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select a.id, a.tenant_id
+    select a.id, (select g.id from platform_profile g)
     from attempts a
     join tests t on t.id = a.test_id
     where a.status = 'in_progress'
@@ -681,7 +663,7 @@ $$;
 -- series_label is the series name, or the exam name for a test that is in no series.
 do $$ begin perform app_drop_routine('fn_attempts_get'); end $$;
 
-create function fn_attempts_get(p_tenant_id uuid, p_attempt_id uuid, p_student_id uuid)
+create function fn_attempts_get(p_attempt_id uuid, p_student_id uuid)
 returns table (
     attempt_id uuid,
     test_id uuid,
@@ -736,7 +718,6 @@ begin
     join exams e on e.id = t.exam_id
     left join test_series s on s.id = t.series_id
     where a.id = p_attempt_id
-      and a.tenant_id = p_tenant_id
       and (p_student_id is null or a.student_id = p_student_id);
 end;
 $$;
@@ -752,7 +733,7 @@ $$;
 -- and Module 5 reads it to mark the answers.
 do $$ begin perform app_drop_routine('fn_attempts_marking'); end $$;
 
-create function fn_attempts_marking(p_tenant_id uuid, p_test_id uuid)
+create function fn_attempts_marking(p_test_id uuid)
 returns table (
     section_id uuid,
     section_order integer,
@@ -780,8 +761,7 @@ begin
     join test_sections ts on ts.id = tq.section_id
     join questions q on q.id = tq.question_id
     left join test_section_rules r on r.section_id = tq.section_id and r.question_type = q.type
-    where tq.tenant_id = p_tenant_id
-      and tq.test_id = p_test_id
+    where tq.test_id = p_test_id
     order by ts.display_order, tq.display_order, tq.question_id;
 end;
 $$;
@@ -797,7 +777,7 @@ $$;
 -- Options are [{"key":"A","html":"..."}] in the author's order.
 do $$ begin perform app_drop_routine('fn_attempts_paper'); end $$;
 
-create function fn_attempts_paper(p_tenant_id uuid, p_test_id uuid)
+create function fn_attempts_paper(p_test_id uuid)
 returns table (
     section_id uuid,
     section_name text,
@@ -844,7 +824,7 @@ begin
            m.marks_negative,
            m.partial_per_option,
            ts.max_attempt_questions::integer
-    from fn_attempts_marking(p_tenant_id, p_test_id) m
+    from fn_attempts_marking(p_test_id) m
     join questions q on q.id = m.question_id
     join test_sections ts on ts.id = m.section_id
     left join passages p on p.id = q.passage_id
@@ -868,7 +848,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_attempts_save_answers'); end $$;
 
 create function fn_attempts_save_answers(
-    p_tenant_id uuid,
     p_attempt_id uuid,
     p_student_id uuid,
     p_answers jsonb,
@@ -885,7 +864,7 @@ declare
     v_tabs integer;
 begin
     select * into a from attempts
-    where id = p_attempt_id and tenant_id = p_tenant_id and student_id = p_student_id
+    where id = p_attempt_id and student_id = p_student_id
     for update;
     if not found then
         return query select 'not_found'::text, null::timestamptz;
@@ -902,7 +881,7 @@ begin
         return;
     end if;
 
-    v_write := fn_attempts_write_answers(p_tenant_id, p_attempt_id, a.test_id, p_answers);
+    v_write := fn_attempts_write_answers(p_attempt_id, a.test_id, p_answers);
     if v_write <> 'ok' then
         return query select v_write, null::timestamptz;
         return;
@@ -910,8 +889,8 @@ begin
 
     v_tabs := greatest(a.tab_switch_count, coalesce(p_tab_switch_count, 0));
     if v_tabs > a.tab_switch_count then
-        insert into attempt_events (attempt_id, tenant_id, kind, detail)
-        values (p_attempt_id, p_tenant_id, 'tab_switch',
+        insert into attempt_events (attempt_id, kind, detail)
+        values (p_attempt_id, 'tab_switch',
                 jsonb_build_object('from', a.tab_switch_count, 'to', v_tabs));
     end if;
 
@@ -951,7 +930,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_attempts_start'); end $$;
 
 create function fn_attempts_start(
-    p_tenant_id uuid,
     p_test_id uuid,
     p_student_id uuid,
     p_language text,
@@ -971,7 +949,7 @@ begin
     perform pg_advisory_xact_lock(hashtextextended(p_test_id::text || ':' || p_student_id::text, 11));
 
     select * into t from tests
-    where id = p_test_id and tenant_id = p_tenant_id and deleted_at is null;
+    where id = p_test_id and deleted_at is null;
     if not found then
         return query select 'not_found'::text, null::uuid, null::timestamptz, null::integer;
         return;
@@ -983,8 +961,8 @@ begin
         if p_now > v_running.deadline_at then
             return query select 'running_expired'::text, v_running.id, v_running.deadline_at, t.submit_grace_seconds::integer;
         else
-            insert into attempt_events (attempt_id, tenant_id, kind, detail)
-            values (v_running.id, p_tenant_id, 'resumed', '{}');
+            insert into attempt_events (attempt_id, kind, detail)
+            values (v_running.id, 'resumed', '{}');
             return query select 'resumed'::text, v_running.id, v_running.deadline_at, t.submit_grace_seconds::integer;
         end if;
         return;
@@ -1022,7 +1000,7 @@ begin
 
     -- A browser that has not signed in: previous-year papers only, and only so many of them. The second lock is per visitor, so two
     -- papers started at the same moment are counted one after the other.
-    if exists (select 1 from users g where g.id = p_student_id and g.tenant_id = p_tenant_id and g.role = 'Guest') then
+    if exists (select 1 from users g where g.id = p_student_id and g.role = 'Guest') then
         perform pg_advisory_xact_lock(hashtextextended('guest:' || p_student_id::text, 12));
 
         if t.access_mode = 'batches'
@@ -1033,7 +1011,7 @@ begin
         end if;
 
         if v_used = 0 and (select count(distinct a.test_id) from attempts a
-                           where a.student_id = p_student_id and a.tenant_id = p_tenant_id) >= fn_guest_paper_limit() then
+                           where a.student_id = p_student_id) >= fn_guest_paper_limit() then
             return query select 'guest_limit'::text, null::uuid, null::timestamptz, null::integer;
             return;
         end if;
@@ -1044,15 +1022,15 @@ begin
         v_deadline := least(v_deadline, t.closes_at);
     end if;
 
-    insert into attempts (tenant_id, test_id, student_id, attempt_no, language, status,
+    insert into attempts (test_id, student_id, attempt_no, language, status,
                           started_at, deadline_at, paper_seed)
-    values (p_tenant_id, p_test_id, p_student_id, v_used + 1, p_language, 'in_progress',
+    values (p_test_id, p_student_id, v_used + 1, p_language, 'in_progress',
             p_now, v_deadline,
             ('x' || substr(md5(gen_random_uuid()::text || clock_timestamp()::text), 1, 16))::bit(64)::bigint)
     returning id into v_id;
 
-    insert into attempt_events (attempt_id, tenant_id, kind, detail)
-    values (v_id, p_tenant_id, 'started', jsonb_build_object('attemptNo', v_used + 1));
+    insert into attempt_events (attempt_id, kind, detail)
+    values (v_id, 'started', jsonb_build_object('attemptNo', v_used + 1));
 
     return query select 'ok'::text, v_id, v_deadline, t.submit_grace_seconds::integer;
 end;
@@ -1078,7 +1056,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_attempts_submit'); end $$;
 
 create function fn_attempts_submit(
-    p_tenant_id uuid,
     p_attempt_id uuid,
     p_student_id uuid,
     p_answers jsonb,
@@ -1104,8 +1081,7 @@ declare
     v_at timestamptz;
 begin
     select * into a from attempts
-    where id = p_attempt_id and tenant_id = p_tenant_id
-      and (p_student_id is null or student_id = p_student_id)
+    where id = p_attempt_id and (p_student_id is null or student_id = p_student_id)
     for update;
     if not found then
         return query select 'not_found'::text, null::timestamptz, false, null::uuid, null::uuid;
@@ -1120,7 +1096,7 @@ begin
 
     v_tabs := a.tab_switch_count;
     if p_now <= a.deadline_at + make_interval(secs => t.submit_grace_seconds) then
-        v_write := fn_attempts_write_answers(p_tenant_id, p_attempt_id, a.test_id, p_answers);
+        v_write := fn_attempts_write_answers(p_attempt_id, a.test_id, p_answers);
         if v_write <> 'ok' then
             return query select v_write, null::timestamptz, false, null::uuid, null::uuid;
             return;
@@ -1130,8 +1106,8 @@ begin
     end if;
 
     if v_tabs > a.tab_switch_count then
-        insert into attempt_events (attempt_id, tenant_id, kind, detail)
-        values (p_attempt_id, p_tenant_id, 'tab_switch',
+        insert into attempt_events (attempt_id, kind, detail)
+        values (p_attempt_id, 'tab_switch',
                 jsonb_build_object('from', a.tab_switch_count, 'to', v_tabs));
     end if;
 
@@ -1151,8 +1127,8 @@ begin
         last_saved_at = case when v_saved then p_now else last_saved_at end
     where id = p_attempt_id;
 
-    insert into attempt_events (attempt_id, tenant_id, kind, detail)
-    values (p_attempt_id, p_tenant_id, 'submitted',
+    insert into attempt_events (attempt_id, kind, detail)
+    values (p_attempt_id, 'submitted',
             jsonb_build_object('reason', v_reason, 'by', case when p_student_id is null then 'system' else 'student' end));
 
     return query select 'ok'::text, v_at, true, a.test_id, a.student_id;
@@ -1175,7 +1151,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_attempts_write_answers'); end $$;
 
 create function fn_attempts_write_answers(
-    p_tenant_id uuid,
     p_attempt_id uuid,
     p_test_id uuid,
     p_answers jsonb)
@@ -1196,11 +1171,10 @@ begin
         return 'unknown_question';
     end if;
 
-    insert into attempt_answers as x (attempt_id, question_id, tenant_id, selected_keys, numeric_text,
+    insert into attempt_answers as x (attempt_id, question_id, selected_keys, numeric_text,
                                       status, time_spent_seconds, client_seq)
     select p_attempt_id,
            w.question_id,
-           p_tenant_id,
            w.selected_keys,
            w.numeric_text,
            w.status,
@@ -1232,7 +1206,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_audit_cleanup.sql
 -- ---------------------------------------------------------------------------
--- Deletes the oldest audit rows that are older than p_before, at most p_limit at a time, for every institute.
+-- Deletes the oldest audit rows that are older than p_before, at most p_limit at a time.
 -- Only the platform scope may delete (the table's delete policy). Returns how many rows went; the job calls again while it is the limit.
 do $$ begin perform app_drop_routine('fn_audit_cleanup'); end $$;
 
@@ -1262,7 +1236,6 @@ $$;
 -- routines/fn_audit_list.sql
 -- ---------------------------------------------------------------------------
 -- A page of the audit log, newest first.
---   p_tenant_id  the institute. Null lists the platform owner's own actions (the rows without an institute).
 --   p_actor_id   one person
 --   p_action     starts with this text ("admin-staff" finds admin-staff.create and admin-staff.update)
 --   p_entity_type, p_entity_id   the record that was worked on
@@ -1272,7 +1245,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_audit_list'); end $$;
 
 create function fn_audit_list(
-    p_tenant_id uuid,
     p_actor_id uuid,
     p_action text,
     p_entity_type text,
@@ -1304,8 +1276,7 @@ begin
     select count(*) over (), a.id, a.created_at, a.actor_id, a.actor_name, a.actor_role, a.action, a.entity_type, a.entity_id,
            a.method, a.path, a.status_code::integer, a.ip
     from audit_logs a
-    where ((p_tenant_id is not null and a.tenant_id = p_tenant_id) or (p_tenant_id is null and a.tenant_id is null))
-      and (p_actor_id is null or a.actor_id = p_actor_id)
+    where (p_actor_id is null or a.actor_id = p_actor_id)
       and (nullif(btrim(p_action), '') is null or a.action like lower(btrim(p_action)) || '%')
       and (nullif(btrim(p_entity_type), '') is null or a.entity_type = lower(btrim(p_entity_type)))
       and (p_entity_id is null or a.entity_id = p_entity_id)
@@ -1321,11 +1292,10 @@ $$;
 -- routines/fn_audit_record.sql
 -- ---------------------------------------------------------------------------
 -- Writes one row of the audit log. The name of the person is looked up here, so the API makes one call.
--- p_tenant_id is null for the platform owner's own work. Text that is too long is cut, not refused: a log row must never fail on size.
+-- Text that is too long is cut, not refused: a log row must never fail on size.
 do $$ begin perform app_drop_routine('fn_audit_record'); end $$;
 
 create function fn_audit_record(
-    p_tenant_id uuid,
     p_actor_id uuid,
     p_actor_role text,
     p_action text,
@@ -1345,10 +1315,9 @@ declare
 begin
     select u.full_name into v_name from users u where u.id = p_actor_id;
 
-    insert into audit_logs (id, tenant_id, actor_id, actor_name, actor_role, action, entity_type, entity_id, method, path, status_code, ip, user_agent)
+    insert into audit_logs (id, actor_id, actor_name, actor_role, action, entity_type, entity_id, method, path, status_code, ip, user_agent)
     values (
         v_id,
-        p_tenant_id,
         p_actor_id,
         coalesce(left(v_name, 120), 'Unknown'),
         left(p_actor_role, 40),
@@ -1369,13 +1338,13 @@ $$;
 -- routines/fn_auth_find_login_account.sql
 -- ---------------------------------------------------------------------------
 -- Finds who is signing in. A match on the Google subject wins over a match on the email key,
--- so a user whose Gmail address changed still gets in. Platform call: the tenant is not known yet.
+-- so a user whose Gmail address changed still gets in. Platform call.
 do $$ begin perform app_drop_routine('fn_auth_find_login_account'); end $$;
 
 create function fn_auth_find_login_account(p_email_key text, p_google_subject text)
 returns table (
     id uuid,
-    tenant_id uuid,
+    platform_id uuid,
     email text,
     full_name text,
     phone text,
@@ -1385,19 +1354,18 @@ returns table (
     google_subject text,
     last_login_at timestamptz,
     preferred_language text,
-    tenant_slug text,
-    tenant_name text,
-    tenant_status text,
+    platform_slug text,
+    platform_name text,
     area text,
     city text)
 language sql
 stable
 as $$
-    select u.id, u.tenant_id, u.email, u.full_name, u.phone, u.avatar_url, u.role, u.status,
+    select u.id, g.id, u.email, u.full_name, u.phone, u.avatar_url, u.role, u.status,
            u.google_subject, u.last_login_at, u.preferred_language,
-           t.slug, t.name, t.status, sp.area, stp.city
+           g.slug, g.name, sp.area, stp.city
     from users u
-    left join tenants t on t.id = u.tenant_id and t.deleted_at is null
+    left join platform_profile g on true
     left join staff_profiles sp on sp.user_id = u.id and sp.deleted_at is null
     left join student_profiles stp on stp.user_id = u.id and stp.deleted_at is null
     where u.deleted_at is null
@@ -1416,7 +1384,7 @@ do $$ begin perform app_drop_routine('fn_auth_get_account'); end $$;
 create function fn_auth_get_account(p_user_id uuid)
 returns table (
     id uuid,
-    tenant_id uuid,
+    platform_id uuid,
     email text,
     full_name text,
     phone text,
@@ -1426,19 +1394,18 @@ returns table (
     google_subject text,
     last_login_at timestamptz,
     preferred_language text,
-    tenant_slug text,
-    tenant_name text,
-    tenant_status text,
+    platform_slug text,
+    platform_name text,
     area text,
     city text)
 language sql
 stable
 as $$
-    select u.id, u.tenant_id, u.email, u.full_name, u.phone, u.avatar_url, u.role, u.status,
+    select u.id, g.id, u.email, u.full_name, u.phone, u.avatar_url, u.role, u.status,
            u.google_subject, u.last_login_at, u.preferred_language,
-           t.slug, t.name, t.status, sp.area, stp.city
+           g.slug, g.name, sp.area, stp.city
     from users u
-    left join tenants t on t.id = u.tenant_id and t.deleted_at is null
+    left join platform_profile g on true
     left join staff_profiles sp on sp.user_id = u.id and sp.deleted_at is null
     left join student_profiles stp on stp.user_id = u.id and stp.deleted_at is null
     where u.id = p_user_id
@@ -1466,7 +1433,7 @@ create function fn_auth_rotate_refresh_token(
     p_created_ip inet,
     p_user_agent text,
     p_reuse_grace_seconds int)
-returns table (outcome text, user_id uuid, tenant_id uuid, family_id uuid)
+returns table (outcome text, user_id uuid, platform_id uuid, family_id uuid)
 language plpgsql
 as $$
 #variable_conflict use_column
@@ -1486,7 +1453,7 @@ begin
     if v_old.revoked_at is not null then
         if v_old.revoked_reason = 'rotated' then
             if v_old.revoked_at > now() - make_interval(secs => p_reuse_grace_seconds) then
-                return query select 'recently_rotated'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+                return query select 'recently_rotated'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
                 return;
             end if;
 
@@ -1494,28 +1461,28 @@ begin
             set revoked_at = now(), revoked_reason = 'reuse_detected'
             where rt.family_id = v_old.family_id and rt.revoked_at is null;
 
-            return query select 'reused'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+            return query select 'reused'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
             return;
         end if;
 
-        return query select 'revoked'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+        return query select 'revoked'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
         return;
     end if;
 
     if v_old.expires_at <= now() then
-        return query select 'expired'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+        return query select 'expired'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
         return;
     end if;
 
-    insert into refresh_tokens (id, user_id, tenant_id, token_hash, family_id, expires_at, created_ip, user_agent)
-    values (p_new_id, v_old.user_id, v_old.tenant_id, p_new_hash, v_old.family_id, p_new_expires_at,
+    insert into refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_ip, user_agent)
+    values (p_new_id, v_old.user_id, p_new_hash, v_old.family_id, p_new_expires_at,
             p_created_ip, left(p_user_agent, 300));
 
     update refresh_tokens rt
     set revoked_at = now(), revoked_reason = 'rotated', replaced_by_id = p_new_id
     where rt.id = v_old.id;
 
-    return query select 'ok'::text, v_old.user_id, v_old.tenant_id, v_old.family_id;
+    return query select 'ok'::text, v_old.user_id, (select g.id from platform_profile g), v_old.family_id;
 end;
 $$;
 
@@ -1544,13 +1511,13 @@ $$;
 -- True when the institute has this batch. (Module 6: the real body. The signature is the one Module 5 used.)
 do $$ begin perform app_drop_routine('fn_batch_exists'); end $$;
 
-create function fn_batch_exists(p_tenant_id uuid, p_batch_id uuid)
+create function fn_batch_exists(p_batch_id uuid)
 returns boolean
 language sql
 stable
 as $$
     select exists (select 1 from batches b
-                   where b.id = p_batch_id and b.tenant_id = p_tenant_id and b.deleted_at is null)
+                   where b.id = p_batch_id and b.deleted_at is null)
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -1559,7 +1526,7 @@ $$;
 -- The students who share a batch with this student, the student included. No rows for a student who is in no batch.
 do $$ begin perform app_drop_routine('fn_batch_mates'); end $$;
 
-create function fn_batch_mates(p_tenant_id uuid, p_student_id uuid)
+create function fn_batch_mates(p_student_id uuid)
 returns table (student_id uuid)
 language sql
 stable
@@ -1567,7 +1534,7 @@ as $$
     select m.student_id
     from batch_students me
     join batch_students m on m.batch_id = me.batch_id and m.left_on is null
-    where me.tenant_id = p_tenant_id and me.student_id = p_student_id and me.left_on is null
+    where me.student_id = p_student_id and me.left_on is null
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -1576,14 +1543,14 @@ $$;
 -- The students of one batch, as they are now.
 do $$ begin perform app_drop_routine('fn_batch_students'); end $$;
 
-create function fn_batch_students(p_tenant_id uuid, p_batch_id uuid)
+create function fn_batch_students(p_batch_id uuid)
 returns table (student_id uuid)
 language sql
 stable
 as $$
     select m.student_id
     from batch_students m
-    where m.tenant_id = p_tenant_id and m.batch_id = p_batch_id and m.left_on is null
+    where m.batch_id = p_batch_id and m.left_on is null
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -1597,7 +1564,7 @@ $$;
 -- or a single row with a null student_id and the outcome batch_not_found or batch_full (no changes made).
 do $$ begin perform app_drop_routine('fn_batches_add_students'); end $$;
 
-create function fn_batches_add_students(p_tenant_id uuid, p_actor_id uuid, p_batch_id uuid, p_student_ids uuid[])
+create function fn_batches_add_students(p_actor_id uuid, p_batch_id uuid, p_student_ids uuid[])
 returns table (outcome text, student_id uuid)
 language plpgsql
 as $$
@@ -1613,7 +1580,7 @@ declare
 begin
     select b.seats into v_seats
     from batches b
-    where b.id = p_batch_id and b.tenant_id = p_tenant_id and b.deleted_at is null
+    where b.id = p_batch_id and b.deleted_at is null
     for update;
 
     if not found then
@@ -1629,7 +1596,7 @@ begin
     select count(*)::integer into v_new
     from users u
     where u.id = any (v_ids)
-      and u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null
+      and u.role = 'Student' and u.deleted_at is null
       and not exists (select 1 from batch_students m where m.batch_id = p_batch_id and m.student_id = u.id and m.left_on is null);
 
     if v_filled + v_new > v_seats then
@@ -1639,7 +1606,7 @@ begin
 
     foreach v_id in array v_ids loop
         if not exists (select 1 from users u
-                       where u.id = v_id and u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null) then
+                       where u.id = v_id and u.role = 'Student' and u.deleted_at is null) then
             return query select 'not_found'::text, v_id;
         elsif exists (select 1 from batch_students m where m.batch_id = p_batch_id and m.student_id = v_id and m.left_on is null) then
             return query select 'already'::text, v_id;
@@ -1648,8 +1615,8 @@ begin
             set left_on = greatest(v_today, m.joined_on)
             where m.student_id = v_id and m.left_on is null;
 
-            insert into batch_students (tenant_id, batch_id, student_id, joined_on, added_by)
-            values (p_tenant_id, p_batch_id, v_id, v_today, p_actor_id);
+            insert into batch_students (batch_id, student_id, joined_on, added_by)
+            values (p_batch_id, v_id, v_today, p_actor_id);
 
             for v_series in
                 select s.id, s.validity_months
@@ -1657,7 +1624,7 @@ begin
                 join test_series s on s.id = bs.series_id and s.deleted_at is null
                 where bs.batch_id = p_batch_id
             loop
-                perform fn_subscriptions_grant(p_tenant_id, p_actor_id, v_id, v_series.id, 'batch', null, null, 0,
+                perform fn_subscriptions_grant(p_actor_id, v_id, v_series.id, 'batch', null, null, 0,
                                                now(), now() + make_interval(months => v_series.validity_months));
             end loop;
 
@@ -1675,7 +1642,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_batches_create'); end $$;
 
 create function fn_batches_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_actor_id uuid,
     p_name text,
@@ -1697,17 +1663,17 @@ begin
 
     if (select count(*)
         from test_series s
-        where s.tenant_id = p_tenant_id and s.deleted_at is null and s.id = any (v_series))
+        where s.deleted_at is null and s.id = any (v_series))
        <> coalesce(array_length(v_series, 1), 0) then
         return 'series_not_found';
     end if;
 
-    insert into batches (id, tenant_id, name, family, schedule, teacher_name, seats, fee_per_student, starts_on, created_by)
-    values (p_id, p_tenant_id, p_name, p_family, coalesce(p_schedule, ''), coalesce(p_teacher_name, ''),
+    insert into batches (id, name, family, schedule, teacher_name, seats, fee_per_student, starts_on, created_by)
+    values (p_id, p_name, p_family, coalesce(p_schedule, ''), coalesce(p_teacher_name, ''),
             p_seats, p_fee_per_student, p_starts_on, p_actor_id);
 
-    insert into batch_series (tenant_id, batch_id, series_id)
-    select p_tenant_id, p_id, s from unnest(v_series) as s;
+    insert into batch_series (batch_id, series_id)
+    select p_id, s from unnest(v_series) as s;
 
     return 'ok';
 exception
@@ -1726,7 +1692,7 @@ $$;
 --   avg_percentile  the average percentile of the students' first attempts (one decimal; 0 when nobody has one)
 do $$ begin perform app_drop_routine('fn_batches_list'); end $$;
 
-create function fn_batches_list(p_tenant_id uuid, p_id uuid)
+create function fn_batches_list(p_id uuid)
 returns table (
     id uuid,
     name text,
@@ -1756,8 +1722,7 @@ begin
         from (
             select t.id as test_id, (t.opens_at at time zone 'Asia/Kolkata')::date as held_on
             from tests t
-            where t.tenant_id = b.tenant_id
-              and t.deleted_at is null
+            where t.deleted_at is null
               and fn_test_effective_status(t.status, t.opens_at, t.closes_at) in ('closed', 'archived')
               and (exists (select 1 from test_batches tb where tb.test_id = t.id and tb.batch_id = b.id)
                    or exists (select 1 from batch_series bs where bs.series_id = t.series_id and bs.batch_id = b.id))
@@ -1774,7 +1739,7 @@ begin
     left join lateral (
         select round(avg(x.p), 1) as average
         from batch_students m
-        join attempt_results r on r.student_id = m.student_id and r.tenant_id = b.tenant_id and r.is_ranked
+        join attempt_results r on r.student_id = m.student_id and r.is_ranked
         cross join lateral (
             select 100.0 * (count(*) filter (where o.score <= r.score) + 1) / (count(*) + 1) as p
             from attempt_results o
@@ -1782,8 +1747,7 @@ begin
         ) x
         where m.batch_id = b.id and m.left_on is null
     ) pc on true
-    where b.tenant_id = p_tenant_id
-      and b.deleted_at is null
+    where b.deleted_at is null
       and (p_id is null or b.id = p_id)
     order by b.starts_on desc, lower(b.name), b.id;
 end;
@@ -1795,7 +1759,7 @@ $$;
 -- The students who joined a batch most recently, newest first.
 do $$ begin perform app_drop_routine('fn_batches_recent_students'); end $$;
 
-create function fn_batches_recent_students(p_tenant_id uuid, p_batch_id uuid, p_limit integer)
+create function fn_batches_recent_students(p_batch_id uuid, p_limit integer)
 returns table (id uuid, full_name text, joined_on date)
 language plpgsql
 stable
@@ -1806,8 +1770,7 @@ begin
     select u.id, u.full_name, m.joined_on
     from batch_students m
     join users u on u.id = m.student_id and u.deleted_at is null
-    where m.tenant_id = p_tenant_id
-      and m.batch_id = p_batch_id
+    where m.batch_id = p_batch_id
       and m.left_on is null
     order by m.joined_on desc, m.created_at desc, u.id
     limit greatest(coalesce(p_limit, 10), 1);
@@ -1820,7 +1783,7 @@ $$;
 -- The test series linked to each of these batches.
 do $$ begin perform app_drop_routine('fn_batches_series'); end $$;
 
-create function fn_batches_series(p_tenant_id uuid, p_batch_ids uuid[])
+create function fn_batches_series(p_batch_ids uuid[])
 returns table (batch_id uuid, series_id uuid, name text)
 language plpgsql
 stable
@@ -1831,8 +1794,7 @@ begin
     select bs.batch_id, s.id, s.name
     from batch_series bs
     join test_series s on s.id = bs.series_id and s.deleted_at is null
-    where bs.tenant_id = p_tenant_id
-      and bs.batch_id = any (coalesce(p_batch_ids, array[]::uuid[]))
+    where bs.batch_id = any (coalesce(p_batch_ids, array[]::uuid[]))
     order by bs.batch_id, s.name, s.id;
 end;
 $$;
@@ -1846,7 +1808,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_bookmarks_add'); end $$;
 
 create function fn_bookmarks_add(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_attempt_id uuid,
     p_question_id uuid,
@@ -1869,7 +1830,6 @@ begin
     from attempts a
     join tests t on t.id = a.test_id
     where a.id = p_attempt_id
-      and a.tenant_id = p_tenant_id
       and a.student_id = p_student_id
       and a.status = 'submitted';
 
@@ -1888,8 +1848,8 @@ begin
         return;
     end if;
 
-    insert into bookmarks (tenant_id, student_id, attempt_id, question_id, question_number)
-    values (p_tenant_id, p_student_id, p_attempt_id, p_question_id, greatest(coalesce(p_question_number, 0), 0))
+    insert into bookmarks (student_id, attempt_id, question_id, question_number)
+    values (p_student_id, p_attempt_id, p_question_id, greatest(coalesce(p_question_number, 0), 0))
     on conflict (student_id, question_id) where deleted_at is null do nothing
     returning bookmarks.id into v_id;
 
@@ -1912,7 +1872,7 @@ $$;
 -- alternate_answers are the other accepted answers: [{"html":["...","..."]}] for options, [{"answer":3.1,"tolerance":0}] for numbers.
 do $$ begin perform app_drop_routine('fn_bookmarks_list'); end $$;
 
-create function fn_bookmarks_list(p_tenant_id uuid, p_student_id uuid)
+create function fn_bookmarks_list(p_student_id uuid)
 returns table (
     id uuid,
     question_id uuid,
@@ -1963,8 +1923,7 @@ begin
     join subjects su on su.id = q.subject_id
     join topics tp on tp.id = q.topic_id
     left join attempt_question_results qr on qr.attempt_id = b.attempt_id and qr.question_id = b.question_id
-    where b.tenant_id = p_tenant_id
-      and b.student_id = p_student_id
+    where b.student_id = p_student_id
       and b.deleted_at is null
       and t.show_answers_after_test
       and fn_results_visible(t.results_policy, t.results_published_at,
@@ -1979,7 +1938,7 @@ $$;
 -- Removes a bookmark. Removing one that is gone is not an error. Returns how many were removed.
 do $$ begin perform app_drop_routine('fn_bookmarks_remove'); end $$;
 
-create function fn_bookmarks_remove(p_tenant_id uuid, p_student_id uuid, p_id uuid)
+create function fn_bookmarks_remove(p_student_id uuid, p_id uuid)
 returns integer
 language plpgsql
 as $$
@@ -1989,7 +1948,6 @@ begin
     update bookmarks b
     set deleted_at = now()
     where b.id = p_id
-      and b.tenant_id = p_tenant_id
       and b.student_id = p_student_id
       and b.deleted_at is null;
 
@@ -2005,7 +1963,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_corrections_progress'); end $$;
 
 create function fn_corrections_progress(
-    p_tenant_id uuid,
     p_correction_id uuid,
     p_rescored integer,
     p_finished boolean,
@@ -2017,7 +1974,7 @@ begin
     update question_key_corrections c
     set rescored_attempts = greatest(c.rescored_attempts, p_rescored),
         finished_at = case when p_finished then coalesce(c.finished_at, p_now) else c.finished_at end
-    where c.id = p_correction_id and c.tenant_id = p_tenant_id;
+    where c.id = p_correction_id;
 end;
 $$;
 
@@ -2027,15 +1984,14 @@ $$;
 -- The staff who can look after leads: counsellors and admins whose account is not disabled.
 do $$ begin perform app_drop_routine('fn_counsellors_list'); end $$;
 
-create function fn_counsellors_list(p_tenant_id uuid)
+create function fn_counsellors_list()
 returns table (id uuid, full_name text)
 language sql
 stable
 as $$
     select u.id, u.full_name
     from users u
-    where u.tenant_id = p_tenant_id
-      and u.deleted_at is null
+    where u.deleted_at is null
       and u.status <> 'disabled'
       and u.role in ('Counsellor', 'Admin')
     order by lower(u.full_name), u.id
@@ -2048,7 +2004,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_coupons_create'); end $$;
 
 create function fn_coupons_create(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_series_id uuid,
@@ -2061,8 +2016,8 @@ returns void
 language plpgsql
 as $$
 begin
-    insert into series_coupons (id, tenant_id, series_id, code, kind, value, ends_at, max_uses, created_by)
-    values (p_id, p_tenant_id, p_series_id, upper(btrim(p_code)), p_kind, p_value, p_ends_at, p_max_uses, p_user_id);
+    insert into series_coupons (id, series_id, code, kind, value, ends_at, max_uses, created_by)
+    values (p_id, p_series_id, upper(btrim(p_code)), p_kind, p_value, p_ends_at, p_max_uses, p_user_id);
 end;
 $$;
 
@@ -2072,7 +2027,7 @@ $$;
 -- One coupon by its code (upper case). Returns no row for an unknown code.
 do $$ begin perform app_drop_routine('fn_coupons_find'); end $$;
 
-create function fn_coupons_find(p_tenant_id uuid, p_code text)
+create function fn_coupons_find(p_code text)
 returns table (
     id uuid,
     series_id uuid,
@@ -2092,8 +2047,7 @@ begin
     return query
     select c.id, c.series_id, c.code, c.kind, c.value, c.used_count, c.max_uses, c.active, c.starts_at, c.ends_at
     from series_coupons c
-    where c.tenant_id = p_tenant_id
-      and c.deleted_at is null
+    where c.deleted_at is null
       and c.code = upper(btrim(p_code));
 end;
 $$;
@@ -2104,7 +2058,7 @@ $$;
 -- The coupons of some series.
 do $$ begin perform app_drop_routine('fn_coupons_list'); end $$;
 
-create function fn_coupons_list(p_tenant_id uuid, p_series_ids uuid[])
+create function fn_coupons_list(p_series_ids uuid[])
 returns table (
     id uuid,
     series_id uuid,
@@ -2124,8 +2078,7 @@ begin
     return query
     select c.id, c.series_id, c.code, c.kind, c.value, c.used_count, c.max_uses, c.active, c.starts_at, c.ends_at
     from series_coupons c
-    where c.tenant_id = p_tenant_id
-      and c.deleted_at is null
+    where c.deleted_at is null
       and c.series_id = any (coalesce(p_series_ids, array[]::uuid[]))
     order by c.created_at, c.id;
 end;
@@ -2153,7 +2106,7 @@ $$;
 -- "call sp_x(p_id => cast(@id as uuid))". Because the casts come from here, the C# code never writes SQL or a cast.
 --   routine_kind      function or procedure
 --   returns_set       true when the function returns rows
---   arg_names         argument names in order, for example {p_tenant_id,p_from}
+--   arg_names         argument names in order, for example {p_actor_id,p_from}
 --   arg_types         argument types in the same order, for example {uuid,"timestamp with time zone"}
 --   first_default_arg 1-based position of the first argument that has a default value, 0 when none has
 do $$ begin perform app_drop_routine('fn_db_routines'); end $$;
@@ -2192,7 +2145,7 @@ $$;
 -- The plan's instalments are locked. Returns the part that was placed. An amount above the balance places only the balance.
 do $$ begin perform app_drop_routine('fn_fees_allocate'); end $$;
 
-create function fn_fees_allocate(p_tenant_id uuid, p_plan_id uuid, p_payment_id uuid, p_amount numeric, p_paid_on date)
+create function fn_fees_allocate(p_plan_id uuid, p_payment_id uuid, p_amount numeric, p_paid_on date)
 returns numeric
 language plpgsql
 as $$
@@ -2206,7 +2159,7 @@ begin
     for v_row in
         select i.id, i.amount, i.paid_amount
         from fee_instalments i
-        where i.plan_id = p_plan_id and i.tenant_id = p_tenant_id and i.paid_amount < i.amount
+        where i.plan_id = p_plan_id and i.paid_amount < i.amount
         order by i.no
         for update
     loop
@@ -2218,8 +2171,8 @@ begin
         set paid_amount = i.paid_amount + v_use,
             paid_on = case when i.paid_amount + v_use >= i.amount then p_paid_on else i.paid_on end
         where i.id = v_row.id;
-        insert into payment_allocations (payment_id, instalment_id, tenant_id, amount)
-        values (p_payment_id, v_row.id, p_tenant_id, v_use);
+        insert into payment_allocations (payment_id, instalment_id, amount)
+        values (p_payment_id, v_row.id, v_use);
 
         v_left := v_left - v_use;
     end loop;
@@ -2235,7 +2188,7 @@ $$;
 --   paid | overdue | due-soon (within seven days) | upcoming
 do $$ begin perform app_drop_routine('fn_fees_instalments'); end $$;
 
-create function fn_fees_instalments(p_tenant_id uuid, p_student_id uuid, p_today date)
+create function fn_fees_instalments(p_student_id uuid, p_today date)
 returns table (
     no integer,
     amount numeric,
@@ -2261,7 +2214,7 @@ begin
                      where pa.instalment_id = i.id), array[]::text[])
     from fee_plans fp
     join fee_instalments i on i.plan_id = fp.id
-    where fp.tenant_id = p_tenant_id and fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
+    where fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
     order by i.no;
 end;
 $$;
@@ -2279,7 +2232,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_fees_list'); end $$;
 
 create function fn_fees_list(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_batch_id uuid,
     p_status text,
@@ -2341,8 +2293,7 @@ begin
             order by i.no
             limit 1
         ) nx on true
-        where fp.tenant_id = p_tenant_id
-          and fp.status = 'active'
+        where fp.status = 'active'
           and fp.deleted_at is null
           and (p_student_id is null or fp.student_id = p_student_id)
           and (p_batch_id is null or fp.batch_id = p_batch_id)
@@ -2369,7 +2320,7 @@ $$;
 -- The money received for a student's plan, oldest first, each with its receipt.
 do $$ begin perform app_drop_routine('fn_fees_payments'); end $$;
 
-create function fn_fees_payments(p_tenant_id uuid, p_student_id uuid)
+create function fn_fees_payments(p_student_id uuid)
 returns table (
     payment_id uuid,
     receipt_id uuid,
@@ -2393,7 +2344,7 @@ begin
     join payments py on py.plan_id = fp.id and py.status in ('paid', 'refunded')
     left join receipts r on r.payment_id = py.id and r.doc_type <> 'credit-note'
     left join users u on u.id = py.recorded_by
-    where fp.tenant_id = p_tenant_id and fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
+    where fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
     order by py.paid_on, r.number, py.id;
 end;
 $$;
@@ -2407,7 +2358,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_fees_record_payment'); end $$;
 
 create function fn_fees_record_payment(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_actor_id uuid,
     p_payment_id uuid,
@@ -2429,7 +2379,7 @@ declare
 begin
     select fp.id, fp.total_fee into v_plan, v_total
     from fee_plans fp
-    where fp.tenant_id = p_tenant_id and fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
+    where fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
     for update;
 
     if not found then
@@ -2445,14 +2395,14 @@ begin
         return;
     end if;
 
-    insert into payments (id, tenant_id, student_id, kind, status, mode, method, amount, plan_id, reference,
+    insert into payments (id, student_id, kind, status, mode, method, amount, plan_id, reference,
                           paid_on, paid_at, recorded_by, note)
-    values (p_payment_id, p_tenant_id, p_student_id, 'fee', 'paid', p_mode, null, p_amount, v_plan, nullif(btrim(p_reference), ''),
+    values (p_payment_id, p_student_id, 'fee', 'paid', p_mode, null, p_amount, v_plan, nullif(btrim(p_reference), ''),
             p_paid_on, now(), p_actor_id, nullif(btrim(p_note), ''));
 
-    perform fn_fees_allocate(p_tenant_id, v_plan, p_payment_id, p_amount, p_paid_on);
+    perform fn_fees_allocate(v_plan, p_payment_id, p_amount, p_paid_on);
 
-    select * into v_receipt from fn_receipts_issue(p_tenant_id, p_payment_id);
+    select * into v_receipt from fn_receipts_issue(p_payment_id);
 
     return query select 'ok'::text, v_balance - p_amount, v_receipt.receipt_id, v_receipt.receipt_number;
 end;
@@ -2467,7 +2417,7 @@ $$;
 --   overdue               what is still unpaid on instalments that are late
 do $$ begin perform app_drop_routine('fn_fees_summary'); end $$;
 
-create function fn_fees_summary(p_tenant_id uuid, p_today date)
+create function fn_fees_summary(p_today date)
 returns table (
     students_on_plans integer,
     collected_this_month numeric,
@@ -2492,13 +2442,13 @@ begin
                (array_agg(i.due_on order by i.no) filter (where i.paid_amount < i.amount))[1] as next_due
         from fee_plans fp
         join fee_instalments i on i.plan_id = fp.id
-        where fp.tenant_id = p_tenant_id and fp.status = 'active' and fp.deleted_at is null
+        where fp.status = 'active' and fp.deleted_at is null
         group by fp.id, fp.total_fee
     ),
     month as (
         select coalesce(sum(py.amount), 0) as collected, count(*)::integer as n
         from payments py
-        where py.tenant_id = p_tenant_id and py.kind = 'fee' and py.status = 'paid'
+        where py.kind = 'fee' and py.status = 'paid'
           and py.paid_on >= date_trunc('month', p_today)::date
           and py.paid_on < (date_trunc('month', p_today) + interval '1 month')::date
     )
@@ -2520,7 +2470,7 @@ $$;
 -- Marks a follow-up as done and writes it on the timeline. Doing it twice changes nothing. Returns false when it is not found.
 do $$ begin perform app_drop_routine('fn_follow_ups_done'); end $$;
 
-create function fn_follow_ups_done(p_tenant_id uuid, p_id uuid, p_actor_id uuid, p_actor_name text)
+create function fn_follow_ups_done(p_id uuid, p_actor_id uuid, p_actor_name text)
 returns boolean
 language plpgsql
 as $$
@@ -2531,7 +2481,7 @@ declare
     v_done boolean;
 begin
     select f.lead_id, f.kind, f.done into v_lead, v_kind, v_done
-    from follow_ups f where f.id = p_id and f.tenant_id = p_tenant_id
+    from follow_ups f where f.id = p_id
     for update;
 
     if not found then
@@ -2543,8 +2493,8 @@ begin
 
     update follow_ups f set done = true, done_at = now() where f.id = p_id;
 
-    insert into lead_events (tenant_id, lead_id, code, params, by_user_id, by_name)
-    values (p_tenant_id, v_lead, 'follow-up-done', jsonb_build_object('kind', v_kind), p_actor_id, p_actor_name);
+    insert into lead_events (lead_id, code, params, by_user_id, by_name)
+    values (v_lead, 'follow-up-done', jsonb_build_object('kind', v_kind), p_actor_id, p_actor_name);
 
     return true;
 end;
@@ -2563,7 +2513,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_follow_ups_list'); end $$;
 
 create function fn_follow_ups_list(
-    p_tenant_id uuid,
     p_id uuid,
     p_lead_id uuid,
     p_open_only boolean,
@@ -2598,8 +2547,7 @@ begin
     join leads l on l.id = f.lead_id and l.deleted_at is null
     join exams e on e.id = l.exam_id
     join users c on c.id = l.counsellor_id
-    where f.tenant_id = p_tenant_id
-      and (p_id is null or f.id = p_id)
+    where (p_id is null or f.id = p_id)
       and (p_lead_id is null or f.lead_id = p_lead_id)
       and (p_counsellor_id is null or l.counsellor_id = p_counsellor_id)
       and (not coalesce(p_open_only, false) or not f.done)
@@ -2619,7 +2567,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_follow_ups_schedule'); end $$;
 
 create function fn_follow_ups_schedule(
-    p_tenant_id uuid,
     p_lead_id uuid,
     p_actor_id uuid,
     p_actor_name text,
@@ -2636,7 +2583,7 @@ declare
     v_id uuid := gen_random_uuid();
 begin
     select l.stage, l.counsellor_id into v_stage, v_counsellor
-    from leads l where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null;
+    from leads l where l.id = p_lead_id and l.deleted_at is null;
 
     if not found then
         return query select 'lead_not_found'::text, null::uuid;
@@ -2647,11 +2594,11 @@ begin
         return;
     end if;
 
-    insert into follow_ups (id, tenant_id, lead_id, counsellor_id, kind, due_at, note, created_by)
-    values (v_id, p_tenant_id, p_lead_id, v_counsellor, p_kind, p_due_at, coalesce(btrim(p_note), ''), p_actor_id);
+    insert into follow_ups (id, lead_id, counsellor_id, kind, due_at, note, created_by)
+    values (v_id, p_lead_id, v_counsellor, p_kind, p_due_at, coalesce(btrim(p_note), ''), p_actor_id);
 
-    insert into lead_events (tenant_id, lead_id, code, params, body, by_user_id, by_name)
-    values (p_tenant_id, p_lead_id, 'follow-up-scheduled',
+    insert into lead_events (lead_id, code, params, body, by_user_id, by_name)
+    values (p_lead_id, 'follow-up-scheduled',
             jsonb_build_object('kind', p_kind, 'at', to_char(p_due_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
             nullif(btrim(p_note), ''), p_actor_id, p_actor_name);
 
@@ -2682,7 +2629,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_guests_open'); end $$;
 
 create function fn_guests_open(
-    p_tenant_id uuid,
     p_key_hash bytea,
     p_new_id uuid,
     p_new_key_hash bytea,
@@ -2697,24 +2643,24 @@ declare
 begin
     if p_key_hash is not null then
         update guests g set last_seen_at = p_now
-        where g.key_hash = p_key_hash and g.tenant_id = p_tenant_id
+        where g.key_hash = p_key_hash
         returning g.user_id into v_id;
     end if;
 
     if v_id is not null then
         return query
         select v_id, false,
-               (select count(distinct a.test_id)::integer from attempts a where a.student_id = v_id and a.tenant_id = p_tenant_id),
+               (select count(distinct a.test_id)::integer from attempts a where a.student_id = v_id),
                fn_guest_paper_limit();
         return;
     end if;
 
     -- The address ends in .invalid, which no mail system and no Google account can ever have.
-    insert into users (id, tenant_id, email, email_key, full_name, role, status)
-    values (p_new_id, p_tenant_id, 'guest-' || p_new_id || '@guest.invalid', 'guest-' || p_new_id || '@guest.invalid', 'Guest', 'Guest', 'active');
+    insert into users (id, email, email_key, full_name, role, status)
+    values (p_new_id, 'guest-' || p_new_id || '@guest.invalid', 'guest-' || p_new_id || '@guest.invalid', 'Guest', 'Guest', 'active');
 
-    insert into guests (user_id, tenant_id, key_hash, created_ip, last_seen_at)
-    values (p_new_id, p_tenant_id, p_new_key_hash, p_ip, p_now);
+    insert into guests (user_id, key_hash, created_ip, last_seen_at)
+    values (p_new_id, p_new_key_hash, p_ip, p_now);
 
     return query select p_new_id, true, 0, fn_guest_paper_limit();
 end;
@@ -2728,14 +2674,13 @@ $$;
 -- unknown, belongs to someone else, was already used, or was checked more than a day ago.
 do $$ begin perform app_drop_routine('fn_import_claim'); end $$;
 
-create function fn_import_claim(p_tenant_id uuid, p_user_id uuid, p_id uuid)
+create function fn_import_claim(p_user_id uuid, p_id uuid)
 returns table (kind text, file_name text, file_content bytea)
 language sql
 as $$
     update import_jobs j
     set status = 'processing', started_at = now()
     where j.id = p_id
-      and j.tenant_id = p_tenant_id
       and j.created_by = p_user_id
       and j.status = 'previewed'
       and j.file_content is not null
@@ -2752,7 +2697,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_import_create'); end $$;
 
 create function fn_import_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_user_id uuid,
     p_kind text,
@@ -2772,17 +2716,16 @@ as $$
 begin
     update import_jobs j
     set file_content = null, status = 'cancelled'
-    where j.tenant_id = p_tenant_id
-      and j.status = 'previewed'
+    where j.status = 'previewed'
       and j.created_at < now() - interval '24 hours';
 
-    insert into import_jobs (id, tenant_id, kind, file_name, sheet_name, size_bytes, file_content, status,
+    insert into import_jobs (id, kind, file_name, sheet_name, size_bytes, file_content, status,
                              total_rows, valid_rows, error_rows, duplicate_rows, errors_truncated, created_by)
-    values (p_id, p_tenant_id, p_kind, p_file_name, p_sheet_name, p_size_bytes, p_content, 'previewed',
+    values (p_id, p_kind, p_file_name, p_sheet_name, p_size_bytes, p_content, 'previewed',
             p_total_rows, p_valid_rows, p_error_rows, p_duplicate_rows, p_errors_truncated, p_user_id);
 
-    insert into import_job_errors (tenant_id, job_id, row_number, column_name, message, fix)
-    select p_tenant_id, p_id, e.row, e.column_name, e.message, coalesce(e.fix, '')
+    insert into import_job_errors (job_id, row_number, column_name, message, fix)
+    select p_id, e.row, e.column_name, e.message, coalesce(e.fix, '')
     from jsonb_to_recordset(coalesce(p_errors, '[]'::jsonb)) as e(row integer, column_name text, message text, fix text);
 
     return p_id;
@@ -2795,7 +2738,7 @@ $$;
 -- The problems found in a sheet, in row order. Only the person who uploaded the sheet can read them.
 do $$ begin perform app_drop_routine('fn_import_errors'); end $$;
 
-create function fn_import_errors(p_tenant_id uuid, p_user_id uuid, p_id uuid)
+create function fn_import_errors(p_user_id uuid, p_id uuid)
 returns table (row_number integer, column_name text, message text, fix text)
 language sql
 stable
@@ -2804,7 +2747,6 @@ as $$
     from import_job_errors e
     join import_jobs j on j.id = e.job_id
     where e.job_id = p_id
-      and e.tenant_id = p_tenant_id
       and j.created_by = p_user_id
     order by e.row_number, e.id
 $$;
@@ -2816,7 +2758,7 @@ $$;
 -- Returns no row otherwise.
 do $$ begin perform app_drop_routine('fn_import_get'); end $$;
 
-create function fn_import_get(p_tenant_id uuid, p_user_id uuid, p_id uuid)
+create function fn_import_get(p_user_id uuid, p_id uuid)
 returns table (
     id uuid,
     kind text,
@@ -2838,7 +2780,6 @@ as $$
            j.total_rows, j.valid_rows, j.error_rows, j.duplicate_rows, j.imported_rows, j.errors_truncated, j.created_at
     from import_jobs j
     where j.id = p_id
-      and j.tenant_id = p_tenant_id
       and j.created_by = p_user_id
 $$;
 
@@ -2852,7 +2793,7 @@ $$;
 -- is already on a lead (nothing is saved then).
 do $$ begin perform app_drop_routine('fn_import_leads_commit'); end $$;
 
-create function fn_import_leads_commit(p_tenant_id uuid, p_actor_id uuid, p_actor_name text, p_job_id uuid, p_rows jsonb)
+create function fn_import_leads_commit(p_actor_id uuid, p_actor_name text, p_job_id uuid, p_rows jsonb)
 returns integer
 language plpgsql
 as $$
@@ -2862,14 +2803,14 @@ declare
 begin
     if exists (select 1
                from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(phone text)
-               join leads l on l.phone = r.phone and l.tenant_id = p_tenant_id and l.deleted_at is null) then
+               join leads l on l.phone = r.phone and l.deleted_at is null) then
         return -2;
     end if;
 
-    insert into leads (id, tenant_id, name, phone, email, email_key, city, parent_name, exam_id, target_year, level, source,
+    insert into leads (id, name, phone, email, email_key, city, parent_name, exam_id, target_year, level, source,
                        referred_by, preferred_batch, counsellor_id, whatsapp_opt_in, course_fee, admission_payment,
                        instalment_count, created_by)
-    select r.id, p_tenant_id, r.name, r.phone, nullif(r.email, ''), nullif(r.email_key, ''), coalesce(r.city, ''),
+    select r.id, r.name, r.phone, nullif(r.email, ''), nullif(r.email_key, ''), coalesce(r.city, ''),
            nullif(r.parent_name, ''), e.id, r.target_year, r.level, r.source, nullif(r.referred_by, ''),
            nullif(r.preferred_batch, ''), r.counsellor_id, coalesce(r.whatsapp_opt_in, false), r.course_fee,
            r.admission_payment, r.instalment_count, p_actor_id
@@ -2881,15 +2822,15 @@ begin
 
     get diagnostics v_count = row_count;
 
-    insert into lead_events (tenant_id, lead_id, code, params, by_user_id, by_name)
-    select p_tenant_id, r.id, 'created',
+    insert into lead_events (lead_id, code, params, by_user_id, by_name)
+    select r.id, 'created',
            jsonb_strip_nulls(jsonb_build_object('source', r.source, 'referredBy', nullif(r.referred_by, ''))),
            p_actor_id, p_actor_name
     from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, source text, referred_by text);
 
     update import_jobs j
     set status = 'completed', imported_rows = v_count, file_content = null, completed_at = now()
-    where j.id = p_job_id and j.tenant_id = p_tenant_id and j.status = 'processing';
+    where j.id = p_job_id and j.status = 'processing';
 
     return v_count;
 end;
@@ -2907,18 +2848,18 @@ $$;
 -- Returns how many questions were saved.
 do $$ begin perform app_drop_routine('fn_import_questions_commit'); end $$;
 
-create function fn_import_questions_commit(p_tenant_id uuid, p_user_id uuid, p_job_id uuid, p_rows jsonb)
+create function fn_import_questions_commit(p_user_id uuid, p_job_id uuid, p_rows jsonb)
 returns integer
 language plpgsql
 as $$
 declare
     v_count integer;
 begin
-    insert into questions (id, tenant_id, family, subject_id, topic_id, type, difficulty,
+    insert into questions (id, family, subject_id, topic_id, type, difficulty,
                            stem_html, stem_text, stem_hash, solution_html,
                            default_marks, default_negative, numeric_answer, numeric_tolerance,
                            figure_url, figure_alt, status, created_by, updated_by, alternate_answers, marks_to_all)
-    select r.id, p_tenant_id, r.family, r.subject_id, r.topic_id, r.type, r.difficulty,
+    select r.id, r.family, r.subject_id, r.topic_id, r.type, r.difficulty,
            r.stem_html, r.stem_text, r.stem_hash, coalesce(r.solution_html, ''),
            r.marks, coalesce(r.negative, 0), r.numeric_answer, r.numeric_tolerance,
            r.figure_url, r.figure_alt, 'draft', p_user_id, p_user_id,
@@ -2931,15 +2872,15 @@ begin
 
     get diagnostics v_count = row_count;
 
-    insert into question_options (tenant_id, question_id, option_key, body_html, is_correct, display_order)
-    select p_tenant_id, r.id, o.key, coalesce(o.html, ''), coalesce(o.correct, false), o.ord::smallint
+    insert into question_options (question_id, option_key, body_html, is_correct, display_order)
+    select r.id, o.key, coalesce(o.html, ''), coalesce(o.correct, false), o.ord::smallint
     from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, type text, options jsonb)
     cross join lateral jsonb_to_recordset(coalesce(r.options, '[]'::jsonb)) as o(key text, html text, correct boolean, ord integer)
     where r.type <> 'numerical';
 
     if exists (select 1
                from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid)
-               join questions q on q.id = r.id and q.tenant_id = p_tenant_id
+               join questions q on q.id = r.id
                where not fn_question_alternates_valid(q.type, q.alternate_answers,
                          (select array_agg(o.option_key::text) from question_options o where o.question_id = q.id))) then
         raise exception 'question_incomplete' using errcode = 'PK011';
@@ -2948,7 +2889,6 @@ begin
     update import_jobs j
     set status = 'completed', imported_rows = v_count, file_content = null, completed_at = now()
     where j.id = p_job_id
-      and j.tenant_id = p_tenant_id
       and j.status = 'processing';
 
     return v_count;
@@ -2966,7 +2906,7 @@ $$;
 -- and in those cases nothing is saved and the job stays as it was.
 do $$ begin perform app_drop_routine('fn_import_students_commit'); end $$;
 
-create function fn_import_students_commit(p_tenant_id uuid, p_actor_id uuid, p_job_id uuid, p_rows jsonb)
+create function fn_import_students_commit(p_actor_id uuid, p_job_id uuid, p_rows jsonb)
 returns integer
 language plpgsql
 as $$
@@ -2984,7 +2924,7 @@ begin
     for v_batch in
         select b.id, b.seats, count(r.id) as incoming
         from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, batch_id uuid)
-        join batches b on b.id = r.batch_id and b.tenant_id = p_tenant_id and b.deleted_at is null
+        join batches b on b.id = r.batch_id and b.deleted_at is null
         group by b.id, b.seats
         order by b.id
     loop
@@ -2994,14 +2934,14 @@ begin
         end if;
     end loop;
 
-    insert into users (id, tenant_id, email, email_key, full_name, phone, role, status)
-    select r.id, p_tenant_id, r.email, r.email_key, r.name, nullif(r.phone, ''), 'Student', 'invited'
+    insert into users (id, email, email_key, full_name, phone, role, status)
+    select r.id, r.email, r.email_key, r.name, nullif(r.phone, ''), 'Student', 'invited'
     from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, email text, email_key text, name text, phone text);
 
     get diagnostics v_count = row_count;
 
-    insert into student_profiles (user_id, tenant_id, city)
-    select r.id, p_tenant_id, nullif(r.city, '')
+    insert into student_profiles (user_id, city)
+    select r.id, nullif(r.city, '')
     from jsonb_to_recordset(coalesce(p_rows, '[]'::jsonb)) as r(id uuid, city text);
 
     for v_batch in
@@ -3010,12 +2950,12 @@ begin
         where r.batch_id is not null
         group by r.batch_id
     loop
-        perform fn_batches_add_students(p_tenant_id, p_actor_id, v_batch.batch_id, v_batch.ids);
+        perform fn_batches_add_students(p_actor_id, v_batch.batch_id, v_batch.ids);
     end loop;
 
     update import_jobs j
     set status = 'completed', imported_rows = v_count, file_content = null, completed_at = now()
-    where j.id = p_job_id and j.tenant_id = p_tenant_id and j.status = 'processing';
+    where j.id = p_job_id and j.status = 'processing';
 
     return v_count;
 end;
@@ -3030,7 +2970,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_issues_create'); end $$;
 
 create function fn_issues_create(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_attempt_id uuid,
     p_question_id uuid,
@@ -3051,7 +2990,6 @@ begin
     from attempts a
     join tests t on t.id = a.test_id
     where a.id = p_attempt_id
-      and a.tenant_id = p_tenant_id
       and a.student_id = p_student_id
       and a.status = 'submitted';
 
@@ -3067,8 +3005,8 @@ begin
         return 'not_in_attempt';
     end if;
 
-    insert into question_issues (tenant_id, attempt_id, test_id, question_id, student_id, category, note)
-    values (p_tenant_id, p_attempt_id, v_test_id, p_question_id, p_student_id, p_category, btrim(p_note))
+    insert into question_issues (attempt_id, test_id, question_id, student_id, category, note)
+    values (p_attempt_id, v_test_id, p_question_id, p_student_id, p_category, btrim(p_note))
     on conflict (student_id, question_id, category) where status = 'open' do nothing;
 
     return 'ok';
@@ -3079,13 +3017,14 @@ $$;
 -- routines/fn_issues_list.sql
 -- ---------------------------------------------------------------------------
 -- One page of reports about questions, newest first. p_status is open, resolved or null for both.
+-- p_category is wrong-key, wrong-solution, unclear, typo, other or null for all.
 -- p_subject_ids limits the list to those subjects (a teacher who was limited to some subjects); null is no limit.
 -- total_count is the number that match, not the number on the page.
 do $$ begin perform app_drop_routine('fn_issues_list'); end $$;
 
 create function fn_issues_list(
-    p_tenant_id uuid,
     p_status text,
+    p_category text,
     p_subject_ids uuid[],
     p_offset integer,
     p_limit integer)
@@ -3128,8 +3067,8 @@ begin
     join topics tp on tp.id = q.topic_id
     join tests t on t.id = i.test_id
     join users u on u.id = i.student_id
-    where i.tenant_id = p_tenant_id
-      and (p_status is null or i.status = p_status)
+    where (p_status is null or i.status = p_status)
+      and (p_category is null or i.category = p_category)
       and (p_subject_ids is null or q.subject_id = any (p_subject_ids))
     order by i.created_at desc, i.id
     offset greatest(coalesce(p_offset, 0), 0)
@@ -3143,7 +3082,7 @@ $$;
 -- How many reports about questions are still open. p_subject_ids is the same limit as in fn_issues_list.
 do $$ begin perform app_drop_routine('fn_issues_open_count'); end $$;
 
-create function fn_issues_open_count(p_tenant_id uuid, p_subject_ids uuid[])
+create function fn_issues_open_count(p_subject_ids uuid[])
 returns integer
 language plpgsql
 stable
@@ -3153,8 +3092,7 @@ begin
     return (select count(*)::integer
             from question_issues i
             join questions q on q.id = i.question_id
-            where i.tenant_id = p_tenant_id
-              and i.status = 'open'
+            where i.status = 'open'
               and (p_subject_ids is null or q.subject_id = any (p_subject_ids)));
 end;
 $$;
@@ -3166,7 +3104,7 @@ $$;
 -- p_subject_ids is the same limit as in fn_issues_list: a limited teacher cannot resolve a report outside their subjects.
 do $$ begin perform app_drop_routine('fn_issues_resolve'); end $$;
 
-create function fn_issues_resolve(p_tenant_id uuid, p_issue_id uuid, p_user_id uuid, p_subject_ids uuid[], p_now timestamptz)
+create function fn_issues_resolve(p_issue_id uuid, p_user_id uuid, p_subject_ids uuid[], p_now timestamptz)
 returns text
 language plpgsql
 as $$
@@ -3176,14 +3114,13 @@ begin
                    from question_issues i
                    join questions q on q.id = i.question_id
                    where i.id = p_issue_id
-                     and i.tenant_id = p_tenant_id
                      and (p_subject_ids is null or q.subject_id = any (p_subject_ids))) then
         return 'not_found';
     end if;
 
     update question_issues
     set status = 'resolved', resolved_by = p_user_id, resolved_at = p_now
-    where id = p_issue_id and tenant_id = p_tenant_id and status = 'open';
+    where id = p_issue_id and status = 'open';
 
     return 'ok';
 end;
@@ -3196,7 +3133,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_leads_add_event'); end $$;
 
 create function fn_leads_add_event(
-    p_tenant_id uuid,
     p_lead_id uuid,
     p_user_id uuid,
     p_user_name text,
@@ -3210,12 +3146,12 @@ as $$
 declare
     v_id uuid := gen_random_uuid();
 begin
-    if not exists (select 1 from leads l where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null) then
+    if not exists (select 1 from leads l where l.id = p_lead_id and l.deleted_at is null) then
         return;
     end if;
 
-    insert into lead_events (id, tenant_id, lead_id, code, params, body, by_user_id, by_name)
-    values (v_id, p_tenant_id, p_lead_id, p_code, coalesce(p_params, '{}'::jsonb), nullif(p_body, ''), p_user_id, p_user_name);
+    insert into lead_events (id, lead_id, code, params, body, by_user_id, by_name)
+    values (v_id, p_lead_id, p_code, coalesce(p_params, '{}'::jsonb), nullif(p_body, ''), p_user_id, p_user_name);
 
     return query
     select e.id, e.lead_id, e.code, e.params::text, e.body, e.at, e.by_name
@@ -3229,13 +3165,12 @@ $$;
 -- Admits a lead: the student gets an account that signs in with the lead's Gmail, joins the batch (when one is given),
 -- and gets a fee plan from the quote. p_schedule is the plan: [{"no":1,"amount":30000,"due_on":"2026-12-05"}, ...]; the
 -- parts must add up to the fee after the scholarship. Returns one row:
---   ok (student_id is set) | not_found | already_admitted | no_email | email_taken (the Gmail belongs to another institute
---   or to staff) | has_plan (that student already has a fee plan) | schedule_mismatch | batch_not_found | batch_full
+--   ok (student_id is set) | not_found | already_admitted | no_email | email_taken (the Gmail belongs
+--   to staff) | has_plan (that student already has a fee plan) | schedule_mismatch | batch_not_found | batch_full
 -- Nothing is saved unless the answer is ok.
 do $$ begin perform app_drop_routine('fn_leads_admit'); end $$;
 
 create function fn_leads_admit(
-    p_tenant_id uuid,
     p_lead_id uuid,
     p_actor_id uuid,
     p_actor_name text,
@@ -3249,7 +3184,6 @@ as $$
 declare
     v_lead leads%rowtype;
     v_user_id uuid;
-    v_user_tenant uuid;
     v_user_role text;
     v_student uuid;
     v_seats integer;
@@ -3258,7 +3192,7 @@ declare
     v_plan uuid := gen_random_uuid();
 begin
     select * into v_lead
-    from leads l where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null
+    from leads l where l.id = p_lead_id and l.deleted_at is null
     for update;
 
     if not found then
@@ -3281,11 +3215,11 @@ begin
         return;
     end if;
 
-    select u.id, u.tenant_id, u.role into v_user_id, v_user_tenant, v_user_role
+    select u.id, u.role into v_user_id, v_user_role
     from users u where u.email_key = v_lead.email_key and u.deleted_at is null;
 
     if v_user_id is not null then
-        if v_user_tenant is distinct from p_tenant_id or v_user_role <> 'Student' then
+        if v_user_role <> 'Student' then
             return query select 'email_taken'::text, null::uuid;
             return;
         end if;
@@ -3300,7 +3234,7 @@ begin
 
     if p_batch_id is not null then
         select b.seats into v_seats
-        from batches b where b.id = p_batch_id and b.tenant_id = p_tenant_id and b.deleted_at is null
+        from batches b where b.id = p_batch_id and b.deleted_at is null
         for update;
 
         if not found then
@@ -3316,9 +3250,9 @@ begin
     end if;
 
     if v_user_id is null then
-        -- Another institute's account is invisible from here, so the unique index on the Gmail is what finds it.
+        -- Somebody may sign up with the same Gmail at this moment. The unique index on it is what finds that.
         begin
-            perform fn_students_create(p_tenant_id, v_student, v_lead.email, v_lead.email_key, v_lead.name, v_lead.phone, nullif(v_lead.city, ''));
+            perform fn_students_create(v_student, v_lead.email, v_lead.email_key, v_lead.name, v_lead.phone, nullif(v_lead.city, ''));
         exception
             when unique_violation then
                 return query select 'email_taken'::text, null::uuid;
@@ -3335,22 +3269,22 @@ begin
     where sp.user_id = v_student;
 
     if p_batch_id is not null and not v_member then
-        perform fn_batches_add_students(p_tenant_id, p_actor_id, p_batch_id, array[v_student]);
+        perform fn_batches_add_students(p_actor_id, p_batch_id, array[v_student]);
     end if;
 
-    insert into fee_plans (id, tenant_id, student_id, batch_id, lead_id, course_fee, scholarship_percent, total_fee, created_by)
-    values (v_plan, p_tenant_id, v_student, p_batch_id, v_lead.id, v_lead.course_fee, v_lead.scholarship_percent, v_payable, p_actor_id);
+    insert into fee_plans (id, student_id, batch_id, lead_id, course_fee, scholarship_percent, total_fee, created_by)
+    values (v_plan, v_student, p_batch_id, v_lead.id, v_lead.course_fee, v_lead.scholarship_percent, v_payable, p_actor_id);
 
-    insert into fee_instalments (tenant_id, plan_id, no, amount, due_on)
-    select p_tenant_id, v_plan, (i ->> 'no')::smallint, (i ->> 'amount')::numeric, (i ->> 'due_on')::date
+    insert into fee_instalments (plan_id, no, amount, due_on)
+    select v_plan, (i ->> 'no')::smallint, (i ->> 'amount')::numeric, (i ->> 'due_on')::date
     from jsonb_array_elements(p_schedule) i;
 
     update leads l
     set stage = 'admitted', lost_reason = null, lost_note = null, admitted_student_id = v_student, admitted_at = now()
     where l.id = v_lead.id;
 
-    insert into lead_events (tenant_id, lead_id, code, params, by_user_id, by_name)
-    values (p_tenant_id, v_lead.id, 'stage-changed', jsonb_build_object('from', v_lead.stage, 'to', 'admitted'), p_actor_id, p_actor_name);
+    insert into lead_events (lead_id, code, params, by_user_id, by_name)
+    values (v_lead.id, 'stage-changed', jsonb_build_object('from', v_lead.stage, 'to', 'admitted'), p_actor_id, p_actor_name);
 
     return query select 'ok'::text, v_student;
 end;
@@ -3364,7 +3298,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_leads_create'); end $$;
 
 create function fn_leads_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_actor_id uuid,
     p_actor_name text,
@@ -3401,37 +3334,37 @@ begin
     end if;
 
     if not exists (select 1 from users u
-                   where u.id = p_counsellor_id and u.tenant_id = p_tenant_id and u.deleted_at is null
+                   where u.id = p_counsellor_id and u.deleted_at is null
                      and u.role in ('Counsellor', 'Admin')) then
         return query select 'counsellor_not_found'::text, null::text;
         return;
     end if;
 
     select l.name into v_other
-    from leads l where l.tenant_id = p_tenant_id and l.phone = p_phone and l.deleted_at is null;
+    from leads l where l.phone = p_phone and l.deleted_at is null;
     if found then
         return query select 'duplicate_phone'::text, v_other;
         return;
     end if;
 
-    insert into leads (id, tenant_id, name, phone, email, email_key, city, parent_name, exam_id, target_year, level,
+    insert into leads (id, name, phone, email, email_key, city, parent_name, exam_id, target_year, level,
                        source, referred_by, preferred_batch, counsellor_id, whatsapp_opt_in,
                        course_fee, admission_payment, instalment_count, created_by)
-    values (p_id, p_tenant_id, p_name, p_phone, p_email, p_email_key, coalesce(p_city, ''), p_parent_name, v_exam, p_target_year, p_level,
+    values (p_id, p_name, p_phone, p_email, p_email_key, coalesce(p_city, ''), p_parent_name, v_exam, p_target_year, p_level,
             p_source, nullif(p_referred_by, ''), nullif(p_preferred_batch, ''), p_counsellor_id, coalesce(p_whatsapp_opt_in, false),
             p_course_fee, p_admission_payment, p_instalment_count, p_actor_id);
 
-    insert into lead_events (tenant_id, lead_id, code, params, by_user_id, by_name)
-    values (p_tenant_id, p_id, 'created',
+    insert into lead_events (lead_id, code, params, by_user_id, by_name)
+    values (p_id, 'created',
             jsonb_strip_nulls(jsonb_build_object('source', p_source, 'referredBy', nullif(p_referred_by, ''))),
             p_actor_id, p_actor_name);
 
     if p_follow_up_at is not null then
-        insert into follow_ups (tenant_id, lead_id, counsellor_id, kind, due_at, note, created_by)
-        values (p_tenant_id, p_id, p_counsellor_id, 'call', p_follow_up_at, '', p_actor_id);
+        insert into follow_ups (lead_id, counsellor_id, kind, due_at, note, created_by)
+        values (p_id, p_counsellor_id, 'call', p_follow_up_at, '', p_actor_id);
 
-        insert into lead_events (tenant_id, lead_id, code, params, by_user_id, by_name)
-        values (p_tenant_id, p_id, 'follow-up-scheduled',
+        insert into lead_events (lead_id, code, params, by_user_id, by_name)
+        values (p_id, 'follow-up-scheduled',
                 jsonb_build_object('kind', 'call', 'at', to_char(p_follow_up_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
                 p_actor_id, p_actor_name);
     end if;
@@ -3441,7 +3374,7 @@ exception
     when unique_violation then
         -- Two people added the same number at the same moment.
         return query select 'duplicate_phone'::text, (select l.name from leads l
-                                                       where l.tenant_id = p_tenant_id and l.phone = p_phone and l.deleted_at is null);
+                                                       where l.phone = p_phone and l.deleted_at is null);
 end;
 $$;
 
@@ -3451,7 +3384,7 @@ $$;
 -- The timeline of a lead, newest first (at most 300).
 do $$ begin perform app_drop_routine('fn_leads_events'); end $$;
 
-create function fn_leads_events(p_tenant_id uuid, p_lead_id uuid)
+create function fn_leads_events(p_lead_id uuid)
 returns table (id uuid, lead_id uuid, code text, params text, body text, at timestamptz, by_name text)
 language plpgsql
 stable
@@ -3461,7 +3394,7 @@ begin
     return query
     select e.id, e.lead_id, e.code, e.params::text, e.body, e.at, e.by_name
     from lead_events e
-    where e.tenant_id = p_tenant_id and e.lead_id = p_lead_id
+    where e.lead_id = p_lead_id
     order by e.at desc, e.id
     limit 300;
 end;
@@ -3473,14 +3406,14 @@ $$;
 -- The live leads of the institute that have one of these phone numbers. Used by the lead import to find repeats.
 do $$ begin perform app_drop_routine('fn_leads_find_by_phones'); end $$;
 
-create function fn_leads_find_by_phones(p_tenant_id uuid, p_phones text[])
+create function fn_leads_find_by_phones(p_phones text[])
 returns table (phone text, name text)
 language sql
 stable
 as $$
     select l.phone, l.name
     from leads l
-    where l.tenant_id = p_tenant_id and l.deleted_at is null
+    where l.deleted_at is null
       and l.phone = any (coalesce(p_phones, array[]::text[]))
 $$;
 
@@ -3490,7 +3423,7 @@ $$;
 -- One lead with everything the lead page shows. No row when the lead is not found.
 do $$ begin perform app_drop_routine('fn_leads_get'); end $$;
 
-create function fn_leads_get(p_tenant_id uuid, p_id uuid)
+create function fn_leads_get(p_id uuid)
 returns table (
     id uuid,
     name text,
@@ -3534,7 +3467,7 @@ begin
     from leads l
     join exams e on e.id = l.exam_id
     join users c on c.id = l.counsellor_id
-    where l.tenant_id = p_tenant_id and l.id = p_id and l.deleted_at is null;
+    where l.id = p_id and l.deleted_at is null;
 end;
 $$;
 
@@ -3549,7 +3482,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_leads_list'); end $$;
 
 create function fn_leads_list(
-    p_tenant_id uuid,
     p_search text,
     p_digits text,
     p_counsellor_id uuid,
@@ -3590,8 +3522,7 @@ begin
     from leads l
     join exams e on e.id = l.exam_id
     join users c on c.id = l.counsellor_id
-    where l.tenant_id = p_tenant_id
-      and l.deleted_at is null
+    where l.deleted_at is null
       and (p_counsellor_id is null or l.counsellor_id = p_counsellor_id)
       and (p_family is null or e.family = p_family)
       and (p_source is null or l.source = p_source)
@@ -3611,7 +3542,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_leads_move'); end $$;
 
 create function fn_leads_move(
-    p_tenant_id uuid,
     p_lead_id uuid,
     p_actor_id uuid,
     p_actor_name text,
@@ -3626,7 +3556,7 @@ declare
     v_stage text;
 begin
     select l.stage into v_stage
-    from leads l where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null
+    from leads l where l.id = p_lead_id and l.deleted_at is null
     for update;
 
     if not found then
@@ -3648,8 +3578,8 @@ begin
         lost_note = case when p_stage = 'lost' then nullif(btrim(p_lost_note), '') end
     where l.id = p_lead_id;
 
-    insert into lead_events (tenant_id, lead_id, code, params, body, by_user_id, by_name)
-    values (p_tenant_id, p_lead_id, 'stage-changed',
+    insert into lead_events (lead_id, code, params, body, by_user_id, by_name)
+    values (p_lead_id, 'stage-changed',
             jsonb_strip_nulls(jsonb_build_object('from', v_stage, 'to', p_stage,
                                                  'reason', case when p_stage = 'lost' then p_lost_reason end)),
             case when p_stage = 'lost' then nullif(btrim(p_lost_note), '') end,
@@ -3665,7 +3595,7 @@ $$;
 -- The full phone number of a lead. Every call is written down with the person who asked. Null when the lead is not found.
 do $$ begin perform app_drop_routine('fn_leads_reveal_phone'); end $$;
 
-create function fn_leads_reveal_phone(p_tenant_id uuid, p_lead_id uuid, p_user_id uuid)
+create function fn_leads_reveal_phone(p_lead_id uuid, p_user_id uuid)
 returns text
 language plpgsql
 as $$
@@ -3674,13 +3604,13 @@ declare
     v_phone text;
 begin
     select l.phone into v_phone
-    from leads l where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null;
+    from leads l where l.id = p_lead_id and l.deleted_at is null;
 
     if v_phone is null then
         return null;
     end if;
 
-    insert into lead_phone_reveals (tenant_id, lead_id, user_id) values (p_tenant_id, p_lead_id, p_user_id);
+    insert into lead_phone_reveals (lead_id, user_id) values (p_lead_id, p_user_id);
     return v_phone;
 end;
 $$;
@@ -3693,7 +3623,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_leads_update_quote'); end $$;
 
 create function fn_leads_update_quote(
-    p_tenant_id uuid,
     p_lead_id uuid,
     p_actor_id uuid,
     p_actor_name text,
@@ -3710,7 +3639,7 @@ declare
     v_stage text;
 begin
     select l.stage into v_stage
-    from leads l where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null
+    from leads l where l.id = p_lead_id and l.deleted_at is null
     for update;
 
     if not found then
@@ -3727,8 +3656,8 @@ begin
         instalment_count = p_instalment_count
     where l.id = p_lead_id;
 
-    insert into lead_events (tenant_id, lead_id, code, params, by_user_id, by_name)
-    values (p_tenant_id, p_lead_id, 'quote-updated', jsonb_build_object('payable', p_payable), p_actor_id, p_actor_name);
+    insert into lead_events (lead_id, code, params, by_user_id, by_name)
+    values (p_lead_id, 'quote-updated', jsonb_build_object('payable', p_payable), p_actor_id, p_actor_name);
 
     return 'ok';
 end;
@@ -3740,7 +3669,7 @@ $$;
 -- The calendar days (India time) on which a student submitted a test since p_since, newest first. The day streak counts these.
 do $$ begin perform app_drop_routine('fn_me_active_days'); end $$;
 
-create function fn_me_active_days(p_tenant_id uuid, p_student_id uuid, p_since timestamptz)
+create function fn_me_active_days(p_student_id uuid, p_since timestamptz)
 returns table (day date)
 language plpgsql
 stable
@@ -3750,8 +3679,7 @@ begin
     return query
     select distinct (a.submitted_at at time zone 'Asia/Kolkata')::date as d
     from attempts a
-    where a.tenant_id = p_tenant_id
-      and a.student_id = p_student_id
+    where a.student_id = p_student_id
       and a.status = 'submitted'
       and a.submitted_at >= p_since
     order by d desc;
@@ -3765,7 +3693,7 @@ $$;
 -- The dashboard draws the trend and the average from this.
 do $$ begin perform app_drop_routine('fn_me_percentiles'); end $$;
 
-create function fn_me_percentiles(p_tenant_id uuid, p_student_id uuid)
+create function fn_me_percentiles(p_student_id uuid)
 returns table (test_id uuid, submitted_at timestamptz, percentile numeric)
 language plpgsql
 stable
@@ -3780,12 +3708,10 @@ begin
         select round(100.0 * (count(*) filter (where o.score <= r.score) + 1) / (count(*) + 1), 4) as p
         from attempt_results o
         where o.test_id = r.test_id
-          and o.tenant_id = r.tenant_id
           and o.is_ranked
           and o.attempt_id <> r.attempt_id
     ) pc
-    where r.tenant_id = p_tenant_id
-      and r.student_id = p_student_id
+    where r.student_id = p_student_id
       and r.is_ranked
       and fn_results_visible(t.results_policy, t.results_published_at,
                              fn_test_effective_status(t.status, t.opens_at, t.closes_at))
@@ -3801,7 +3727,7 @@ $$;
 -- answered counts the questions with an answer saved. minutes_left rounds up.
 do $$ begin perform app_drop_routine('fn_me_running'); end $$;
 
-create function fn_me_running(p_tenant_id uuid, p_student_id uuid, p_now timestamptz)
+create function fn_me_running(p_student_id uuid, p_now timestamptz)
 returns table (attempt_id uuid, test_id uuid, test_name text, answered integer, total_questions integer, minutes_left integer)
 language plpgsql
 stable
@@ -3818,8 +3744,7 @@ begin
            greatest(0, ceil(extract(epoch from (a.deadline_at - p_now)) / 60.0))::integer
     from attempts a
     join tests t on t.id = a.test_id
-    where a.tenant_id = p_tenant_id
-      and a.student_id = p_student_id
+    where a.student_id = p_student_id
       and a.status = 'in_progress'
       and a.deadline_at + make_interval(secs => t.submit_grace_seconds) > p_now
     order by a.started_at desc
@@ -3833,7 +3758,7 @@ $$;
 -- The series a student can use now: an active subscription that has started and has not run out.
 do $$ begin perform app_drop_routine('fn_me_series_subscriptions'); end $$;
 
-create function fn_me_series_subscriptions(p_tenant_id uuid, p_student_id uuid, p_now timestamptz)
+create function fn_me_series_subscriptions(p_student_id uuid, p_now timestamptz)
 returns table (series_id uuid, name text, valid_until timestamptz)
 language plpgsql
 stable
@@ -3844,8 +3769,7 @@ begin
     select s.id, s.name, u.valid_until
     from series_subscriptions u
     join test_series s on s.id = u.series_id
-    where u.tenant_id = p_tenant_id
-      and u.student_id = p_student_id
+    where u.student_id = p_student_id
       and u.status = 'active'
       and u.valid_from <= p_now
       and u.valid_until > p_now
@@ -3867,7 +3791,7 @@ $$;
 -- p_series_id limits the list to one series; null lists all.
 do $$ begin perform app_drop_routine('fn_me_tests'); end $$;
 
-create function fn_me_tests(p_tenant_id uuid, p_student_id uuid, p_series_id uuid, p_now timestamptz)
+create function fn_me_tests(p_student_id uuid, p_series_id uuid, p_now timestamptz)
 returns table (
     id uuid,
     series_id uuid,
@@ -3907,8 +3831,7 @@ begin
         from tests t
         join exams e on e.id = t.exam_id
         left join test_series s on s.id = t.series_id
-        where t.tenant_id = p_tenant_id
-          and t.deleted_at is null
+        where t.deleted_at is null
           and t.status in ('scheduled', 'live', 'closed', 'archived')
           and (p_series_id is null or t.series_id = p_series_id)
           and (exists (select 1
@@ -3944,7 +3867,6 @@ begin
         select round(100.0 * (count(*) filter (where o.score <= r.score) + 1) / (count(*) + 1), 4) as p
         from attempt_results o
         where o.test_id = m.test_id
-          and o.tenant_id = p_tenant_id
           and o.is_ranked
           and o.attempt_id <> r.attempt_id
     ) pc on r.attempt_id is not null
@@ -3961,7 +3883,7 @@ $$;
 -- The institute's Razorpay keys, as they are stored: the secrets are encrypted bytes. No row when none were saved.
 do $$ begin perform app_drop_routine('fn_payment_settings_get'); end $$;
 
-create function fn_payment_settings_get(p_tenant_id uuid)
+create function fn_payment_settings_get()
 returns table (
     razorpay_key_id text,
     razorpay_key_secret_enc bytea,
@@ -3974,8 +3896,8 @@ language sql
 stable
 as $$
     select s.razorpay_key_id, s.razorpay_key_secret_enc, s.razorpay_webhook_secret_enc, s.key_version, s.is_live, s.enabled, s.updated_at
-    from tenant_payment_settings s
-    where s.tenant_id = p_tenant_id and s.deleted_at is null
+    from payment_settings s
+    where s.deleted_at is null
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -3987,7 +3909,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_payment_settings_save'); end $$;
 
 create function fn_payment_settings_save(
-    p_tenant_id uuid,
     p_actor_id uuid,
     p_key_id text,
     p_key_secret_enc bytea,
@@ -4000,8 +3921,8 @@ language plpgsql
 as $$
 #variable_conflict use_column
 begin
-    if exists (select 1 from tenant_payment_settings s where s.tenant_id = p_tenant_id) then
-        update tenant_payment_settings s
+    if exists (select 1 from payment_settings s) then
+        update payment_settings s
         set razorpay_key_id = p_key_id,
             razorpay_key_secret_enc = coalesce(p_key_secret_enc, s.razorpay_key_secret_enc),
             razorpay_webhook_secret_enc = coalesce(p_webhook_secret_enc, s.razorpay_webhook_secret_enc),
@@ -4009,8 +3930,7 @@ begin
             is_live = p_is_live,
             enabled = p_enabled,
             updated_by = p_actor_id,
-            deleted_at = null
-        where s.tenant_id = p_tenant_id;
+            deleted_at = null;
         return true;
     end if;
 
@@ -4018,9 +3938,9 @@ begin
         return false;
     end if;
 
-    insert into tenant_payment_settings (tenant_id, razorpay_key_id, razorpay_key_secret_enc, razorpay_webhook_secret_enc,
-                                         key_version, is_live, enabled, updated_by)
-    values (p_tenant_id, p_key_id, p_key_secret_enc, p_webhook_secret_enc, p_key_version, p_is_live, p_enabled, p_actor_id);
+    insert into payment_settings (razorpay_key_id, razorpay_key_secret_enc, razorpay_webhook_secret_enc,
+                                  key_version, is_live, enabled, updated_by)
+    values (p_key_id, p_key_secret_enc, p_webhook_secret_enc, p_key_version, p_is_live, p_enabled, p_actor_id);
     return true;
 end;
 $$;
@@ -4028,7 +3948,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_payments_abandon_stale.sql
 -- ---------------------------------------------------------------------------
--- Orders nobody paid within a day become "abandoned", for every institute. Run by the sweep job as the platform.
+-- Orders nobody paid within a day become "abandoned". Run by the sweep job as the platform.
 -- Returns how many changed.
 do $$ begin perform app_drop_routine('fn_payments_abandon_stale'); end $$;
 
@@ -4058,7 +3978,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_payments_create'); end $$;
 
 create function fn_payments_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_student_id uuid,
     p_kind text,
@@ -4079,18 +3998,18 @@ declare
 begin
     if p_kind = 'series' then
         if not exists (select 1 from test_series s
-                       where s.id = p_series_id and s.tenant_id = p_tenant_id and s.deleted_at is null and s.status = 'published') then
+                       where s.id = p_series_id and s.deleted_at is null and s.status = 'published') then
             return 'series_not_found';
         end if;
 
-        insert into payments (id, tenant_id, student_id, kind, status, mode, amount, series_id, coupon_id, list_price, discount, razorpay_order_id)
-        values (p_id, p_tenant_id, p_student_id, 'series', 'created', 'online', p_amount, p_series_id, p_coupon_id, p_list_price, p_discount, p_order_id);
+        insert into payments (id, student_id, kind, status, mode, amount, series_id, coupon_id, list_price, discount, razorpay_order_id)
+        values (p_id, p_student_id, 'series', 'created', 'online', p_amount, p_series_id, p_coupon_id, p_list_price, p_discount, p_order_id);
         return 'ok';
     end if;
 
     select fp.id, fp.total_fee into v_plan, v_total
     from fee_plans fp
-    where fp.tenant_id = p_tenant_id and fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null;
+    where fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null;
     if not found then
         return 'plan_not_found';
     end if;
@@ -4100,8 +4019,8 @@ begin
         return 'exceeds_balance';
     end if;
 
-    insert into payments (id, tenant_id, student_id, kind, status, mode, amount, plan_id, razorpay_order_id)
-    values (p_id, p_tenant_id, p_student_id, 'fee', 'created', 'online', p_amount, v_plan, p_order_id);
+    insert into payments (id, student_id, kind, status, mode, amount, plan_id, razorpay_order_id)
+    values (p_id, p_student_id, 'fee', 'created', 'online', p_amount, v_plan, p_order_id);
     return 'ok';
 end;
 $$;
@@ -4112,7 +4031,7 @@ $$;
 -- One payment, found by its id, its Razorpay order or its Razorpay payment. No row when none matches.
 do $$ begin perform app_drop_routine('fn_payments_find'); end $$;
 
-create function fn_payments_find(p_tenant_id uuid, p_id uuid, p_order_id text, p_razorpay_payment_id text)
+create function fn_payments_find(p_id uuid, p_order_id text, p_razorpay_payment_id text)
 returns table (
     id uuid,
     student_id uuid,
@@ -4134,8 +4053,7 @@ begin
     select p.id, p.student_id, p.kind, p.status, p.mode, p.amount, p.series_id, p.plan_id,
            p.razorpay_order_id, p.razorpay_payment_id, p.refunded_amount
     from payments p
-    where p.tenant_id = p_tenant_id
-      and ((p_id is not null and p.id = p_id)
+    where ((p_id is not null and p.id = p_id)
            or (p_order_id is not null and p.razorpay_order_id = p_order_id)
            or (p_razorpay_payment_id is not null and p.razorpay_payment_id = p_razorpay_payment_id))
     order by p.created_at desc
@@ -4155,7 +4073,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_payments_ledger'); end $$;
 
 create function fn_payments_ledger(
-    p_tenant_id uuid,
     p_from date,
     p_to date,
     p_kind text,
@@ -4197,8 +4114,7 @@ begin
     left join receipts r on r.payment_id = p.id and r.doc_type <> 'credit-note'
     left join receipts cn on cn.payment_id = p.id and cn.doc_type = 'credit-note'
     left join users rb on rb.id = p.recorded_by
-    where p.tenant_id = p_tenant_id
-      and p.status in ('paid', 'refunded')
+    where p.status in ('paid', 'refunded')
       and p.paid_on between p_from and p_to
       and (p_kind is null or p.kind = p_kind)
       and (p_status is null or p.status = p_status)
@@ -4217,7 +4133,7 @@ $$;
 -- A later success for the same order still marks it paid. Returns true when the payment was changed.
 do $$ begin perform app_drop_routine('fn_payments_mark_failed'); end $$;
 
-create function fn_payments_mark_failed(p_tenant_id uuid, p_payment_id uuid, p_reason text)
+create function fn_payments_mark_failed(p_payment_id uuid, p_reason text)
 returns boolean
 language plpgsql
 as $$
@@ -4227,7 +4143,7 @@ declare
 begin
     update payments p
     set status = 'failed', failure_reason = left(nullif(btrim(p_reason), ''), 300)
-    where p.id = p_payment_id and p.tenant_id = p_tenant_id and p.status = 'created';
+    where p.id = p_payment_id and p.status = 'created';
 
     get diagnostics v_changed = row_count;
     return v_changed > 0;
@@ -4246,7 +4162,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_payments_mark_paid'); end $$;
 
 create function fn_payments_mark_paid(
-    p_tenant_id uuid,
     p_payment_id uuid,
     p_razorpay_payment_id text,
     p_method text,
@@ -4261,7 +4176,7 @@ declare
     v_months integer;
     v_receipt record;
 begin
-    select * into v_pay from payments p where p.id = p_payment_id and p.tenant_id = p_tenant_id for update;
+    select * into v_pay from payments p where p.id = p_payment_id for update;
     if not found then
         return query select 'not_found'::text, false, null::uuid, null::text;
         return;
@@ -4292,7 +4207,7 @@ begin
     if v_pay.kind = 'series' then
         select s.validity_months into v_months from test_series s where s.id = v_pay.series_id;
 
-        perform fn_subscriptions_grant(p_tenant_id, null, v_pay.student_id, v_pay.series_id, 'purchase', p_payment_id,
+        perform fn_subscriptions_grant(null, v_pay.student_id, v_pay.series_id, 'purchase', p_payment_id,
                                        v_pay.coupon_id, v_pay.amount, p_paid_at, p_paid_at + make_interval(months => v_months));
 
         if v_pay.coupon_id is not null then
@@ -4300,10 +4215,10 @@ begin
         end if;
     else
         perform 1 from fee_plans fp where fp.id = v_pay.plan_id for update;
-        perform fn_fees_allocate(p_tenant_id, v_pay.plan_id, p_payment_id, v_pay.amount, v_paid_on);
+        perform fn_fees_allocate(v_pay.plan_id, p_payment_id, v_pay.amount, v_paid_on);
     end if;
 
-    select * into v_receipt from fn_receipts_issue(p_tenant_id, p_payment_id);
+    select * into v_receipt from fn_receipts_issue(p_payment_id);
     return query select 'ok'::text, true, v_receipt.receipt_id, v_receipt.receipt_number;
 end;
 $$;
@@ -4316,7 +4231,7 @@ $$;
 --   occurred the day it was paid, or the day it was tried
 do $$ begin perform app_drop_routine('fn_payments_mine'); end $$;
 
-create function fn_payments_mine(p_tenant_id uuid, p_student_id uuid)
+create function fn_payments_mine(p_student_id uuid)
 returns table (
     id uuid,
     title text,
@@ -4347,7 +4262,7 @@ begin
     from payments p
     left join test_series s on s.id = p.series_id
     left join receipts r on r.payment_id = p.id and r.doc_type <> 'credit-note'
-    where p.tenant_id = p_tenant_id and p.student_id = p_student_id
+    where p.student_id = p_student_id
     order by p.created_at desc, p.id
     limit 200;
 end;
@@ -4365,7 +4280,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_payments_refund'); end $$;
 
 create function fn_payments_refund(
-    p_tenant_id uuid,
     p_payment_id uuid,
     p_actor_id uuid,
     p_reason text,
@@ -4376,7 +4290,7 @@ as $$
 #variable_conflict use_column
 declare
     v_pay payments%rowtype;
-    v_t tenants%rowtype;
+    v_t platform_profile%rowtype;
     v_rec receipts%rowtype;
     v_today date := (now() at time zone 'Asia/Kolkata')::date;
     v_fy integer;
@@ -4384,7 +4298,7 @@ declare
     v_number text;
     v_alloc record;
 begin
-    select * into v_pay from payments p where p.id = p_payment_id and p.tenant_id = p_tenant_id for update;
+    select * into v_pay from payments p where p.id = p_payment_id for update;
     if not found then
         return query select 'not_found'::text, null::text;
         return;
@@ -4429,25 +4343,25 @@ begin
         end loop;
     end if;
 
-    select * into v_t from tenants t where t.id = p_tenant_id;
+    select * into v_t from platform_profile;
     v_fy := extract(year from v_today)::integer - case when extract(month from v_today) < 4 then 1 else 0 end;
 
-    insert into receipt_counters (tenant_id, doc_type, fy, last_seq)
-    values (p_tenant_id, 'credit-note', v_fy, 0)
-    on conflict (tenant_id, doc_type, fy) do nothing;
+    insert into receipt_counters (doc_type, fy, last_seq)
+    values ('credit-note', v_fy, 0)
+    on conflict (doc_type, fy) do nothing;
 
     update receipt_counters c
     set last_seq = c.last_seq + 1
-    where c.tenant_id = p_tenant_id and c.doc_type = 'credit-note' and c.fy = v_fy
+    where c.doc_type = 'credit-note' and c.fy = v_fy
     returning c.last_seq into v_seq;
 
     v_number := 'CN/' || lpad((v_fy % 100)::text, 2, '0') || lpad(((v_fy + 1) % 100)::text, 2, '0') || '/' || lpad(v_seq::text, 6, '0');
 
     -- A credit note repeats the amounts of the receipt it takes back.
-    insert into receipts (tenant_id, payment_id, doc_type, number, fy, seq, issued_on, student_id, student_name, description,
+    insert into receipts (payment_id, doc_type, number, fy, seq, issued_on, student_id, student_name, description,
                           total, taxable, gst_rate, cgst, sgst, igst, place_of_supply,
                           seller_name, seller_gstin, seller_address, seller_state_code, sac_code, related_receipt_id)
-    values (p_tenant_id, p_payment_id, 'credit-note', v_number, v_fy, v_seq, v_today, v_rec.student_id, v_rec.student_name,
+    values (p_payment_id, 'credit-note', v_number, v_fy, v_seq, v_today, v_rec.student_id, v_rec.student_name,
             'Refund of ' || v_rec.number || ': ' || v_rec.description,
             v_rec.total, v_rec.taxable, v_rec.gst_rate, v_rec.cgst, v_rec.sgst, v_rec.igst, v_rec.place_of_supply,
             v_rec.seller_name, v_rec.seller_gstin, v_rec.seller_address, v_rec.seller_state_code, v_rec.sac_code, v_rec.id);
@@ -4468,7 +4382,7 @@ $$;
 -- Returns ok | not_found | protected | unknown_kind
 do $$ begin perform app_drop_routine('fn_platform_delete'); end $$;
 
-create function fn_platform_delete(p_tenant_id uuid, p_kind text, p_id uuid, p_now timestamptz)
+create function fn_platform_delete(p_kind text, p_id uuid, p_now timestamptz)
 returns text
 language plpgsql
 as $$
@@ -4479,7 +4393,7 @@ declare
 begin
     if p_kind = 'people' then
         select u.role into v_role from users u
-        where u.id = p_id and u.tenant_id = p_tenant_id and u.deleted_at is null and u.role <> 'Guest'
+        where u.id = p_id and u.deleted_at is null and u.role <> 'Guest'
         for update;
         if not found then
             return 'not_found';
@@ -4495,27 +4409,27 @@ begin
         update refresh_tokens set revoked_at = p_now, revoked_reason = 'account_removed' where user_id = p_id and revoked_at is null;
         return 'ok';
     elsif p_kind = 'tests' then
-        update tests set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update tests set deleted_at = p_now where id = p_id and deleted_at is null;
     elsif p_kind = 'series' then
-        update test_series set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update test_series set deleted_at = p_now where id = p_id and deleted_at is null;
         get diagnostics v_count = row_count;
         if v_count > 0 then
-            update tests set deleted_at = p_now where series_id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+            update tests set deleted_at = p_now where series_id = p_id and deleted_at is null;
         end if;
         return case when v_count > 0 then 'ok' else 'not_found' end;
     elsif p_kind = 'questions' then
-        update questions set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update questions set deleted_at = p_now where id = p_id and deleted_at is null;
     elsif p_kind = 'batches' then
-        update batches set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update batches set deleted_at = p_now where id = p_id and deleted_at is null;
         get diagnostics v_count = row_count;
         if v_count > 0 then
             update batch_students set left_on = greatest(v_today, joined_on) where batch_id = p_id and left_on is null;
         end if;
         return case when v_count > 0 then 'ok' else 'not_found' end;
     elsif p_kind = 'leads' then
-        update leads set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update leads set deleted_at = p_now where id = p_id and deleted_at is null;
     elsif p_kind = 'coupons' then
-        update series_coupons set deleted_at = p_now where id = p_id and tenant_id = p_tenant_id and deleted_at is null;
+        update series_coupons set deleted_at = p_now where id = p_id and deleted_at is null;
     else
         return 'unknown_kind';
     end if;
@@ -4529,7 +4443,7 @@ $$;
 -- routines/fn_platform_ensure.sql
 -- ---------------------------------------------------------------------------
 -- Makes the platform row when there is none, with its default subjects and topics, and returns it. Calling it again changes nothing.
--- A SuperAdmin from before the platform row existed is attached to it. Platform call, made when the API starts.
+-- Platform call, made when the API starts.
 do $$ begin perform app_drop_routine('fn_platform_ensure'); end $$;
 
 create function fn_platform_ensure(
@@ -4542,23 +4456,19 @@ create function fn_platform_ensure(
     p_city text,
     p_state_code text,
     p_pincode text)
-returns setof tenants
+returns setof platform_profile
 language plpgsql
 as $$
 begin
     -- Two API servers that start together must not make two platforms.
     perform pg_advisory_xact_lock(hashtextextended('pariksha-platform', 0));
 
-    if not exists (select 1 from tenants t where t.deleted_at is null) then
-        insert into tenants (id, slug, name, legal_name, status, plan, contact_email, address_line1, city, state_code, pincode)
-        values (p_id, lower(p_slug), p_name, p_legal_name, 'active', 'platform', p_contact_email, p_address_line1, p_city, p_state_code, p_pincode);
+    if not exists (select 1 from platform_profile) then
+        insert into platform_profile (id, slug, name, legal_name, contact_email, address_line1, city, state_code, pincode)
+        values (p_id, lower(p_slug), p_name, p_legal_name, p_contact_email, p_address_line1, p_city, p_state_code, p_pincode);
 
-        call sp_taxonomy_seed_defaults(p_id);
+        call sp_taxonomy_seed_defaults();
     end if;
-
-    update users u
-    set tenant_id = (select g.id from fn_platform_get() g)
-    where u.tenant_id is null;
 
     return query select g.* from fn_platform_get() g;
 end;
@@ -4567,19 +4477,15 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_platform_get.sql
 -- ---------------------------------------------------------------------------
--- The platform: the one row of tenants that everybody and everything belongs to. Returns no row on a database that was never started.
+-- The platform's own name, address, tax and contact details: the one row of platform_profile. No row on a database that was never started.
 do $$ begin perform app_drop_routine('fn_platform_get'); end $$;
 
 create function fn_platform_get()
-returns setof tenants
+returns setof platform_profile
 language sql
 stable
 as $$
-    select t.*
-    from tenants t
-    where t.deleted_at is null
-    order by t.created_at, t.id
-    limit 1
+    select g.* from platform_profile g
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -4592,7 +4498,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_platform_items'); end $$;
 
 create function fn_platform_items(
-    p_tenant_id uuid,
     p_kind text,
     p_search text,
     p_deleted boolean,
@@ -4610,31 +4515,31 @@ begin
     with every as (
         select u.id, u.full_name as title, u.email as detail, u.role as tag, u.created_at, u.deleted_at
         from users u
-        where p_kind = 'people' and u.tenant_id = p_tenant_id and u.role <> 'Guest'
+        where p_kind = 'people' and u.role <> 'Guest'
         union all
         select t.id, t.name, coalesce(s.name, ''), fn_test_effective_status(t.status, t.opens_at, t.closes_at), t.created_at, t.deleted_at
         from tests t left join test_series s on s.id = t.series_id
-        where p_kind = 'tests' and t.tenant_id = p_tenant_id
+        where p_kind = 'tests'
         union all
         select s.id, s.name, e.name, s.status, s.created_at, s.deleted_at
         from test_series s join exams e on e.id = s.exam_id
-        where p_kind = 'series' and s.tenant_id = p_tenant_id
+        where p_kind = 'series'
         union all
         select q.id, 'Q-' || q.question_no || ' ' || left(q.stem_text, 140), su.name || ' / ' || tp.name, q.status, q.created_at, q.deleted_at
         from questions q join subjects su on su.id = q.subject_id join topics tp on tp.id = q.topic_id
-        where p_kind = 'questions' and q.tenant_id = p_tenant_id
+        where p_kind = 'questions'
         union all
         select b.id, b.name, b.schedule, b.family, b.created_at, b.deleted_at
         from batches b
-        where p_kind = 'batches' and b.tenant_id = p_tenant_id
+        where p_kind = 'batches'
         union all
         select l.id, l.name, l.city, l.stage, l.created_at, l.deleted_at
         from leads l
-        where p_kind = 'leads' and l.tenant_id = p_tenant_id
+        where p_kind = 'leads'
         union all
         select c.id, c.code, coalesce(s.name, ''), case when c.active then 'active' else 'off' end, c.created_at, c.deleted_at
         from series_coupons c left join test_series s on s.id = c.series_id
-        where p_kind = 'coupons' and c.tenant_id = p_tenant_id
+        where p_kind = 'coupons'
     )
     select e.id, e.title, e.detail, e.tag, e.created_at, e.deleted_at, count(*) over ()
     from every e
@@ -4652,7 +4557,7 @@ $$;
 -- The numbers on the SuperAdmin's home screen, in one row. Deleted things are not counted. People are counted by role.
 do $$ begin perform app_drop_routine('fn_platform_overview'); end $$;
 
-create function fn_platform_overview(p_tenant_id uuid, p_now timestamptz)
+create function fn_platform_overview(p_now timestamptz)
 returns table (
     admins integer,
     teachers integer,
@@ -4676,12 +4581,12 @@ language sql
 stable
 as $$
     with people as (
-        select u.role, u.created_at from users u where u.tenant_id = p_tenant_id and u.deleted_at is null
+        select u.role, u.created_at from users u where u.deleted_at is null
     ),
     papers as (
         select t.review_status, fn_test_effective_status(t.status, t.opens_at, t.closes_at) as eff
         from tests t
-        where t.tenant_id = p_tenant_id and t.deleted_at is null
+        where t.deleted_at is null
     )
     select (select count(*) from people where role = 'Admin')::integer,
            (select count(*) from people where role = 'Teacher')::integer,
@@ -4690,16 +4595,16 @@ as $$
            (select count(*) from people where role = 'Student')::integer,
            (select count(*) from people where role = 'Student' and created_at > p_now - interval '7 days')::integer,
            (select count(*) from people where role = 'Guest' and created_at > p_now - interval '7 days')::integer,
-           (select count(*) from test_series s where s.tenant_id = p_tenant_id and s.deleted_at is null and s.status = 'published' and s.kind = 'test-series')::integer,
-           (select count(*) from test_series s where s.tenant_id = p_tenant_id and s.deleted_at is null and s.status = 'published' and s.kind = 'previous-year')::integer,
+           (select count(*) from test_series s where s.deleted_at is null and s.status = 'published' and s.kind = 'test-series')::integer,
+           (select count(*) from test_series s where s.deleted_at is null and s.status = 'published' and s.kind = 'previous-year')::integer,
            (select count(*) from papers where eff = 'draft' and review_status in ('draft', 'changes-requested'))::integer,
            (select count(*) from papers where eff = 'draft' and review_status = 'submitted')::integer,
            (select count(*) from papers where eff = 'draft' and review_status = 'approved')::integer,
            (select count(*) from papers where eff = 'scheduled')::integer,
            (select count(*) from papers where eff = 'live')::integer,
-           (select count(*) from questions q where q.tenant_id = p_tenant_id and q.deleted_at is null)::integer,
-           (select count(*) from attempts a where a.tenant_id = p_tenant_id and a.started_at > p_now - interval '7 days')::integer,
-           (select count(*) from leads l where l.tenant_id = p_tenant_id and l.deleted_at is null and l.stage not in ('admitted', 'lost'))::integer,
+           (select count(*) from questions q where q.deleted_at is null)::integer,
+           (select count(*) from attempts a where a.started_at > p_now - interval '7 days')::integer,
+           (select count(*) from leads l where l.deleted_at is null and l.stage not in ('admitted', 'lost'))::integer,
            (select count(*) from people where role = 'Applicant')::integer
 $$;
 
@@ -4711,7 +4616,7 @@ $$;
 -- Returns ok | not_found | conflict (something in use now has the same email, name, phone or code) | unknown_kind
 do $$ begin perform app_drop_routine('fn_platform_restore'); end $$;
 
-create function fn_platform_restore(p_tenant_id uuid, p_kind text, p_id uuid)
+create function fn_platform_restore(p_kind text, p_id uuid)
 returns text
 language plpgsql
 as $$
@@ -4721,7 +4626,7 @@ declare
 begin
     if p_kind = 'people' then
         select u.deleted_at into v_at from users u
-        where u.id = p_id and u.tenant_id = p_tenant_id and u.deleted_at is not null and u.role <> 'Guest';
+        where u.id = p_id and u.deleted_at is not null and u.role <> 'Guest';
         if not found then
             return 'not_found';
         end if;
@@ -4730,23 +4635,23 @@ begin
         update student_profiles set deleted_at = null where user_id = p_id;
         return 'ok';
     elsif p_kind = 'tests' then
-        update tests set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+        update tests set deleted_at = null where id = p_id and deleted_at is not null;
     elsif p_kind = 'series' then
-        select s.deleted_at into v_at from test_series s where s.id = p_id and s.tenant_id = p_tenant_id and s.deleted_at is not null;
+        select s.deleted_at into v_at from test_series s where s.id = p_id and s.deleted_at is not null;
         if not found then
             return 'not_found';
         end if;
         update test_series set deleted_at = null where id = p_id;
-        update tests set deleted_at = null where series_id = p_id and tenant_id = p_tenant_id and deleted_at = v_at;
+        update tests set deleted_at = null where series_id = p_id and deleted_at = v_at;
         return 'ok';
     elsif p_kind = 'questions' then
-        update questions set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+        update questions set deleted_at = null where id = p_id and deleted_at is not null;
     elsif p_kind = 'batches' then
-        update batches set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+        update batches set deleted_at = null where id = p_id and deleted_at is not null;
     elsif p_kind = 'leads' then
-        update leads set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+        update leads set deleted_at = null where id = p_id and deleted_at is not null;
     elsif p_kind = 'coupons' then
-        update series_coupons set deleted_at = null where id = p_id and tenant_id = p_tenant_id and deleted_at is not null;
+        update series_coupons set deleted_at = null where id = p_id and deleted_at is not null;
     else
         return 'unknown_kind';
     end if;
@@ -4759,12 +4664,59 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- routines/fn_platform_update_profile.sql
+-- ---------------------------------------------------------------------------
+-- An Admin edits the platform's own details. The slug is part of the webhook addresses, so it is not editable here.
+do $$ begin perform app_drop_routine('fn_platform_update_profile'); end $$;
+
+create function fn_platform_update_profile(
+    p_name text,
+    p_legal_name text,
+    p_logo_url text,
+    p_primary_color text,
+    p_contact_email text,
+    p_contact_phone text,
+    p_address_line1 text,
+    p_address_line2 text,
+    p_city text,
+    p_state_code text,
+    p_pincode text,
+    p_gst_registered boolean,
+    p_gstin text,
+    p_timezone text,
+    p_default_language text)
+returns setof platform_profile
+language plpgsql
+as $$
+begin
+    return query
+    update platform_profile t
+    set name = p_name,
+        legal_name = p_legal_name,
+        logo_url = p_logo_url,
+        primary_color = p_primary_color,
+        contact_email = p_contact_email,
+        contact_phone = p_contact_phone,
+        address_line1 = p_address_line1,
+        address_line2 = p_address_line2,
+        city = p_city,
+        state_code = p_state_code,
+        pincode = p_pincode,
+        gst_registered = p_gst_registered,
+        gstin = p_gstin,
+        timezone = p_timezone,
+        default_language = p_default_language
+    returning t.*;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- routines/fn_profile_get.sql
 -- ---------------------------------------------------------------------------
 -- A student's own profile with the choices they made on the profile screen. Returns no row for an unknown student.
 do $$ begin perform app_drop_routine('fn_profile_get'); end $$;
 
-create function fn_profile_get(p_tenant_id uuid, p_student_id uuid)
+create function fn_profile_get(p_student_id uuid)
 returns table (
     id uuid,
     full_name text,
@@ -4787,7 +4739,7 @@ begin
            u.email,
            coalesce(u.phone, ''),
            coalesce(sp.city, ''),
-           fn_student_batch_name(p_tenant_id, u.id),
+           fn_student_batch_name(u.id),
            u.preferred_language,
            coalesce(sp.whatsapp_reminders, true),
            coalesce(sp.show_name_on_leaderboard, true),
@@ -4795,7 +4747,6 @@ begin
     from users u
     left join student_profiles sp on sp.user_id = u.id
     where u.id = p_student_id
-      and u.tenant_id = p_tenant_id
       and u.role = 'Student'
       and u.deleted_at is null;
 end;
@@ -4808,7 +4759,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_profile_update_preferences'); end $$;
 
 create function fn_profile_update_preferences(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_question_language text,
     p_whatsapp_reminders boolean,
@@ -4820,12 +4770,12 @@ as $$
 #variable_conflict use_column
 begin
     if not exists (select 1 from users u
-                   where u.id = p_student_id and u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null) then
+                   where u.id = p_student_id and u.role = 'Student' and u.deleted_at is null) then
         return 0;
     end if;
 
-    insert into student_profiles (user_id, tenant_id)
-    values (p_student_id, p_tenant_id)
+    insert into student_profiles (user_id)
+    values (p_student_id)
     on conflict (user_id) do nothing;
 
     update student_profiles sp
@@ -4900,7 +4850,7 @@ $$;
 -- it keep it. Returns how many questions were found.
 do $$ begin perform app_drop_routine('fn_question_archive'); end $$;
 
-create function fn_question_archive(p_tenant_id uuid, p_user_id uuid, p_ids uuid[])
+create function fn_question_archive(p_user_id uuid, p_ids uuid[])
 returns integer
 language plpgsql
 as $$
@@ -4909,8 +4859,7 @@ declare
 begin
     update questions q
     set status = 'archived', updated_by = p_user_id
-    where q.tenant_id = p_tenant_id
-      and q.deleted_at is null
+    where q.deleted_at is null
       and q.id = any (coalesce(p_ids, array[]::uuid[]));
 
     get diagnostics v_count = row_count;
@@ -4925,7 +4874,7 @@ $$;
 -- A question whose family has no such subject and topic is left alone. Returns how many were moved.
 do $$ begin perform app_drop_routine('fn_question_change_topic'); end $$;
 
-create function fn_question_change_topic(p_tenant_id uuid, p_user_id uuid, p_ids uuid[], p_subject text, p_topic text)
+create function fn_question_change_topic(p_user_id uuid, p_ids uuid[], p_subject text, p_topic text)
 returns integer
 language plpgsql
 as $$
@@ -4936,10 +4885,8 @@ begin
     set subject_id = s.id, topic_id = t.id, updated_by = p_user_id
     from subjects s
     join topics t on t.subject_id = s.id and t.deleted_at is null
-    where q.tenant_id = p_tenant_id
-      and q.deleted_at is null
+    where q.deleted_at is null
       and q.id = any (coalesce(p_ids, array[]::uuid[]))
-      and s.tenant_id = p_tenant_id
       and s.deleted_at is null
       and s.family = q.family
       and lower(s.name) = lower(btrim(p_subject))
@@ -4956,7 +4903,7 @@ $$;
 -- The size of the whole bank, whatever filter is on.
 do $$ begin perform app_drop_routine('fn_question_counts'); end $$;
 
-create function fn_question_counts(p_tenant_id uuid)
+create function fn_question_counts()
 returns table (total bigint, published bigint, draft bigint, archived bigint)
 language sql
 stable
@@ -4966,8 +4913,7 @@ as $$
            count(*) filter (where q.status = 'draft'),
            count(*) filter (where q.status = 'archived')
     from questions q
-    where q.tenant_id = p_tenant_id
-      and q.deleted_at is null
+    where q.deleted_at is null
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -4983,7 +4929,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_question_create'); end $$;
 
 create function fn_question_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_user_id uuid,
     p_family text,
@@ -5018,24 +4963,24 @@ declare
     v_correct integer;
 begin
     if p_type = 'passage' then
-        insert into passages (id, tenant_id, title, body_html, created_by, updated_by)
-        values (p_passage_id, p_tenant_id, coalesce(p_passage_title, ''), coalesce(p_passage_body_html, ''), p_user_id, p_user_id);
+        insert into passages (id, title, body_html, created_by, updated_by)
+        values (p_passage_id, coalesce(p_passage_title, ''), coalesce(p_passage_body_html, ''), p_user_id, p_user_id);
     end if;
 
-    insert into questions (id, tenant_id, family, subject_id, topic_id, type, difficulty,
+    insert into questions (id, family, subject_id, topic_id, type, difficulty,
                            stem_html, stem_text, stem_hash, solution_html,
                            default_marks, default_negative, numeric_answer, numeric_tolerance,
                            passage_id, figure_url, figure_alt, figure_caption,
                            status, copied_from_id, created_by, updated_by, alternate_answers, marks_to_all)
-    values (p_id, p_tenant_id, p_family, p_subject_id, p_topic_id, p_type, p_difficulty,
+    values (p_id, p_family, p_subject_id, p_topic_id, p_type, p_difficulty,
             coalesce(p_stem_html, ''), coalesce(p_stem_text, ''), coalesce(p_stem_hash, ''), coalesce(p_solution_html, ''),
             p_marks, coalesce(p_negative, 0), p_numeric_answer, p_numeric_tolerance,
             case when p_type = 'passage' then p_passage_id end, p_figure_url, p_figure_alt, p_figure_caption,
             p_status, p_copied_from_id, p_user_id, p_user_id,
             coalesce(p_alternate_answers, '[]'::jsonb), coalesce(p_marks_to_all, false));
 
-    insert into question_options (tenant_id, question_id, option_key, body_html, is_correct, display_order)
-    select p_tenant_id, p_id, o.key, coalesce(o.html, ''), coalesce(o.correct, false), o.ord::smallint
+    insert into question_options (question_id, option_key, body_html, is_correct, display_order)
+    select p_id, o.key, coalesce(o.html, ''), coalesce(o.correct, false), o.ord::smallint
     from jsonb_to_recordset(coalesce(p_options, '[]'::jsonb)) as o(key text, html text, correct boolean, ord integer)
     where p_type <> 'numerical';
 
@@ -5057,7 +5002,6 @@ begin
         update questions q
         set status = 'archived', updated_by = p_user_id
         where q.id = p_supersedes_id
-          and q.tenant_id = p_tenant_id
           and q.deleted_at is null;
     end if;
 
@@ -5073,7 +5017,7 @@ $$;
 -- skipped. Returns how many copies were made.
 do $$ begin perform app_drop_routine('fn_question_duplicate'); end $$;
 
-create function fn_question_duplicate(p_tenant_id uuid, p_user_id uuid, p_ids uuid[], p_new_ids uuid[])
+create function fn_question_duplicate(p_user_id uuid, p_ids uuid[], p_new_ids uuid[])
 returns integer
 language plpgsql
 as $$
@@ -5084,27 +5028,26 @@ begin
         raise exception 'ids and new ids must have the same length' using errcode = '22023';
     end if;
 
-    insert into questions (id, tenant_id, family, subject_id, topic_id, type, difficulty,
+    insert into questions (id, family, subject_id, topic_id, type, difficulty,
                            stem_html, stem_text, stem_hash, solution_html,
                            default_marks, default_negative, numeric_answer, numeric_tolerance,
                            passage_id, figure_url, figure_alt, figure_caption,
                            status, copied_from_id, created_by, updated_by, alternate_answers, marks_to_all)
-    select m.new_id, q.tenant_id, q.family, q.subject_id, q.topic_id, q.type, q.difficulty,
+    select m.new_id, q.family, q.subject_id, q.topic_id, q.type, q.difficulty,
            q.stem_html, q.stem_text, q.stem_hash, q.solution_html,
            q.default_marks, q.default_negative, q.numeric_answer, q.numeric_tolerance,
            q.passage_id, q.figure_url, q.figure_alt, q.figure_caption,
            'draft', q.id, p_user_id, p_user_id, q.alternate_answers, q.marks_to_all
     from unnest(p_ids, p_new_ids) as m(old_id, new_id)
-    join questions q on q.id = m.old_id and q.tenant_id = p_tenant_id and q.deleted_at is null;
+    join questions q on q.id = m.old_id and q.deleted_at is null;
 
     get diagnostics v_count = row_count;
 
-    insert into question_options (tenant_id, question_id, option_key, body_html, is_correct, display_order)
-    select o.tenant_id, c.id, o.option_key, o.body_html, o.is_correct, o.display_order
+    insert into question_options (question_id, option_key, body_html, is_correct, display_order)
+    select c.id, o.option_key, o.body_html, o.is_correct, o.display_order
     from questions c
     join question_options o on o.question_id = c.copied_from_id
-    where c.id = any (p_new_ids)
-      and c.tenant_id = p_tenant_id;
+    where c.id = any (p_new_ids);
 
     return v_count;
 end;
@@ -5117,15 +5060,14 @@ $$;
 -- skip a question that is already in the bank.
 do $$ begin perform app_drop_routine('fn_question_existing_hashes'); end $$;
 
-create function fn_question_existing_hashes(p_tenant_id uuid, p_hashes text[])
+create function fn_question_existing_hashes(p_hashes text[])
 returns setof text
 language sql
 stable
 as $$
     select distinct q.stem_hash
     from questions q
-    where q.tenant_id = p_tenant_id
-      and q.deleted_at is null
+    where q.deleted_at is null
       and q.stem_hash <> ''
       and q.stem_hash = any (coalesce(p_hashes, array[]::text[]))
 $$;
@@ -5139,7 +5081,7 @@ $$;
 -- on a first start.
 do $$ begin perform app_drop_routine('fn_question_get'); end $$;
 
-create function fn_question_get(p_tenant_id uuid, p_id uuid)
+create function fn_question_get(p_id uuid)
 returns table (
     id uuid,
     question_no bigint,
@@ -5203,11 +5145,10 @@ begin
     from questions q
     join subjects s on s.id = q.subject_id
     join topics t on t.id = q.topic_id
-    join tenants tn on tn.id = q.tenant_id
+    cross join platform_profile tn
     left join passages p on p.id = q.passage_id and p.deleted_at is null
     left join users u on u.id = q.created_by
     where q.id = p_id
-      and q.tenant_id = p_tenant_id
       and q.deleted_at is null;
 end;
 $$;
@@ -5220,7 +5161,7 @@ $$;
 -- when another question with the same passage is in such a test.
 do $$ begin perform app_drop_routine('fn_question_in_checked_test'); end $$;
 
-create function fn_question_in_checked_test(p_tenant_id uuid, p_id uuid)
+create function fn_question_in_checked_test(p_id uuid)
 returns boolean
 language sql
 stable
@@ -5233,9 +5174,8 @@ as $$
                or tq.question_id in (
                    select other.id
                    from questions mine
-                   join questions other on other.passage_id = mine.passage_id and other.tenant_id = p_tenant_id
-                   where mine.id = p_id and mine.tenant_id = p_tenant_id))
-          and tq.tenant_id = p_tenant_id
+                   join questions other on other.passage_id = mine.passage_id
+                   where mine.id = p_id))
           and t.deleted_at is null
           and t.review_status in ('submitted', 'approved')
           and fn_test_effective_status(t.status, t.opens_at, t.closes_at) not in ('closed', 'archived'))
@@ -5281,7 +5221,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_question_list'); end $$;
 
 create function fn_question_list(
-    p_tenant_id uuid,
     p_family text,
     p_subject text,
     p_topic text,
@@ -5351,9 +5290,8 @@ begin
     from questions q
     join subjects s on s.id = q.subject_id
     join topics t on t.id = q.topic_id
-    join tenants tn on tn.id = q.tenant_id
-    where q.tenant_id = p_tenant_id
-      and q.deleted_at is null
+    cross join platform_profile tn
+    where q.deleted_at is null
       and (p_family is null or q.family = p_family)
       and (p_subject is null or lower(s.name) = lower(p_subject))
       and (p_topic is null or lower(t.name) = lower(p_topic))
@@ -5376,15 +5314,14 @@ $$;
 -- change. Unknown ids and ids of other institutes are ignored.
 do $$ begin perform app_drop_routine('fn_question_subject_ids'); end $$;
 
-create function fn_question_subject_ids(p_tenant_id uuid, p_ids uuid[])
+create function fn_question_subject_ids(p_ids uuid[])
 returns setof uuid
 language sql
 stable
 as $$
     select distinct q.subject_id
     from questions q
-    where q.tenant_id = p_tenant_id
-      and q.deleted_at is null
+    where q.deleted_at is null
       and q.id = any (coalesce(p_ids, array[]::uuid[]))
 $$;
 
@@ -5406,7 +5343,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_question_update'); end $$;
 
 create function fn_question_update(
-    p_tenant_id uuid,
     p_id uuid,
     p_user_id uuid,
     p_subject_id uuid,
@@ -5441,7 +5377,7 @@ declare
 begin
     select q.passage_id into v_passage_id
     from questions q
-    where q.id = p_id and q.tenant_id = p_tenant_id and q.deleted_at is null
+    where q.id = p_id and q.deleted_at is null
     for update;
 
     if not found then
@@ -5451,8 +5387,8 @@ begin
     if p_type = 'passage' then
         if v_passage_id is null then
             v_passage_id := p_new_passage_id;
-            insert into passages (id, tenant_id, title, body_html, created_by, updated_by)
-            values (v_passage_id, p_tenant_id, coalesce(p_passage_title, ''), coalesce(p_passage_body_html, ''), p_user_id, p_user_id);
+            insert into passages (id, title, body_html, created_by, updated_by)
+            values (v_passage_id, coalesce(p_passage_title, ''), coalesce(p_passage_body_html, ''), p_user_id, p_user_id);
         else
             update passages p
             set title = coalesce(p_passage_title, ''), body_html = coalesce(p_passage_body_html, ''), updated_by = p_user_id
@@ -5503,8 +5439,8 @@ begin
            or o.option_key not in (select x.key
                                    from jsonb_to_recordset(coalesce(p_options, '[]'::jsonb)) as x(key text, html text, correct boolean)));
 
-    insert into question_options (tenant_id, question_id, option_key, body_html, is_correct, display_order)
-    select p_tenant_id, p_id, x.key, coalesce(x.html, ''), coalesce(x.correct, false), x.ord::smallint
+    insert into question_options (question_id, option_key, body_html, is_correct, display_order)
+    select p_id, x.key, coalesce(x.html, ''), coalesce(x.correct, false), x.ord::smallint
     from jsonb_to_recordset(coalesce(p_options, '[]'::jsonb)) as x(key text, html text, correct boolean, ord integer)
     where p_type <> 'numerical'
       and not exists (select 1 from question_options o where o.question_id = p_id and o.option_key = x.key);
@@ -5536,7 +5472,7 @@ $$;
 -- on a first start.
 do $$ begin perform app_drop_routine('fn_question_usage'); end $$;
 
-create function fn_question_usage(p_tenant_id uuid, p_id uuid)
+create function fn_question_usage(p_id uuid)
 returns table (used_in_tests integer, is_locked boolean)
 language plpgsql
 stable
@@ -5546,7 +5482,6 @@ begin
     select fn_question_used_in_tests(q.id), fn_question_is_locked(q.id)
     from questions q
     where q.id = p_id
-      and q.tenant_id = p_tenant_id
       and q.deleted_at is null;
 end;
 $$;
@@ -5594,7 +5529,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_questions_correct_key'); end $$;
 
 create function fn_questions_correct_key(
-    p_tenant_id uuid,
     p_question_id uuid,
     p_user_id uuid,
     p_correct_keys text[],
@@ -5628,7 +5562,7 @@ begin
     select q.type, q.numeric_answer, q.numeric_tolerance, q.alternate_answers, q.marks_to_all
     into v_type, v_old_numeric, v_old_tolerance, v_old_alternates, v_old_to_all
     from questions q
-    where q.id = p_question_id and q.tenant_id = p_tenant_id and q.deleted_at is null
+    where q.id = p_question_id and q.deleted_at is null
     for update;
 
     if not found then
@@ -5720,15 +5654,14 @@ begin
     select count(*)::integer
     into v_count
     from attempts a
-    where a.tenant_id = p_tenant_id
-      and a.status = 'submitted'
+    where a.status = 'submitted'
       and exists (select 1 from test_questions tq where tq.test_id = a.test_id and tq.question_id = p_question_id);
 
-    insert into question_key_corrections (tenant_id, question_id, corrected_by, reason, old_correct_keys, new_correct_keys,
+    insert into question_key_corrections (question_id, corrected_by, reason, old_correct_keys, new_correct_keys,
                                           old_numeric_answer, new_numeric_answer, old_numeric_tolerance,
                                           new_numeric_tolerance, attempts_to_rescore, created_at,
                                           old_alternate_answers, new_alternate_answers, old_marks_to_all, new_marks_to_all)
-    values (p_tenant_id, p_question_id, p_user_id, btrim(p_reason), v_old_keys, v_new_keys,
+    values (p_question_id, p_user_id, btrim(p_reason), v_old_keys, v_new_keys,
             v_old_numeric, case when v_type = 'numerical' then v_new_numeric end, v_old_tolerance,
             case when v_type = 'numerical' then v_new_tolerance end, v_count, p_now,
             v_old_alternates, v_new_alternates, v_old_to_all, v_new_to_all)
@@ -5745,7 +5678,7 @@ $$;
 -- attempt failed and was released (outcome "retry"). False for an event that is being handled or was handled.
 do $$ begin perform app_drop_routine('fn_razorpay_events_claim'); end $$;
 
-create function fn_razorpay_events_claim(p_tenant_id uuid, p_event_id text, p_event text)
+create function fn_razorpay_events_claim(p_event_id text, p_event text)
 returns boolean
 language plpgsql
 as $$
@@ -5753,9 +5686,9 @@ as $$
 declare
     v_claimed integer;
 begin
-    insert into razorpay_events as e (tenant_id, event_id, event)
-    values (p_tenant_id, p_event_id, p_event)
-    on conflict (tenant_id, event_id) do update set outcome = 'received', received_at = now()
+    insert into razorpay_events as e (event_id, event)
+    values (p_event_id, p_event)
+    on conflict (event_id) do update set outcome = 'received', received_at = now()
     where e.outcome = 'retry';
 
     get diagnostics v_claimed = row_count;
@@ -5769,11 +5702,11 @@ $$;
 -- Writes down what was done with a webhook event (handled, ignored, unknown_payment, failed ...).
 do $$ begin perform app_drop_routine('fn_razorpay_events_finish'); end $$;
 
-create function fn_razorpay_events_finish(p_tenant_id uuid, p_event_id text, p_outcome text)
+create function fn_razorpay_events_finish(p_event_id text, p_outcome text)
 returns void
 language sql
 as $$
-    update razorpay_events e set outcome = left(p_outcome, 60) where e.tenant_id = p_tenant_id and e.event_id = p_event_id
+    update razorpay_events e set outcome = left(p_outcome, 60) where e.event_id = p_event_id
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -5783,11 +5716,11 @@ $$;
 -- not finished can be released.
 do $$ begin perform app_drop_routine('fn_razorpay_events_release'); end $$;
 
-create function fn_razorpay_events_release(p_tenant_id uuid, p_event_id text)
+create function fn_razorpay_events_release(p_event_id text)
 returns void
 language sql
 as $$
-    update razorpay_events e set outcome = 'retry' where e.tenant_id = p_tenant_id and e.event_id = p_event_id and e.outcome = 'received'
+    update razorpay_events e set outcome = 'retry' where e.event_id = p_event_id and e.outcome = 'received'
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -5797,7 +5730,7 @@ $$;
 -- the document must be theirs. No row when it is not found.
 do $$ begin perform app_drop_routine('fn_receipts_get'); end $$;
 
-create function fn_receipts_get(p_tenant_id uuid, p_id uuid, p_student_id uuid)
+create function fn_receipts_get(p_id uuid, p_student_id uuid)
 returns table (
     id uuid,
     payment_id uuid,
@@ -5836,8 +5769,7 @@ begin
            (select x.number from receipts x where x.id = r.related_receipt_id)
     from receipts r
     join payments p on p.id = r.payment_id
-    where r.tenant_id = p_tenant_id
-      and r.id = p_id
+    where r.id = p_id
       and (p_student_id is null or r.student_id = p_student_id);
 end;
 $$;
@@ -5850,7 +5782,7 @@ $$;
 -- the caller takes them off the invoices. Months are by the day the document was issued (India time).
 do $$ begin perform app_drop_routine('fn_receipts_gst_summary'); end $$;
 
-create function fn_receipts_gst_summary(p_tenant_id uuid, p_from date, p_to date)
+create function fn_receipts_gst_summary(p_from date, p_to date)
 returns table (
     month text,
     doc_type text,
@@ -5866,7 +5798,7 @@ as $$
     select to_char(r.issued_on, 'YYYY-MM'), r.doc_type, count(*)::integer,
            sum(r.taxable), sum(r.cgst), sum(r.sgst), sum(r.igst), sum(r.total)
     from receipts r
-    where r.tenant_id = p_tenant_id and r.issued_on between p_from and p_to
+    where r.issued_on between p_from and p_to
     group by 1, 2
     order by 1, 2
 $$;
@@ -5886,14 +5818,14 @@ $$;
 -- The counter row is locked until the end of the transaction, so a failed payment never leaves a hole.
 do $$ begin perform app_drop_routine('fn_receipts_issue'); end $$;
 
-create function fn_receipts_issue(p_tenant_id uuid, p_payment_id uuid)
+create function fn_receipts_issue(p_payment_id uuid)
 returns table (receipt_id uuid, receipt_number text)
 language plpgsql
 as $$
 #variable_conflict use_column
 declare
     v_pay payments%rowtype;
-    v_t tenants%rowtype;
+    v_t platform_profile%rowtype;
     v_student_name text;
     v_student_state char(2);
     v_doc text;
@@ -5910,7 +5842,7 @@ declare
     v_id uuid := gen_random_uuid();
     v_number text;
 begin
-    select * into v_pay from payments p where p.id = p_payment_id and p.tenant_id = p_tenant_id;
+    select * into v_pay from payments p where p.id = p_payment_id;
     if not found or v_pay.status not in ('paid', 'refunded') then
         return;
     end if;
@@ -5922,7 +5854,7 @@ begin
         return;
     end if;
 
-    select * into v_t from tenants t where t.id = p_tenant_id;
+    select * into v_t from platform_profile;
     select u.full_name, sp.state_code into v_student_name, v_student_state
     from users u left join student_profiles sp on sp.user_id = u.id
     where u.id = v_pay.student_id;
@@ -5952,21 +5884,21 @@ begin
 
     v_fy := extract(year from v_pay.paid_on)::integer - case when extract(month from v_pay.paid_on) < 4 then 1 else 0 end;
 
-    insert into receipt_counters (tenant_id, doc_type, fy, last_seq)
-    values (p_tenant_id, v_doc, v_fy, 0)
-    on conflict (tenant_id, doc_type, fy) do nothing;
+    insert into receipt_counters (doc_type, fy, last_seq)
+    values (v_doc, v_fy, 0)
+    on conflict (doc_type, fy) do nothing;
 
     update receipt_counters c
     set last_seq = c.last_seq + 1
-    where c.tenant_id = p_tenant_id and c.doc_type = v_doc and c.fy = v_fy
+    where c.doc_type = v_doc and c.fy = v_fy
     returning c.last_seq into v_seq;
 
     v_number := v_prefix || '/' || lpad((v_fy % 100)::text, 2, '0') || lpad(((v_fy + 1) % 100)::text, 2, '0') || '/' || lpad(v_seq::text, 6, '0');
 
-    insert into receipts (id, tenant_id, payment_id, doc_type, number, fy, seq, issued_on, student_id, student_name, description,
+    insert into receipts (id, payment_id, doc_type, number, fy, seq, issued_on, student_id, student_name, description,
                           total, taxable, gst_rate, cgst, sgst, igst, place_of_supply,
                           seller_name, seller_gstin, seller_address, seller_state_code, sac_code)
-    values (v_id, p_tenant_id, p_payment_id, v_doc, v_number, v_fy, v_seq, v_pay.paid_on, v_pay.student_id, v_student_name, v_desc,
+    values (v_id, p_payment_id, v_doc, v_number, v_fy, v_seq, v_pay.paid_on, v_pay.student_id, v_student_name, v_desc,
             v_pay.amount, v_taxable, v_rate, v_half, v_half, v_igst, v_place,
             v_t.legal_name,
             case when v_t.gst_registered then v_t.gstin end,
@@ -5986,7 +5918,7 @@ $$;
 -- the student saw: the review turns them back through the paper seed.
 do $$ begin perform app_drop_routine('fn_results_attempt_questions'); end $$;
 
-create function fn_results_attempt_questions(p_tenant_id uuid, p_attempt_id uuid)
+create function fn_results_attempt_questions(p_attempt_id uuid)
 returns table (
     question_id uuid,
     section_id uuid,
@@ -6004,8 +5936,7 @@ begin
     return query
     select q.question_id, q.section_id, q.outcome, q.marks, q.counted, q.time_seconds, q.selected_keys, q.numeric_text
     from attempt_question_results q
-    where q.tenant_id = p_tenant_id
-      and q.attempt_id = p_attempt_id
+    where q.attempt_id = p_attempt_id
     order by q.question_id;
 end;
 $$;
@@ -6016,7 +5947,7 @@ $$;
 -- The saved score of each section of one attempt, in the order of the test. Names come from the test as it is now.
 do $$ begin perform app_drop_routine('fn_results_attempt_sections'); end $$;
 
-create function fn_results_attempt_sections(p_tenant_id uuid, p_attempt_id uuid)
+create function fn_results_attempt_sections(p_attempt_id uuid)
 returns table (
     section_id uuid,
     name text,
@@ -6046,8 +5977,7 @@ begin
            s.time_seconds
     from attempt_section_results s
     join test_sections ts on ts.id = s.section_id
-    where s.tenant_id = p_tenant_id
-      and s.attempt_id = p_attempt_id
+    where s.attempt_id = p_attempt_id
     order by ts.display_order, s.section_id;
 end;
 $$;
@@ -6062,7 +5992,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_results_board_rows'); end $$;
 
 create function fn_results_board_rows(
-    p_tenant_id uuid,
     p_test_id uuid,
     p_student_id uuid,
     p_scope text,
@@ -6088,13 +6017,13 @@ declare
 begin
     select r.attempt_id into v_attempt_id
     from attempt_results r
-    where r.tenant_id = p_tenant_id and r.test_id = p_test_id and r.student_id = p_student_id and r.is_ranked;
+    where r.test_id = p_test_id and r.student_id = p_student_id and r.is_ranked;
 
     if v_attempt_id is null then
         return;
     end if;
 
-    select pos.code, pos.rank into v_code, v_rank from fn_results_position(p_tenant_id, v_attempt_id, p_scope) pos;
+    select pos.code, pos.rank into v_code, v_rank from fn_results_position(v_attempt_id, p_scope) pos;
     if v_code <> 'ok' then
         return;
     end if;
@@ -6105,11 +6034,10 @@ begin
     with scoped as (
         select r.attempt_id, r.student_id, r.score, r.time_taken_seconds, r.submitted_at
         from attempt_results r
-        where r.tenant_id = p_tenant_id
-          and r.test_id = p_test_id
+        where r.test_id = p_test_id
           and r.is_ranked
           and (p_scope = 'all-india'
-               or r.student_id in (select s.student_id from fn_results_scope_students(p_tenant_id, p_student_id, p_scope) s))
+               or r.student_id in (select s.student_id from fn_results_scope_students(p_student_id, p_scope) s))
     ),
     top_rows as (
         select x.*, (row_number() over (order by x.score desc, x.time_taken_seconds, x.submitted_at, x.attempt_id))::integer as place
@@ -6150,7 +6078,7 @@ $$;
 -- code is ok, not_found (no such test), no_result (the student has no scored first attempt), no_city or no_batch.
 do $$ begin perform app_drop_routine('fn_results_board_summary'); end $$;
 
-create function fn_results_board_summary(p_tenant_id uuid, p_test_id uuid, p_student_id uuid, p_scope text)
+create function fn_results_board_summary(p_test_id uuid, p_student_id uuid, p_scope text)
 returns table (
     code text,
     test_name text,
@@ -6180,7 +6108,7 @@ begin
     from tests t
     join exams e on e.id = t.exam_id
     left join test_series s on s.id = t.series_id
-    where t.id = p_test_id and t.tenant_id = p_tenant_id and t.deleted_at is null;
+    where t.id = p_test_id and t.deleted_at is null;
 
     if not found then
         return query select 'not_found'::text, ''::text, ''::text, false, 0, 0, 0::numeric, 0::numeric, 0::numeric;
@@ -6189,14 +6117,14 @@ begin
 
     select * into v_result
     from attempt_results r
-    where r.tenant_id = p_tenant_id and r.test_id = p_test_id and r.student_id = p_student_id and r.is_ranked;
+    where r.test_id = p_test_id and r.student_id = p_student_id and r.is_ranked;
 
     if not found then
         return query select 'no_result'::text, v_name, v_label, v_visible, 0, 0, 0::numeric, 0::numeric, 0::numeric;
         return;
     end if;
 
-    select * into v_pos from fn_results_position(p_tenant_id, v_result.attempt_id, p_scope);
+    select * into v_pos from fn_results_position(v_result.attempt_id, p_scope);
 
     return query select v_pos.code, v_name, v_label, v_visible, v_pos.rank, v_pos.total,
                         v_result.score, v_result.max_score, v_pos.percentile;
@@ -6209,7 +6137,7 @@ $$;
 -- The bookmarks a student has among the questions of one test, so the review can show which are saved.
 do $$ begin perform app_drop_routine('fn_results_bookmark_ids'); end $$;
 
-create function fn_results_bookmark_ids(p_tenant_id uuid, p_student_id uuid, p_test_id uuid)
+create function fn_results_bookmark_ids(p_student_id uuid, p_test_id uuid)
 returns table (question_id uuid, bookmark_id uuid)
 language plpgsql
 stable
@@ -6219,8 +6147,7 @@ begin
     return query
     select b.question_id, b.id
     from bookmarks b
-    where b.tenant_id = p_tenant_id
-      and b.student_id = p_student_id
+    where b.student_id = p_student_id
       and b.deleted_at is null
       and exists (select 1 from test_questions tq where tq.test_id = p_test_id and tq.question_id = b.question_id)
     order by b.question_id;
@@ -6240,7 +6167,7 @@ $$;
 -- max_attempt_questions is the limit of "answer any N" for the section, or null.
 do $$ begin perform app_drop_routine('fn_results_key'); end $$;
 
-create function fn_results_key(p_tenant_id uuid, p_test_id uuid)
+create function fn_results_key(p_test_id uuid)
 returns table (
     section_id uuid,
     section_order integer,
@@ -6291,7 +6218,7 @@ begin
                      where o.question_id = q.id), '[]'::jsonb),
            q.alternate_answers,
            q.marks_to_all
-    from fn_attempts_marking(p_tenant_id, p_test_id) m
+    from fn_attempts_marking(p_test_id) m
     join questions q on q.id = m.question_id
     join test_sections ts on ts.id = m.section_id
     join subjects su on su.id = q.subject_id
@@ -6314,7 +6241,7 @@ $$;
 -- code is ok, no_result (the attempt has no score), no_city or no_batch (the scope has no students to compare).
 do $$ begin perform app_drop_routine('fn_results_position'); end $$;
 
-create function fn_results_position(p_tenant_id uuid, p_attempt_id uuid, p_scope text)
+create function fn_results_position(p_attempt_id uuid, p_scope text)
 returns table (code text, rank integer, total integer, percentile numeric)
 language plpgsql
 stable
@@ -6328,14 +6255,14 @@ declare
 begin
     select * into v_a
     from attempt_results r
-    where r.attempt_id = p_attempt_id and r.tenant_id = p_tenant_id;
+    where r.attempt_id = p_attempt_id;
 
     if not found then
         return query select 'no_result'::text, 0, 0, 0::numeric;
         return;
     end if;
 
-    if p_scope <> 'all-india' and not exists (select 1 from fn_results_scope_students(p_tenant_id, v_a.student_id, p_scope)) then
+    if p_scope <> 'all-india' and not exists (select 1 from fn_results_scope_students(v_a.student_id, p_scope)) then
         return query select (case when p_scope = 'my-city' then 'no_city' else 'no_batch' end)::text, 0, 0, 0::numeric;
         return;
     end if;
@@ -6348,12 +6275,11 @@ begin
            count(*) filter (where r.score <= v_a.score)
     into v_ahead, v_others, v_not_ahead
     from attempt_results r
-    where r.tenant_id = p_tenant_id
-      and r.test_id = v_a.test_id
+    where r.test_id = v_a.test_id
       and r.is_ranked
       and r.attempt_id <> p_attempt_id
       and (p_scope = 'all-india'
-           or r.student_id in (select s.student_id from fn_results_scope_students(p_tenant_id, v_a.student_id, p_scope) s));
+           or r.student_id in (select s.student_id from fn_results_scope_students(v_a.student_id, p_scope) s));
 
     return query select 'ok'::text,
                         v_ahead + 1,
@@ -6369,7 +6295,7 @@ $$;
 -- question (p_question_id), or both limits at once. Oldest test first, so a long run fixes the earliest results first.
 do $$ begin perform app_drop_routine('fn_results_rescore_targets'); end $$;
 
-create function fn_results_rescore_targets(p_tenant_id uuid, p_test_id uuid, p_question_id uuid)
+create function fn_results_rescore_targets(p_test_id uuid, p_question_id uuid)
 returns table (attempt_id uuid, test_id uuid)
 language plpgsql
 stable
@@ -6379,8 +6305,7 @@ begin
     return query
     select a.id, a.test_id
     from attempts a
-    where a.tenant_id = p_tenant_id
-      and a.status = 'submitted'
+    where a.status = 'submitted'
       and (p_test_id is null or a.test_id = p_test_id)
       and (p_question_id is null
            or exists (select 1 from test_questions tq where tq.test_id = a.test_id and tq.question_id = p_question_id))
@@ -6396,7 +6321,7 @@ $$;
 -- [{"key":"A","html":"...","correct":true}] in the author's order.
 do $$ begin perform app_drop_routine('fn_results_review'); end $$;
 
-create function fn_results_review(p_tenant_id uuid, p_test_id uuid)
+create function fn_results_review(p_test_id uuid)
 returns table (
     section_id uuid,
     section_order integer,
@@ -6455,7 +6380,7 @@ begin
                      where o.question_id = q.id), '[]'::jsonb),
            q.alternate_answers,
            q.marks_to_all
-    from fn_attempts_marking(p_tenant_id, p_test_id) m
+    from fn_attempts_marking(p_test_id) m
     join questions q on q.id = m.question_id
     join subjects su on su.id = q.subject_id
     join topics tp on tp.id = q.topic_id
@@ -6482,7 +6407,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_results_save'); end $$;
 
 create function fn_results_save(
-    p_tenant_id uuid,
     p_attempt_id uuid,
     p_summary jsonb,
     p_sections jsonb,
@@ -6499,7 +6423,7 @@ declare
 begin
     select * into v_attempt
     from attempts a
-    where a.id = p_attempt_id and a.tenant_id = p_tenant_id
+    where a.id = p_attempt_id
     for update;
 
     if not found then
@@ -6522,10 +6446,10 @@ begin
     v_time := greatest(0, extract(epoch from (v_attempt.submitted_at - v_attempt.started_at))::integer);
 
     insert into attempt_results as r (
-        attempt_id, tenant_id, test_id, student_id, attempt_no, is_ranked, score, max_score, marks_gained,
+        attempt_id, test_id, student_id, attempt_no, is_ranked, score, max_score, marks_gained,
         marks_lost, total_questions, attempted, correct, partial, wrong, skipped, accuracy, time_taken_seconds,
         submitted_at, scored_at)
-    select p_attempt_id, p_tenant_id, v_attempt.test_id, v_attempt.student_id, v_attempt.attempt_no, v_ranked,
+    select p_attempt_id, v_attempt.test_id, v_attempt.student_id, v_attempt.attempt_no, v_ranked,
            s.score, s."maxScore", s."marksGained", s."marksLost", s."totalQuestions", s.attempted, s.correct,
            s.partial, s.wrong, s.skipped, s.accuracy, v_time, v_attempt.submitted_at, p_now
     from jsonb_to_record(p_summary) as s(score numeric, "maxScore" numeric, "marksGained" numeric,
@@ -6549,17 +6473,17 @@ begin
             rescored_at = p_now;
 
     delete from attempt_section_results where attempt_id = p_attempt_id;
-    insert into attempt_section_results (attempt_id, section_id, tenant_id, score, max_score, correct, partial,
+    insert into attempt_section_results (attempt_id, section_id, score, max_score, correct, partial,
                                          wrong, skipped, time_seconds)
-    select p_attempt_id, x."sectionId", p_tenant_id, x.score, x."maxScore", x.correct, x.partial, x.wrong,
+    select p_attempt_id, x."sectionId", x.score, x."maxScore", x.correct, x.partial, x.wrong,
            x.skipped, x."timeSeconds"
     from jsonb_to_recordset(p_sections) as x("sectionId" uuid, score numeric, "maxScore" numeric, correct integer,
                                              partial integer, wrong integer, skipped integer, "timeSeconds" integer);
 
     delete from attempt_question_results where attempt_id = p_attempt_id;
-    insert into attempt_question_results (attempt_id, question_id, tenant_id, test_id, section_id, outcome, marks,
+    insert into attempt_question_results (attempt_id, question_id, test_id, section_id, outcome, marks,
                                           counted, time_seconds, selected_keys, numeric_text)
-    select p_attempt_id, x."questionId", p_tenant_id, v_attempt.test_id, x."sectionId", x.outcome, x.marks,
+    select p_attempt_id, x."questionId", v_attempt.test_id, x."sectionId", x.outcome, x.marks,
            coalesce(x.counted, true), coalesce(x."timeSeconds", 0), coalesce(x."selectedKeys", '{}'),
            coalesce(x."numericText", '')
     from jsonb_to_recordset(p_questions) as x("questionId" uuid, "sectionId" uuid, outcome text, marks numeric,
@@ -6578,7 +6502,7 @@ $$;
 --   my-batch  students who share a batch with this student (Module 6; none until then)
 do $$ begin perform app_drop_routine('fn_results_scope_students'); end $$;
 
-create function fn_results_scope_students(p_tenant_id uuid, p_student_id uuid, p_scope text)
+create function fn_results_scope_students(p_student_id uuid, p_scope text)
 returns table (student_id uuid)
 language plpgsql
 stable
@@ -6591,7 +6515,7 @@ begin
         select nullif(lower(btrim(sp.city)), '')
         into v_city
         from student_profiles sp
-        where sp.user_id = p_student_id and sp.tenant_id = p_tenant_id;
+        where sp.user_id = p_student_id;
 
         if v_city is null then
             return;
@@ -6600,12 +6524,11 @@ begin
         return query
         select sp.user_id
         from student_profiles sp
-        where sp.tenant_id = p_tenant_id
-          and sp.city is not null
+        where sp.city is not null
           and lower(btrim(sp.city)) = v_city;
     elsif p_scope = 'my-batch' then
         return query
-        select m.student_id from fn_batch_mates(p_tenant_id, p_student_id) m;
+        select m.student_id from fn_batch_mates(p_student_id) m;
     end if;
 end;
 $$;
@@ -6616,7 +6539,7 @@ $$;
 -- The average score of every student who took the test, for each section. Only the first attempt of each student counts.
 do $$ begin perform app_drop_routine('fn_results_section_averages'); end $$;
 
-create function fn_results_section_averages(p_tenant_id uuid, p_test_id uuid)
+create function fn_results_section_averages(p_test_id uuid)
 returns table (section_id uuid, average numeric)
 language plpgsql
 stable
@@ -6627,8 +6550,7 @@ begin
     select sr.section_id, round(avg(sr.score), 2)
     from attempt_section_results sr
     join attempt_results r on r.attempt_id = sr.attempt_id
-    where r.tenant_id = p_tenant_id
-      and r.test_id = p_test_id
+    where r.test_id = p_test_id
       and r.is_ranked
     group by sr.section_id;
 end;
@@ -6643,7 +6565,7 @@ $$;
 -- that has not been scored yet.
 do $$ begin perform app_drop_routine('fn_results_summary'); end $$;
 
-create function fn_results_summary(p_tenant_id uuid, p_attempt_id uuid, p_student_id uuid)
+create function fn_results_summary(p_attempt_id uuid, p_student_id uuid)
 returns table (
     attempt_id uuid,
     test_id uuid,
@@ -6726,7 +6648,6 @@ begin
     left join test_series s on s.id = t.series_id
     left join attempt_results r on r.attempt_id = a.id
     where a.id = p_attempt_id
-      and a.tenant_id = p_tenant_id
       and (p_student_id is null or a.student_id = p_student_id);
 end;
 $$;
@@ -6736,18 +6657,18 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Submitted attempts of the last three days that have no score yet. The scoring runs right after a submit, so
 -- anything still unscored after 30 seconds was missed (the server stopped, the scoring failed). The sweep scores
--- these. Older ones are scored when a student opens the result. Looks across institutes.
+-- these. Older ones are scored when a student opens the result.
 do $$ begin perform app_drop_routine('fn_results_unscored'); end $$;
 
 create function fn_results_unscored(p_now timestamptz, p_limit integer)
-returns table (tenant_id uuid, attempt_id uuid)
+returns table (platform_id uuid, attempt_id uuid)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select a.tenant_id, a.id
+    select (select g.id from platform_profile g), a.id
     from attempts a
     where a.status = 'submitted'
       and a.submitted_at >= p_now - interval '3 days'
@@ -6789,11 +6710,11 @@ $$;
 --   p_admin_id  the institute's admin: the one who "did" it all
 --   p_today     today in India. Every date is counted from it, so the data is "current" whenever it is made.
 -- Returns one row. code is 'ok', 'already_seeded' (the institute already has a batch, so nothing was touched), 'no_staff' (no counsellor
--- and no admin to look after the leads) or 'email_taken' (a demo address belongs to another institute; nothing was made).
+-- and no admin to look after the leads) or 'email_taken' (a demo address is in use already; nothing was made).
 -- Never called in Production: the SeedService only calls it when Seed:DemoData is on.
 do $$ begin perform app_drop_routine('fn_seed_demo_data'); end $$;
 
-create function fn_seed_demo_data(p_tenant_id uuid, p_admin_id uuid, p_today date)
+create function fn_seed_demo_data(p_admin_id uuid, p_today date)
 returns table (code text, students integer, batches integer, leads integer, payments integer, tests integer)
 language plpgsql
 as $$
@@ -6830,23 +6751,23 @@ declare
     v_test uuid := gen_random_uuid();
     v_row record;
 begin
-    perform pg_advisory_xact_lock(hashtextextended('seed-demo-' || p_tenant_id::text, 0));
+    perform pg_advisory_xact_lock(hashtextextended('seed-demo', 0));
 
-    if exists (select 1 from batches b where b.tenant_id = p_tenant_id and b.deleted_at is null) then
+    if exists (select 1 from batches b where b.deleted_at is null) then
         return query select 'already_seeded'::text, 0, 0, 0, 0, 0;
         return;
     end if;
 
     select u.id, u.full_name into v_counsellor, v_counsellor_name
     from users u
-    where u.tenant_id = p_tenant_id and u.role = 'Counsellor' and u.deleted_at is null
+    where u.role = 'Counsellor' and u.deleted_at is null
     order by u.created_at, u.id
     limit 1;
 
     if v_counsellor is null then
         -- Without a counsellor the admin looks after the leads.
         select u.id, u.full_name into v_counsellor, v_counsellor_name
-        from users u where u.id = p_admin_id and u.tenant_id = p_tenant_id and u.deleted_at is null;
+        from users u where u.id = p_admin_id and u.deleted_at is null;
     end if;
 
     if v_counsellor is null then
@@ -6854,15 +6775,14 @@ begin
         return;
     end if;
 
-    -- Everything from here on is undone if one of the demo addresses already belongs to another institute (an address is one
-    -- person's login in one institute only).
+    -- Everything from here on is undone if one of the demo addresses is in use already (an address is one
+    -- person's login).
     begin
     -- ------------------------------------------------------------ Students (their addresses only work with the development login)
     for v_i in 1..10 loop
         v_id := gen_random_uuid();
         v_phone := '98' || lpad((50000000 + v_i * 1111)::text, 8, '0');
-        perform fn_students_create(
-            p_tenant_id, v_id,
+        perform fn_students_create(v_id,
             'demo.student' || (v_i + 2) || '@example.com', 'demo.student' || (v_i + 2) || '@example.com',
             v_names[v_i], v_phone, v_cities[v_i]);
         v_ids := v_ids || v_id;
@@ -6871,7 +6791,7 @@ begin
 
     select coalesce(array_agg(u.id order by u.email_key), array[]::uuid[]) into v_demo
     from users u
-    where u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null
+    where u.role = 'Student' and u.deleted_at is null
       and u.email_key in ('demo.student1@example.com', 'demo.student2@example.com');
 
     v_jee := v_demo || v_ids[1:5];
@@ -6879,60 +6799,60 @@ begin
     v_ssc := v_ids[9:10];
 
     -- ------------------------------------------------------------ Test series (published) and a coupon
-    perform fn_series_create(p_tenant_id, p_admin_id, v_jee_series, 'jee-main', 'jee-main-2028', 'JEE Main 2028 Test Series',
+    perform fn_series_create(p_admin_id, v_jee_series, 'jee-main', 'jee-main-2028', 'JEE Main 2028 Test Series',
         'Practice like the real thing', '<p>Full-length mock tests with an all-India rank and percentile.</p>',
         array['25 full-length tests', 'Rank and percentile', 'Detailed solutions'], 2999, 4999, 12, 2);
-    perform fn_series_update(p_tenant_id, p_admin_id, v_jee_series, 'JEE Main 2028 Test Series', null, 'published', null, null);
+    perform fn_series_update(p_admin_id, v_jee_series, 'JEE Main 2028 Test Series', null, 'published', null, null);
 
-    perform fn_series_create(p_tenant_id, p_admin_id, v_neet_series, 'neet-ug', 'neet-ug-2027', 'NEET UG 2027 Test Series',
+    perform fn_series_create(p_admin_id, v_neet_series, 'neet-ug', 'neet-ug-2027', 'NEET UG 2027 Test Series',
         'Biology first', '<p>Chapter tests and full mocks in the NEET pattern.</p>',
         array['20 full-length tests', 'Chapter-wise tests', 'Rank and percentile'], 2499, 3999, 12, 1);
-    perform fn_series_update(p_tenant_id, p_admin_id, v_neet_series, 'NEET UG 2027 Test Series', null, 'published', null, null);
+    perform fn_series_update(p_admin_id, v_neet_series, 'NEET UG 2027 Test Series', null, 'published', null, null);
 
-    perform fn_coupons_create(p_tenant_id, p_admin_id, gen_random_uuid(), v_jee_series, 'WELCOME10', 'percent', 10,
+    perform fn_coupons_create(p_admin_id, gen_random_uuid(), v_jee_series, 'WELCOME10', 'percent', 10,
         (p_today + 60)::timestamp at time zone 'Asia/Kolkata', 100);
 
     -- ------------------------------------------------------------ Batches and who is in them
-    perform fn_batches_create(p_tenant_id, v_jee_batch, p_admin_id, 'JEE Main 2028 - Morning', 'jee',
+    perform fn_batches_create(v_jee_batch, p_admin_id, 'JEE Main 2028 - Morning', 'jee',
         'Mon to Sat, 7:00 am to 12:00 pm', 'Rajesh Kulkarni', 60, 120000, p_today - 60, array[v_jee_series]);
-    perform fn_batches_create(p_tenant_id, v_neet_batch, p_admin_id, 'NEET 2027 - Evening', 'neet',
+    perform fn_batches_create(v_neet_batch, p_admin_id, 'NEET 2027 - Evening', 'neet',
         'Mon to Sat, 4:00 pm to 8:00 pm', 'Meera Nair', 40, 150000, p_today - 45, array[v_neet_series]);
-    perform fn_batches_create(p_tenant_id, v_ssc_batch, p_admin_id, 'SSC CGL Foundation', 'ssc',
+    perform fn_batches_create(v_ssc_batch, p_admin_id, 'SSC CGL Foundation', 'ssc',
         'Saturday and Sunday, 10:00 am to 2:00 pm', 'Anil Verma', 80, 24000, p_today + 14, array[]::uuid[]);
 
-    perform fn_batches_add_students(p_tenant_id, p_admin_id, v_jee_batch, v_jee);
-    perform fn_batches_add_students(p_tenant_id, p_admin_id, v_neet_batch, v_neet);
-    perform fn_batches_add_students(p_tenant_id, p_admin_id, v_ssc_batch, v_ssc);
+    perform fn_batches_add_students(p_admin_id, v_jee_batch, v_jee);
+    perform fn_batches_add_students(p_admin_id, v_neet_batch, v_neet);
+    perform fn_batches_add_students(p_admin_id, v_ssc_batch, v_ssc);
 
     -- ------------------------------------------------------------ Fees: a plan for each student, then the money that came in
     -- JEE: 120000 in three parts of 40000, due 50 days ago, 5 days ago and in 25 days.
     foreach v_id in array v_jee loop
         v_plan := gen_random_uuid();
-        insert into fee_plans (id, tenant_id, student_id, batch_id, course_fee, total_fee)
-        values (v_plan, p_tenant_id, v_id, v_jee_batch, 120000, 120000);
-        insert into fee_instalments (tenant_id, plan_id, no, amount, due_on, paid_amount) values
-            (p_tenant_id, v_plan, 1, 40000, p_today - 50, 0),
-            (p_tenant_id, v_plan, 2, 40000, p_today - 5, 0),
-            (p_tenant_id, v_plan, 3, 40000, p_today + 25, 0);
+        insert into fee_plans (id, student_id, batch_id, course_fee, total_fee)
+        values (v_plan, v_id, v_jee_batch, 120000, 120000);
+        insert into fee_instalments (plan_id, no, amount, due_on, paid_amount) values
+            (v_plan, 1, 40000, p_today - 50, 0),
+            (v_plan, 2, 40000, p_today - 5, 0),
+            (v_plan, 3, 40000, p_today + 25, 0);
     end loop;
 
     -- NEET: 150000 in two parts of 75000, due 40 days ago and in 20 days.
     foreach v_id in array v_neet loop
         v_plan := gen_random_uuid();
-        insert into fee_plans (id, tenant_id, student_id, batch_id, course_fee, total_fee)
-        values (v_plan, p_tenant_id, v_id, v_neet_batch, 150000, 150000);
-        insert into fee_instalments (tenant_id, plan_id, no, amount, due_on, paid_amount) values
-            (p_tenant_id, v_plan, 1, 75000, p_today - 40, 0),
-            (p_tenant_id, v_plan, 2, 75000, p_today + 20, 0);
+        insert into fee_plans (id, student_id, batch_id, course_fee, total_fee)
+        values (v_plan, v_id, v_neet_batch, 150000, 150000);
+        insert into fee_instalments (plan_id, no, amount, due_on, paid_amount) values
+            (v_plan, 1, 75000, p_today - 40, 0),
+            (v_plan, 2, 75000, p_today + 20, 0);
     end loop;
 
     -- SSC: one payment of 24000, due in 14 days.
     foreach v_id in array v_ssc loop
         v_plan := gen_random_uuid();
-        insert into fee_plans (id, tenant_id, student_id, batch_id, course_fee, total_fee)
-        values (v_plan, p_tenant_id, v_id, v_ssc_batch, 24000, 24000);
-        insert into fee_instalments (tenant_id, plan_id, no, amount, due_on, paid_amount)
-        values (p_tenant_id, v_plan, 1, 24000, p_today + 14, 0);
+        insert into fee_plans (id, student_id, batch_id, course_fee, total_fee)
+        values (v_plan, v_id, v_ssc_batch, 24000, 24000);
+        insert into fee_instalments (plan_id, no, amount, due_on, paid_amount)
+        values (v_plan, 1, 24000, p_today + 14, 0);
     end loop;
 
     -- Money: (student, amount, mode, days ago, reference). The first JEE student has paid everything, the second is up to date,
@@ -6954,8 +6874,7 @@ begin
         ) as m(student_id, amount, mode, days_ago, reference)
     loop
         if v_row.student_id is not null then
-            perform fn_fees_record_payment(
-                p_tenant_id, v_row.student_id, p_admin_id, gen_random_uuid(), v_row.amount, v_row.mode,
+            perform fn_fees_record_payment(v_row.student_id, p_admin_id, gen_random_uuid(), v_row.amount, v_row.mode,
                 p_today - v_row.days_ago, v_row.reference, 'Demo payment');
             v_payments := v_payments + 1;
         end if;
@@ -6976,14 +6895,13 @@ begin
         ) as l(name, phone, city, parent, exam, target_year, level, source, course_fee, admission, instalments, opt_in, stage, lost_reason, follow_days)
     loop
         v_id := gen_random_uuid();
-        perform fn_leads_create(
-            p_tenant_id, v_id, v_counsellor, v_counsellor_name, v_row.name, v_row.phone, null, null, v_row.city, v_row.parent,
+        perform fn_leads_create(v_id, v_counsellor, v_counsellor_name, v_row.name, v_row.phone, null, null, v_row.city, v_row.parent,
             v_row.exam, v_row.target_year, v_row.level, v_row.source, null, null, v_counsellor,
             v_row.course_fee, v_row.admission, v_row.instalments, v_row.opt_in,
             case when v_row.follow_days is null then null
                  else ((p_today + v_row.follow_days)::timestamp + interval '11 hours') at time zone 'Asia/Kolkata' end);
         if v_row.stage <> 'new' then
-            perform fn_leads_move(p_tenant_id, v_id, v_counsellor, v_counsellor_name, v_row.stage, v_row.lost_reason,
+            perform fn_leads_move(v_id, v_counsellor, v_counsellor_name, v_row.stage, v_row.lost_reason,
                 case when v_row.stage = 'lost' then 'Demo lead' end);
         end if;
         v_leads := v_leads + 1;
@@ -6993,7 +6911,7 @@ begin
     -- Only when the institute has sample questions (the application adds them after the institute is created).
     select array_agg(q.id order by q.question_no) into v_questions
     from (select q.id, q.question_no from questions q
-          where q.tenant_id = p_tenant_id and q.family = 'jee' and q.status = 'published' and q.deleted_at is null
+          where q.family = 'jee' and q.status = 'published' and q.deleted_at is null
             and q.type in ('single', 'multiple', 'numerical')
           order by q.question_no limit 8) q;
 
@@ -7016,15 +6934,14 @@ begin
 
         v_opens := ((p_today + 2)::timestamp + interval '9 hours') at time zone 'Asia/Kolkata';
 
-        perform fn_tests_save(
-            p_tenant_id, p_admin_id, v_test, true, v_jee_series, 'jee-main', 'JEE Main Mock Test 1', 'full', 60,
+        perform fn_tests_save(p_admin_id, v_test, true, v_jee_series, 'jee-main', 'JEE Main Mock Test 1', 'full', 60,
             array_length(v_questions, 1), 4 * array_length(v_questions, 1), 'scheduled', v_opens, v_opens + interval '30 hours', false,
             'free', array['en'], 'overall', true, true, true, 3, true, false, 2, 'immediate', v_sections, null, 'approved');
         v_tests := 1;
     end if;
 
     -- ------------------------------------------------------------ WhatsApp templates (the six the screen starts with)
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     return query select 'ok'::text, v_students, 3, v_leads, v_payments, v_tests;
     exception when unique_violation then
@@ -7041,7 +6958,7 @@ $$;
 -- when there are fewer than three sample questions). Never called in Production.
 do $$ begin perform app_drop_routine('fn_seed_demo_previous_year'); end $$;
 
-create function fn_seed_demo_previous_year(p_tenant_id uuid, p_admin_id uuid, p_now timestamptz)
+create function fn_seed_demo_previous_year(p_admin_id uuid, p_now timestamptz)
 returns integer
 language plpgsql
 as $$
@@ -7055,16 +6972,16 @@ declare
     v_test uuid;
     v_i integer;
 begin
-    perform pg_advisory_xact_lock(hashtextextended('seed-demo-' || p_tenant_id::text, 0));
+    perform pg_advisory_xact_lock(hashtextextended('seed-demo', 0));
 
     -- A deleted one counts too: the SuperAdmin deleted it on purpose.
-    if exists (select 1 from test_series s where s.tenant_id = p_tenant_id and s.slug = v_slug) then
+    if exists (select 1 from test_series s where s.slug = v_slug) then
         return 0;
     end if;
 
     select array_agg(q.id order by q.question_no) into v_questions
     from (select q.id, q.question_no from questions q
-          where q.tenant_id = p_tenant_id and q.family = 'jee' and q.status = 'published' and q.deleted_at is null
+          where q.family = 'jee' and q.status = 'published' and q.deleted_at is null
             and q.type in ('single', 'multiple', 'numerical')
           order by q.question_no limit 8) q;
     if coalesce(array_length(v_questions, 1), 0) < 3 then
@@ -7080,22 +6997,21 @@ begin
     into v_rules
     from (select distinct q.type from questions q where q.id = any (v_questions)) t;
 
-    perform fn_series_create(p_tenant_id, p_admin_id, v_series, 'jee-main', v_slug, 'JEE Main previous-year papers (sample)',
+    perform fn_series_create(p_admin_id, v_series, 'jee-main', v_slug, 'JEE Main previous-year papers (sample)',
         'Free to try, no sign-in needed for the first five', 'Sample papers for trying the app. They are not real exam papers.',
         array['Free for everyone', 'Solutions after you submit'], 0, 0, 12, 0, 'previous-year');
-    perform fn_series_update(p_tenant_id, p_admin_id, v_series, 'JEE Main previous-year papers (sample)', null, 'published', null, null);
+    perform fn_series_update(p_admin_id, v_series, 'JEE Main previous-year papers (sample)', null, 'published', null, null);
 
     for v_i in 1..7 loop
         v_test := gen_random_uuid();
-        perform fn_tests_save(
-            p_tenant_id, p_admin_id, v_test, true, v_series, 'jee-main', 'Sample paper ' || v_i, 'full', 30,
+        perform fn_tests_save(p_admin_id, v_test, true, v_series, 'jee-main', 'Sample paper ' || v_i, 'full', 30,
             array_length(v_questions, 1), 4 * array_length(v_questions, 1), 'draft', null, null, false,
             'series', array['en'], 'overall', true, true, true, 3, true, false, 3, 'immediate',
             jsonb_build_array(jsonb_build_object(
                 'id', gen_random_uuid(), 'name', 'Section A', 'subject_name', v_subject, 'display_order', 1,
                 'question_count', array_length(v_questions, 1), 'rules', v_rules, 'question_ids', to_jsonb(v_questions))),
             null, 'approved');
-        perform fn_tests_publish(p_tenant_id, p_admin_id, v_test, p_now + make_interval(secs => v_i - 10), null, p_now);
+        perform fn_tests_publish(p_admin_id, v_test, p_now + make_interval(secs => v_i - 10), null, p_now);
     end loop;
 
     return 7;
@@ -7111,7 +7027,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_series_create'); end $$;
 
 create function fn_series_create(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_exam_code text,
@@ -7139,16 +7054,16 @@ begin
         raise exception 'Unknown exam %', p_exam_code using errcode = 'PK021';
     end if;
 
-    while exists (select 1 from test_series s where s.tenant_id = p_tenant_id and s.slug = v_slug and s.deleted_at is null) loop
+    while exists (select 1 from test_series s where s.slug = v_slug and s.deleted_at is null) loop
         v_n := v_n + 1;
         v_slug := left(p_slug_base, 70) || '-' || v_n;
     end loop;
 
-    insert into test_series (id, tenant_id, exam_id, slug, name, tagline, description_html, features, status,
+    insert into test_series (id, exam_id, slug, name, tagline, description_html, features, status,
                              price, mrp, validity_months, free_test_count, kind, display_order, created_by, updated_by)
-    values (p_id, p_tenant_id, v_exam_id, v_slug, btrim(p_name), coalesce(p_tagline, ''), coalesce(p_description_html, ''),
+    values (p_id, v_exam_id, v_slug, btrim(p_name), coalesce(p_tagline, ''), coalesce(p_description_html, ''),
             coalesce(p_features, array[]::text[]), 'draft', p_price, p_mrp, p_validity_months, p_free_test_count, p_kind,
-            coalesce((select max(s.display_order) from test_series s where s.tenant_id = p_tenant_id), 0) + 1,
+            coalesce((select max(s.display_order) from test_series s), 0) + 1,
             p_user_id, p_user_id);
 
     return query select p_id, v_slug;
@@ -7163,7 +7078,7 @@ $$;
 -- next_test_at is set once the series has started. starts_at is set until then.
 do $$ begin perform app_drop_routine('fn_series_list'); end $$;
 
-create function fn_series_list(p_tenant_id uuid, p_id uuid, p_slug text, p_published_only boolean)
+create function fn_series_list(p_id uuid, p_slug text, p_published_only boolean)
 returns table (
     id uuid,
     slug text,
@@ -7236,8 +7151,7 @@ begin
           and t.deleted_at is null
           and t.status in ('scheduled', 'live', 'closed')
     ) a on true
-    where s.tenant_id = p_tenant_id
-      and s.deleted_at is null
+    where s.deleted_at is null
       and (p_id is null or s.id = p_id)
       and (p_slug is null or s.slug = p_slug)
       and (not coalesce(p_published_only, false) or s.status = 'published')
@@ -7251,7 +7165,7 @@ $$;
 -- Series for a drop-down. No prices, so teachers can use it too. Archived series are left out.
 do $$ begin perform app_drop_routine('fn_series_options'); end $$;
 
-create function fn_series_options(p_tenant_id uuid)
+create function fn_series_options()
 returns table (id uuid, name text, exam_code text, kind text)
 language plpgsql
 stable
@@ -7262,8 +7176,7 @@ begin
     select s.id, s.name, e.code, s.kind
     from test_series s
     join exams e on e.id = s.exam_id
-    where s.tenant_id = p_tenant_id
-      and s.deleted_at is null
+    where s.deleted_at is null
       and s.status <> 'archived'
     order by s.display_order, s.created_at, s.id;
 end;
@@ -7275,7 +7188,7 @@ $$;
 -- The three numbers above the admin series list. "This year" is the calendar year in India.
 do $$ begin perform app_drop_routine('fn_series_summary'); end $$;
 
-create function fn_series_summary(p_tenant_id uuid)
+create function fn_series_summary()
 returns table (series_count integer, enrolments integer, earned_this_year numeric)
 language plpgsql
 stable
@@ -7283,12 +7196,11 @@ as $$
 #variable_conflict use_column
 begin
     return query
-    select (select count(*)::integer from test_series s where s.tenant_id = p_tenant_id and s.deleted_at is null),
-           (select count(*)::integer from series_subscriptions u where u.tenant_id = p_tenant_id and u.status = 'active' and u.valid_until > now()),
+    select (select count(*)::integer from test_series s where s.deleted_at is null),
+           (select count(*)::integer from series_subscriptions u where u.status = 'active' and u.valid_until > now()),
            coalesce((select sum(u.amount_paid)
                      from series_subscriptions u
-                     where u.tenant_id = p_tenant_id
-                       and u.source = 'purchase'
+                     where u.source = 'purchase'
                        and u.created_at >= (date_trunc('year', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')), 0);
 end;
 $$;
@@ -7299,7 +7211,7 @@ $$;
 -- The tests of a series for its public page, by opening date. Drafts are left out.
 do $$ begin perform app_drop_routine('fn_series_tests'); end $$;
 
-create function fn_series_tests(p_tenant_id uuid, p_series_id uuid)
+create function fn_series_tests(p_series_id uuid)
 returns table (
     id uuid,
     name text,
@@ -7319,8 +7231,7 @@ begin
     select t.id, t.name, t.kind, t.opens_at, t.question_count::integer, t.duration_minutes::integer, t.closes_at,
            t.exam_year::integer, t.paper_no::integer
     from tests t
-    where t.tenant_id = p_tenant_id
-      and t.series_id = p_series_id
+    where t.series_id = p_series_id
       and t.deleted_at is null
       and t.status in ('scheduled', 'live', 'closed')
     order by t.opens_at, t.name, t.id;
@@ -7335,7 +7246,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_series_update'); end $$;
 
 create function fn_series_update(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_name text,
@@ -7357,7 +7267,6 @@ begin
         published_at = case when p_status = 'published' and s.published_at is null then now() else s.published_at end,
         updated_by = p_user_id
     where s.id = p_id
-      and s.tenant_id = p_tenant_id
       and s.deleted_at is null;
 
     return found;
@@ -7372,7 +7281,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_series_update_pricing'); end $$;
 
 create function fn_series_update_pricing(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_price numeric,
@@ -7391,7 +7299,6 @@ begin
         free_test_count = p_free_test_count,
         updated_by = p_user_id
     where s.id = p_id
-      and s.tenant_id = p_tenant_id
       and s.deleted_at is null;
 
     return found;
@@ -7406,7 +7313,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_staff_create'); end $$;
 
 create function fn_staff_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_email text,
     p_email_key text,
@@ -7429,13 +7335,13 @@ begin
         raise exception 'invalid_staff_role' using errcode = 'PK003';
     end if;
 
-    insert into users (id, tenant_id, email, email_key, full_name, role, status)
-    values (p_id, p_tenant_id, p_email, p_email_key, p_full_name, p_role, 'invited');
+    insert into users (id, email, email_key, full_name, role, status)
+    values (p_id, p_email, p_email_key, p_full_name, p_role, 'invited');
 
-    insert into staff_profiles (user_id, tenant_id, area)
-    values (p_id, p_tenant_id, p_area);
+    insert into staff_profiles (user_id, area)
+    values (p_id, p_area);
 
-    return query select * from fn_staff_get(p_tenant_id, p_id);
+    return query select * from fn_staff_get(p_id);
 end;
 $$;
 
@@ -7445,7 +7351,7 @@ $$;
 -- One staff member of the institute. Returns no row for a student, a SuperAdmin or an unknown id.
 do $$ begin perform app_drop_routine('fn_staff_get'); end $$;
 
-create function fn_staff_get(p_tenant_id uuid, p_id uuid)
+create function fn_staff_get(p_id uuid)
 returns table (
     id uuid,
     full_name text,
@@ -7460,8 +7366,7 @@ as $$
     select u.id, u.full_name, u.email, u.role, u.status, coalesce(sp.area, ''), u.last_login_at
     from users u
     left join staff_profiles sp on sp.user_id = u.id and sp.deleted_at is null
-    where u.tenant_id = p_tenant_id
-      and u.id = p_id
+    where u.id = p_id
       and u.deleted_at is null
       and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
 $$;
@@ -7472,7 +7377,7 @@ $$;
 -- Everyone who works at the institute and can sign in. Students and the SuperAdmin are not staff.
 do $$ begin perform app_drop_routine('fn_staff_list'); end $$;
 
-create function fn_staff_list(p_tenant_id uuid)
+create function fn_staff_list()
 returns table (
     id uuid,
     full_name text,
@@ -7487,8 +7392,7 @@ as $$
     select u.id, u.full_name, u.email, u.role, u.status, coalesce(sp.area, ''), u.last_login_at
     from users u
     left join staff_profiles sp on sp.user_id = u.id and sp.deleted_at is null
-    where u.tenant_id = p_tenant_id
-      and u.deleted_at is null
+    where u.deleted_at is null
       and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
     order by lower(u.full_name), u.id
 $$;
@@ -7501,7 +7405,7 @@ $$;
 -- The last Admin may be removed too: the SuperAdmin stands above them and is never removed here.
 do $$ begin perform app_drop_routine('fn_staff_remove'); end $$;
 
-create function fn_staff_remove(p_tenant_id uuid, p_id uuid, p_by_super_admin boolean default true)
+create function fn_staff_remove(p_id uuid, p_by_super_admin boolean default true)
 returns boolean
 language plpgsql
 as $$
@@ -7509,7 +7413,6 @@ begin
     perform 1
     from users u
     where u.id = p_id
-      and u.tenant_id = p_tenant_id
       and u.deleted_at is null
       and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
       and (p_by_super_admin or u.role <> 'Admin')
@@ -7537,7 +7440,7 @@ $$;
 -- the change would make, change or keep back an Admin whose role somebody else has just changed: the row is looked at under its lock.
 do $$ begin perform app_drop_routine('fn_staff_update'); end $$;
 
-create function fn_staff_update(p_tenant_id uuid, p_id uuid, p_role text, p_area text, p_by_super_admin boolean default true)
+create function fn_staff_update(p_id uuid, p_role text, p_area text, p_by_super_admin boolean default true)
 returns table (
     id uuid,
     full_name text,
@@ -7559,7 +7462,6 @@ begin
     select u.role into v_now
     from users u
     where u.id = p_id
-      and u.tenant_id = p_tenant_id
       and u.deleted_at is null
       and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
     for update;
@@ -7574,11 +7476,11 @@ begin
 
     update users u set role = p_role where u.id = p_id;
 
-    insert into staff_profiles (user_id, tenant_id, area)
-    values (p_id, p_tenant_id, p_area)
+    insert into staff_profiles (user_id, area)
+    values (p_id, p_area)
     on conflict (user_id) do update set area = excluded.area, deleted_at = null;
 
-    return query select * from fn_staff_get(p_tenant_id, p_id);
+    return query select * from fn_staff_get(p_id);
 end;
 $$;
 
@@ -7588,7 +7490,7 @@ $$;
 -- The name of the batch a student is in, or null.
 do $$ begin perform app_drop_routine('fn_student_batch_name'); end $$;
 
-create function fn_student_batch_name(p_tenant_id uuid, p_student_id uuid)
+create function fn_student_batch_name(p_student_id uuid)
 returns text
 language sql
 stable
@@ -7596,7 +7498,7 @@ as $$
     select b.name
     from batch_students m
     join batches b on b.id = m.batch_id and b.deleted_at is null
-    where m.tenant_id = p_tenant_id and m.student_id = p_student_id and m.left_on is null
+    where m.student_id = p_student_id and m.left_on is null
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -7608,7 +7510,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_students_add'); end $$;
 
 create function fn_students_add(
-    p_tenant_id uuid,
     p_actor_id uuid,
     p_id uuid,
     p_email text,
@@ -7631,7 +7532,7 @@ begin
 
     if (select count(*)
         from test_series s
-        where s.tenant_id = p_tenant_id and s.deleted_at is null and s.id = any (v_series))
+        where s.deleted_at is null and s.id = any (v_series))
        <> coalesce(array_length(v_series, 1), 0) then
         return 'series_not_found';
     end if;
@@ -7640,7 +7541,7 @@ begin
     if p_batch_id is not null then
         select b.seats into v_seats
         from batches b
-        where b.id = p_batch_id and b.tenant_id = p_tenant_id and b.deleted_at is null
+        where b.id = p_batch_id and b.deleted_at is null
         for update;
 
         if not found then
@@ -7653,22 +7554,22 @@ begin
     end if;
 
     begin
-        perform fn_students_create(p_tenant_id, p_id, p_email, p_email_key, p_full_name, p_phone, p_city);
+        perform fn_students_create(p_id, p_email, p_email_key, p_full_name, p_phone, p_city);
     exception
         when unique_violation then
             return 'duplicate_email';
     end;
 
     if p_batch_id is not null then
-        perform fn_batches_add_students(p_tenant_id, p_actor_id, p_batch_id, array[p_id]);
+        perform fn_batches_add_students(p_actor_id, p_batch_id, array[p_id]);
     end if;
 
     for v_item in
         select s.id, s.validity_months
         from test_series s
-        where s.id = any (v_series) and s.tenant_id = p_tenant_id
+        where s.id = any (v_series)
     loop
-        perform fn_subscriptions_grant(p_tenant_id, p_actor_id, p_id, v_item.id, 'manual', null, null, 0,
+        perform fn_subscriptions_grant(p_actor_id, p_id, v_item.id, 'manual', null, null, 0,
                                        now(), now() + make_interval(months => v_item.validity_months));
     end loop;
 
@@ -7682,7 +7583,7 @@ $$;
 -- Every city the institute's students live in, once, as they were first typed. For the city filter.
 do $$ begin perform app_drop_routine('fn_students_cities'); end $$;
 
-create function fn_students_cities(p_tenant_id uuid)
+create function fn_students_cities()
 returns table (city text)
 language sql
 stable
@@ -7690,7 +7591,7 @@ as $$
     select min(btrim(sp.city))
     from student_profiles sp
     join users u on u.id = sp.user_id and u.deleted_at is null and u.role = 'Student'
-    where sp.tenant_id = p_tenant_id and sp.deleted_at is null and btrim(coalesce(sp.city, '')) <> ''
+    where sp.deleted_at is null and btrim(coalesce(sp.city, '')) <> ''
     group by lower(btrim(sp.city))
     order by lower(btrim(min(sp.city)))
 $$;
@@ -7704,7 +7605,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_students_create'); end $$;
 
 create function fn_students_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_email text,
     p_email_key text,
@@ -7715,11 +7615,11 @@ returns uuid
 language plpgsql
 as $$
 begin
-    insert into users (id, tenant_id, email, email_key, full_name, phone, role, status)
-    values (p_id, p_tenant_id, p_email, p_email_key, p_full_name, p_phone, 'Student', 'invited');
+    insert into users (id, email, email_key, full_name, phone, role, status)
+    values (p_id, p_email, p_email_key, p_full_name, p_phone, 'Student', 'invited');
 
-    insert into student_profiles (user_id, tenant_id, city)
-    values (p_id, p_tenant_id, p_city);
+    insert into student_profiles (user_id, city)
+    values (p_id, p_city);
 
     return p_id;
 end;
@@ -7731,7 +7631,7 @@ $$;
 -- Finds students of an institute by the normalised form of their email (users.email_key).
 do $$ begin perform app_drop_routine('fn_students_find_by_emails'); end $$;
 
-create function fn_students_find_by_emails(p_tenant_id uuid, p_email_keys text[])
+create function fn_students_find_by_emails(p_email_keys text[])
 returns table (id uuid, email_key text, full_name text)
 language plpgsql
 stable
@@ -7741,8 +7641,7 @@ begin
     return query
     select u.id, u.email_key, u.full_name
     from users u
-    where u.tenant_id = p_tenant_id
-      and u.role = 'Student'
+    where u.role = 'Student'
       and u.deleted_at is null
       and u.email_key = any (coalesce(p_email_keys, array[]::text[]));
 end;
@@ -7759,7 +7658,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_students_list'); end $$;
 
 create function fn_students_list(
-    p_tenant_id uuid,
     p_batch_id uuid,
     p_series_id uuid,
     p_city text,
@@ -7832,21 +7730,21 @@ begin
                 join batches b on b.id = m.batch_id and b.deleted_at is null
                 where m.student_id = u.id and m.left_on is null
                 limit 1) bm on true
-            where u.tenant_id = $1 and u.role = 'Student' and u.deleted_at is null
-              and ($2::uuid is null or bm.batch_id = $2)
-              and ($3::uuid is null or exists (select 1 from series_subscriptions ss
-                                               where ss.student_id = u.id and ss.series_id = $3 and ss.status = 'active'))
-              and ($4::text is null or lower(btrim(coalesce(sp.city, ''))) = lower(btrim($4)))
-              and ($5::text is null or (case u.status when 'disabled' then 'inactive' else u.status end) = $5)
-              and ($6::text is null or position(lower($6) in lower(u.full_name)) > 0 or position(lower($6) in lower(u.email)) > 0)
+            where u.role = 'Student' and u.deleted_at is null
+              and ($1::uuid is null or bm.batch_id = $1)
+              and ($2::uuid is null or exists (select 1 from series_subscriptions ss
+                                               where ss.student_id = u.id and ss.series_id = $2 and ss.status = 'active'))
+              and ($3::text is null or lower(btrim(coalesce(sp.city, ''))) = lower(btrim($3)))
+              and ($4::text is null or (case u.status when 'disabled' then 'inactive' else u.status end) = $4)
+              and ($5::text is null or position(lower($5) in lower(u.full_name)) > 0 or position(lower($5) in lower(u.email)) > 0)
         )
         select count(*) over (), f.id, f.full_name, f.email, f.phone, f.city, f.batch_id, f.batch_name,
                f.series_names, f.tests_taken, f.avg_percentile, f.last_active_at, f.status
         from f
         order by %s %s nulls last, lower(f.full_name), f.id
-        offset $7 limit $8
+        offset $6 limit $7
         $q$, v_order, case when coalesce(p_descending, false) then 'desc' else 'asc' end)
-    using p_tenant_id, p_batch_id, p_series_id, nullif(btrim(p_city), ''), nullif(btrim(p_status), ''),
+    using p_batch_id, p_series_id, nullif(btrim(p_city), ''), nullif(btrim(p_status), ''),
           nullif(btrim(p_search), ''), greatest(coalesce(p_offset, 0), 0), p_limit;
 end;
 $$;
@@ -7857,7 +7755,7 @@ $$;
 -- How many students the institute has, and how many signed in during the last seven days.
 do $$ begin perform app_drop_routine('fn_students_totals'); end $$;
 
-create function fn_students_totals(p_tenant_id uuid)
+create function fn_students_totals()
 returns table (students integer, active_last_7_days integer)
 language sql
 stable
@@ -7865,7 +7763,7 @@ as $$
     select count(*)::integer,
            (count(*) filter (where u.last_login_at >= now() - interval '7 days'))::integer
     from users u
-    where u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null
+    where u.role = 'Student' and u.deleted_at is null
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -7875,15 +7773,15 @@ $$;
 -- (constraint ux_subjects_name).
 do $$ begin perform app_drop_routine('fn_subjects_create'); end $$;
 
-create function fn_subjects_create(p_tenant_id uuid, p_id uuid, p_family text, p_name text)
+create function fn_subjects_create(p_id uuid, p_family text, p_name text)
 returns table (id uuid, family text, name text)
 language plpgsql
 as $$
 #variable_conflict use_column
 begin
-    insert into subjects (id, tenant_id, family, name, display_order)
-    values (p_id, p_tenant_id, p_family, btrim(p_name),
-            coalesce((select max(s.display_order) from subjects s where s.tenant_id = p_tenant_id and s.family = p_family), 0) + 1);
+    insert into subjects (id, family, name, display_order)
+    values (p_id, p_family, btrim(p_name),
+            coalesce((select max(s.display_order) from subjects s where s.family = p_family), 0) + 1);
 
     return query
     select s.id, s.family, s.name from subjects s where s.id = p_id;
@@ -7896,14 +7794,14 @@ $$;
 -- One subject. Returns no row for an unknown id or one of another institute.
 do $$ begin perform app_drop_routine('fn_subjects_get'); end $$;
 
-create function fn_subjects_get(p_tenant_id uuid, p_id uuid)
+create function fn_subjects_get(p_id uuid)
 returns table (id uuid, family text, name text)
 language sql
 stable
 as $$
     select s.id, s.family, s.name
     from subjects s
-    where s.id = p_id and s.tenant_id = p_tenant_id and s.deleted_at is null
+    where s.id = p_id and s.deleted_at is null
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -7914,13 +7812,13 @@ $$;
 -- because an archived question is still a question.
 do $$ begin perform app_drop_routine('fn_subjects_remove'); end $$;
 
-create function fn_subjects_remove(p_tenant_id uuid, p_id uuid)
+create function fn_subjects_remove(p_id uuid)
 returns boolean
 language plpgsql
 as $$
 begin
     perform 1 from subjects s
-    where s.id = p_id and s.tenant_id = p_tenant_id and s.deleted_at is null
+    where s.id = p_id and s.deleted_at is null
     for update;
 
     if not found then
@@ -7945,7 +7843,7 @@ $$;
 -- family raises unique_violation (constraint ux_subjects_name).
 do $$ begin perform app_drop_routine('fn_subjects_rename'); end $$;
 
-create function fn_subjects_rename(p_tenant_id uuid, p_id uuid, p_name text)
+create function fn_subjects_rename(p_id uuid, p_name text)
 returns boolean
 language plpgsql
 as $$
@@ -7953,7 +7851,6 @@ begin
     update subjects s
     set name = btrim(p_name)
     where s.id = p_id
-      and s.tenant_id = p_tenant_id
       and s.deleted_at is null;
 
     return found;
@@ -7968,7 +7865,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_subscriptions_grant'); end $$;
 
 create function fn_subscriptions_grant(
-    p_tenant_id uuid,
     p_actor_id uuid,
     p_student_id uuid,
     p_series_id uuid,
@@ -7986,9 +7882,9 @@ declare
     v_existing uuid;
 begin
     if not exists (select 1 from users u
-                   where u.id = p_student_id and u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null)
+                   where u.id = p_student_id and u.role = 'Student' and u.deleted_at is null)
        or not exists (select 1 from test_series s
-                      where s.id = p_series_id and s.tenant_id = p_tenant_id and s.deleted_at is null) then
+                      where s.id = p_series_id and s.deleted_at is null) then
         return;
     end if;
 
@@ -8008,9 +7904,9 @@ begin
         returning u.id, u.valid_until, true;
     else
         return query
-        insert into series_subscriptions (tenant_id, student_id, series_id, source, payment_id, coupon_id,
+        insert into series_subscriptions (student_id, series_id, source, payment_id, coupon_id,
                                           amount_paid, valid_from, valid_until, status, created_by)
-        values (p_tenant_id, p_student_id, p_series_id, p_source, p_payment_id, p_coupon_id,
+        values (p_student_id, p_series_id, p_source, p_payment_id, p_coupon_id,
                 coalesce(p_amount_paid, 0), p_valid_from, p_valid_until, 'active', p_actor_id)
         returning series_subscriptions.id, series_subscriptions.valid_until, false;
     end if;
@@ -8023,7 +7919,7 @@ $$;
 -- Takes a series away from a student. Returns false when the student has no active subscription to it.
 do $$ begin perform app_drop_routine('fn_subscriptions_revoke'); end $$;
 
-create function fn_subscriptions_revoke(p_tenant_id uuid, p_student_id uuid, p_series_id uuid)
+create function fn_subscriptions_revoke(p_student_id uuid, p_series_id uuid)
 returns boolean
 language plpgsql
 as $$
@@ -8031,8 +7927,7 @@ as $$
 begin
     update series_subscriptions u
     set status = 'revoked'
-    where u.tenant_id = p_tenant_id
-      and u.student_id = p_student_id
+    where u.student_id = p_student_id
       and u.series_id = p_series_id
       and u.status = 'active';
 
@@ -8047,7 +7942,7 @@ $$;
 -- row with null topic columns. The API groups the rows by exam family and subject.
 do $$ begin perform app_drop_routine('fn_taxonomy_list'); end $$;
 
-create function fn_taxonomy_list(p_tenant_id uuid)
+create function fn_taxonomy_list()
 returns table (
     family text,
     subject_id uuid,
@@ -8060,8 +7955,7 @@ as $$
     select s.family, s.id, s.name, t.id, t.name
     from subjects s
     left join topics t on t.subject_id = s.id and t.deleted_at is null
-    where s.tenant_id = p_tenant_id
-      and s.deleted_at is null
+    where s.deleted_at is null
     order by array_position(array['jee', 'neet', 'upsc', 'ssc', 'banking'], s.family),
              s.display_order, lower(s.name), s.id,
              t.display_order, lower(t.name), t.id
@@ -8075,7 +7969,7 @@ $$;
 -- when the subject exists but the topic does not.
 do $$ begin perform app_drop_routine('fn_taxonomy_resolve'); end $$;
 
-create function fn_taxonomy_resolve(p_tenant_id uuid, p_family text, p_subject text, p_topic text)
+create function fn_taxonomy_resolve(p_family text, p_subject text, p_topic text)
 returns table (
     subject_id uuid,
     subject_name text,
@@ -8090,8 +7984,7 @@ as $$
            on t.subject_id = s.id
           and t.deleted_at is null
           and lower(t.name) = lower(btrim(p_topic))
-    where s.tenant_id = p_tenant_id
-      and s.family = p_family
+    where s.family = p_family
       and s.deleted_at is null
       and lower(s.name) = lower(btrim(p_subject))
 $$;
@@ -8105,7 +7998,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_teacher_applications_decide'); end $$;
 
 create function fn_teacher_applications_decide(
-    p_tenant_id uuid,
     p_actor_id uuid,
     p_id uuid,
     p_approve boolean,
@@ -8118,7 +8010,7 @@ as $$
 declare
     a record;
 begin
-    select * into a from teacher_applications where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    select * into a from teacher_applications where id = p_id and deleted_at is null for update;
     if not found or not exists (select 1 from users u where u.id = a.user_id and u.deleted_at is null) then
         return 'not_found';
     end if;
@@ -8142,13 +8034,13 @@ begin
         -- A teacher does not keep a student's seat in a batch.
         update batch_students
         set left_on = greatest(joined_on, (p_now at time zone 'Asia/Kolkata')::date)
-        where student_id = a.user_id and tenant_id = p_tenant_id and left_on is null;
+        where student_id = a.user_id and left_on is null;
 
-        insert into staff_profiles (user_id, tenant_id, area)
-        values (a.user_id, p_tenant_id, left(a.subjects_text, 60))
+        insert into staff_profiles (user_id, area)
+        values (a.user_id, left(a.subjects_text, 60))
         on conflict (user_id) do update set area = excluded.area, deleted_at = null;
 
-        perform 1 from fn_teacher_subjects_replace(p_tenant_id, a.user_id, coalesce(p_subject_ids, array[]::uuid[]));
+        perform 1 from fn_teacher_subjects_replace(a.user_id, coalesce(p_subject_ids, array[]::uuid[]));
     end if;
 
     return 'ok';
@@ -8161,7 +8053,7 @@ $$;
 -- The document of one application. Only the service for Admins calls it. No row for an unknown application.
 do $$ begin perform app_drop_routine('fn_teacher_applications_document'); end $$;
 
-create function fn_teacher_applications_document(p_tenant_id uuid, p_id uuid)
+create function fn_teacher_applications_document(p_id uuid)
 returns table (file_name text, content_type text, content bytea)
 language sql
 stable
@@ -8169,7 +8061,7 @@ as $$
     select f.file_name, f.content_type, f.content
     from teacher_documents f
     join teacher_applications a on a.id = f.application_id
-    where a.id = p_id and a.tenant_id = p_tenant_id and f.tenant_id = p_tenant_id and a.deleted_at is null
+    where a.id = p_id and a.deleted_at is null
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -8179,7 +8071,7 @@ $$;
 -- there is, never what is in it. Applications of deleted people are left out.
 do $$ begin perform app_drop_routine('fn_teacher_applications_list'); end $$;
 
-create function fn_teacher_applications_list(p_tenant_id uuid, p_status text)
+create function fn_teacher_applications_list(p_status text)
 returns table (
     id uuid,
     user_id uuid,
@@ -8206,8 +8098,7 @@ as $$
     join users u on u.id = a.user_id and u.deleted_at is null
     join teacher_documents f on f.application_id = a.id
     left join users d on d.id = a.decided_by
-    where a.tenant_id = p_tenant_id
-      and a.deleted_at is null
+    where a.deleted_at is null
       and (p_status is null or a.status = p_status)
     order by (a.status = 'pending') desc,
              case when a.status = 'pending' then a.created_at end asc,
@@ -8221,14 +8112,14 @@ $$;
 -- The latest application of one person, for their own page. It does not carry the document. No row when they never applied.
 do $$ begin perform app_drop_routine('fn_teacher_applications_mine'); end $$;
 
-create function fn_teacher_applications_mine(p_tenant_id uuid, p_user_id uuid)
+create function fn_teacher_applications_mine(p_user_id uuid)
 returns table (id uuid, qualification text, subjects_text text, status text, decision_note text, created_at timestamptz, decided_at timestamptz)
 language sql
 stable
 as $$
     select a.id, a.qualification, a.subjects_text, a.status, a.decision_note, a.created_at, a.decided_at
     from teacher_applications a
-    where a.tenant_id = p_tenant_id and a.user_id = p_user_id and a.deleted_at is null
+    where a.user_id = p_user_id and a.deleted_at is null
     order by a.created_at desc, a.id desc
     limit 1
 $$;
@@ -8241,7 +8132,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_teacher_applications_submit'); end $$;
 
 create function fn_teacher_applications_submit(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_qualification text,
@@ -8258,7 +8148,7 @@ declare
     v_role text;
 begin
     select u.role into v_role from users u
-    where u.id = p_user_id and u.tenant_id = p_tenant_id and u.deleted_at is null
+    where u.id = p_user_id and u.deleted_at is null
     for update;
 
     if v_role = 'Applicant' then
@@ -8268,11 +8158,11 @@ begin
         return 'not_allowed';
     end if;
 
-    insert into teacher_applications (id, tenant_id, user_id, qualification, subjects_text, experience, phone)
-    values (p_id, p_tenant_id, p_user_id, btrim(p_qualification), btrim(p_subjects_text), coalesce(btrim(p_experience), ''), p_phone);
+    insert into teacher_applications (id, user_id, qualification, subjects_text, experience, phone)
+    values (p_id, p_user_id, btrim(p_qualification), btrim(p_subjects_text), coalesce(btrim(p_experience), ''), p_phone);
 
-    insert into teacher_documents (application_id, tenant_id, file_name, content_type, content)
-    values (p_id, p_tenant_id, p_file_name, p_content_type, p_content);
+    insert into teacher_documents (application_id, file_name, content_type, content)
+    values (p_id, p_file_name, p_content_type, p_content);
 
     update users set role = 'Applicant' where id = p_user_id;
     return 'ok';
@@ -8285,7 +8175,7 @@ $$;
 -- The subjects a teacher may edit. An empty list means none: which subjects a teacher works on has to be somebody's decision.
 do $$ begin perform app_drop_routine('fn_teacher_subjects_allowed'); end $$;
 
-create function fn_teacher_subjects_allowed(p_tenant_id uuid, p_user_id uuid)
+create function fn_teacher_subjects_allowed(p_user_id uuid)
 returns uuid[]
 language sql
 stable
@@ -8293,8 +8183,7 @@ as $$
     select coalesce(array_agg(ts.subject_id order by ts.subject_id), '{}'::uuid[])
     from teacher_subjects ts
     join subjects s on s.id = ts.subject_id and s.deleted_at is null
-    where ts.tenant_id = p_tenant_id
-      and ts.teacher_id = p_user_id
+    where ts.teacher_id = p_user_id
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -8303,7 +8192,7 @@ $$;
 -- The subjects a teacher is limited to, with their names, for the admin screen.
 do $$ begin perform app_drop_routine('fn_teacher_subjects_list'); end $$;
 
-create function fn_teacher_subjects_list(p_tenant_id uuid, p_teacher_id uuid)
+create function fn_teacher_subjects_list(p_teacher_id uuid)
 returns table (subject_id uuid, family text, name text)
 language sql
 stable
@@ -8311,8 +8200,7 @@ as $$
     select s.id, s.family, s.name
     from teacher_subjects ts
     join subjects s on s.id = ts.subject_id and s.deleted_at is null
-    where ts.tenant_id = p_tenant_id
-      and ts.teacher_id = p_teacher_id
+    where ts.teacher_id = p_teacher_id
     order by array_position(array['jee', 'neet', 'upsc', 'ssc', 'banking'], s.family), s.display_order, lower(s.name)
 $$;
 
@@ -8324,109 +8212,21 @@ $$;
 -- service can tell when some were ignored.
 do $$ begin perform app_drop_routine('fn_teacher_subjects_replace'); end $$;
 
-create function fn_teacher_subjects_replace(p_tenant_id uuid, p_teacher_id uuid, p_subject_ids uuid[])
+create function fn_teacher_subjects_replace(p_teacher_id uuid, p_subject_ids uuid[])
 returns table (subject_id uuid, family text, name text)
 language plpgsql
 as $$
 #variable_conflict use_column
 begin
     delete from teacher_subjects ts
-    where ts.tenant_id = p_tenant_id
-      and ts.teacher_id = p_teacher_id;
+    where ts.teacher_id = p_teacher_id;
 
-    insert into teacher_subjects (teacher_id, subject_id, tenant_id)
-    select p_teacher_id, s.id, p_tenant_id
-    from subjects s
-    where s.tenant_id = p_tenant_id
-      and s.deleted_at is null
+    insert into teacher_subjects (teacher_id, subject_id)
+    select p_teacher_id, s.id from subjects s
+    where s.deleted_at is null
       and s.id = any (coalesce(p_subject_ids, array[]::uuid[]));
 
-    return query select * from fn_teacher_subjects_list(p_tenant_id, p_teacher_id);
-end;
-$$;
-
--- ---------------------------------------------------------------------------
--- routines/fn_tenants_get.sql
--- ---------------------------------------------------------------------------
--- One institute by id. Returns no row when it does not exist or was deleted.
-do $$ begin perform app_drop_routine('fn_tenants_get'); end $$;
-
-create function fn_tenants_get(p_id uuid)
-returns setof tenants
-language sql
-stable
-as $$
-    select t.*
-    from tenants t
-    where t.id = p_id
-      and t.deleted_at is null
-$$;
-
--- ---------------------------------------------------------------------------
--- routines/fn_tenants_get_by_slug.sql
--- ---------------------------------------------------------------------------
--- One institute by its slug (the X-Tenant header). Slugs are stored lower case.
-do $$ begin perform app_drop_routine('fn_tenants_get_by_slug'); end $$;
-
-create function fn_tenants_get_by_slug(p_slug text)
-returns setof tenants
-language sql
-stable
-as $$
-    select t.*
-    from tenants t
-    where t.slug = lower(p_slug)
-      and t.deleted_at is null
-$$;
-
--- ---------------------------------------------------------------------------
--- routines/fn_tenants_update_profile.sql
--- ---------------------------------------------------------------------------
--- The institute edits its own profile. Slug, plan and status are not editable here.
--- Returns no row when the institute does not exist.
-do $$ begin perform app_drop_routine('fn_tenants_update_profile'); end $$;
-
-create function fn_tenants_update_profile(
-    p_tenant_id uuid,
-    p_name text,
-    p_legal_name text,
-    p_logo_url text,
-    p_primary_color text,
-    p_contact_email text,
-    p_contact_phone text,
-    p_address_line1 text,
-    p_address_line2 text,
-    p_city text,
-    p_state_code text,
-    p_pincode text,
-    p_gst_registered boolean,
-    p_gstin text,
-    p_timezone text,
-    p_default_language text)
-returns setof tenants
-language plpgsql
-as $$
-begin
-    return query
-    update tenants t
-    set name = p_name,
-        legal_name = p_legal_name,
-        logo_url = p_logo_url,
-        primary_color = p_primary_color,
-        contact_email = p_contact_email,
-        contact_phone = p_contact_phone,
-        address_line1 = p_address_line1,
-        address_line2 = p_address_line2,
-        city = p_city,
-        state_code = p_state_code,
-        pincode = p_pincode,
-        gst_registered = p_gst_registered,
-        gstin = p_gstin,
-        timezone = p_timezone,
-        default_language = p_default_language
-    where t.id = p_tenant_id
-      and t.deleted_at is null
-    returning t.*;
+    return query select * from fn_teacher_subjects_list(p_teacher_id);
 end;
 $$;
 
@@ -8436,7 +8236,7 @@ $$;
 -- True when the student is in a batch that the test is open to (tests.access_mode = 'batches').
 do $$ begin perform app_drop_routine('fn_test_batch_access'); end $$;
 
-create function fn_test_batch_access(p_tenant_id uuid, p_test_id uuid, p_student_id uuid)
+create function fn_test_batch_access(p_test_id uuid, p_student_id uuid)
 returns boolean
 language sql
 stable
@@ -8445,8 +8245,7 @@ as $$
         select 1
         from test_batches tb
         join batch_students m on m.batch_id = tb.batch_id and m.left_on is null
-        where tb.tenant_id = p_tenant_id
-          and tb.test_id = p_test_id
+        where tb.test_id = p_test_id
           and m.student_id = p_student_id)
 $$;
 
@@ -8496,7 +8295,7 @@ $$;
 -- opening date, and for every test of a published previous-year series. subscription_valid_until is set when the student holds an active subscription to the series.
 do $$ begin perform app_drop_routine('fn_tests_access_context'); end $$;
 
-create function fn_tests_access_context(p_tenant_id uuid, p_test_id uuid, p_student_id uuid)
+create function fn_tests_access_context(p_test_id uuid, p_student_id uuid)
 returns table (
     test_id uuid,
     series_id uuid,
@@ -8548,10 +8347,9 @@ begin
               and u.valid_until > now()
             order by u.valid_until desc
             limit 1),
-           fn_test_batch_access(p_tenant_id, t.id, p_student_id)
+           fn_test_batch_access(t.id, p_student_id)
     from tests t
     where t.id = p_test_id
-      and t.tenant_id = p_tenant_id
       and t.deleted_at is null;
 end;
 $$;
@@ -8566,7 +8364,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_tests_add_questions'); end $$;
 
 create function fn_tests_add_questions(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_test_id uuid,
     p_section_ids uuid[],
@@ -8581,7 +8378,7 @@ declare
     v_item record;
     v_next integer;
 begin
-    perform 1 from tests t where t.id = p_test_id and t.tenant_id = p_tenant_id and t.deleted_at is null for update;
+    perform 1 from tests t where t.id = p_test_id and t.deleted_at is null for update;
     if not found then
         return false;
     end if;
@@ -8599,11 +8396,10 @@ begin
         from test_questions tq
         where tq.section_id = v_item.section_id;
 
-        insert into test_questions (tenant_id, test_id, section_id, question_id, display_order)
-        select p_tenant_id, p_test_id, v_item.section_id, q.id, v_next
+        insert into test_questions (test_id, section_id, question_id, display_order)
+        select p_test_id, v_item.section_id, q.id, v_next
         from questions q
         where q.id = v_item.question_id
-          and q.tenant_id = p_tenant_id
           and q.deleted_at is null
         on conflict (test_id, question_id) do nothing;
     end loop;
@@ -8625,7 +8421,7 @@ $$;
 -- The batches a test is open to, when its access mode is "batches".
 do $$ begin perform app_drop_routine('fn_tests_batch_ids'); end $$;
 
-create function fn_tests_batch_ids(p_tenant_id uuid, p_test_id uuid)
+create function fn_tests_batch_ids(p_test_id uuid)
 returns table (batch_id uuid)
 language plpgsql
 stable
@@ -8635,8 +8431,7 @@ begin
     return query
     select b.batch_id
     from test_batches b
-    where b.tenant_id = p_tenant_id
-      and b.test_id = p_test_id
+    where b.test_id = p_test_id
     order by b.batch_id;
 end;
 $$;
@@ -8648,14 +8443,14 @@ $$;
 -- Returns ok | not_found | not_live
 do $$ begin perform app_drop_routine('fn_tests_close'); end $$;
 
-create function fn_tests_close(p_tenant_id uuid, p_user_id uuid, p_id uuid, p_now timestamptz)
+create function fn_tests_close(p_user_id uuid, p_id uuid, p_now timestamptz)
 returns text
 language plpgsql
 as $$
 declare
     t record;
 begin
-    select * into t from tests where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    select * into t from tests where id = p_id and deleted_at is null for update;
     if not found then
         return 'not_found';
     end if;
@@ -8680,7 +8475,7 @@ $$;
 -- Returns no row for an unknown test.
 do $$ begin perform app_drop_routine('fn_tests_get'); end $$;
 
-create function fn_tests_get(p_tenant_id uuid, p_id uuid)
+create function fn_tests_get(p_id uuid)
 returns table (
     id uuid,
     series_id uuid,
@@ -8766,7 +8561,6 @@ begin
     left join users u on u.id = coalesce(t.updated_by, t.created_by)
     left join users rv on rv.id = t.reviewed_by
     where t.id = p_id
-      and t.tenant_id = p_tenant_id
       and t.deleted_at is null;
 end;
 $$;
@@ -8781,7 +8575,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_tests_list'); end $$;
 
 create function fn_tests_list(
-    p_tenant_id uuid,
     p_status text,
     p_series_id uuid,
     p_search text,
@@ -8833,8 +8626,7 @@ begin
         join exams e on e.id = t.exam_id
         left join test_series s on s.id = t.series_id
         left join users u on u.id = coalesce(t.updated_by, t.created_by)
-        where t.tenant_id = p_tenant_id
-          and t.deleted_at is null
+        where t.deleted_at is null
           and (p_series_id is null or t.series_id = p_series_id)
           and (p_exam_year is null or t.exam_year = p_exam_year)
           and (v_search is null or position(v_search in lower(t.name)) > 0)
@@ -8873,14 +8665,14 @@ $$;
 -- Returns ok | not_found | not_approved | open (it is live or finished already)
 do $$ begin perform app_drop_routine('fn_tests_publish'); end $$;
 
-create function fn_tests_publish(p_tenant_id uuid, p_user_id uuid, p_id uuid, p_opens_at timestamptz, p_closes_at timestamptz, p_now timestamptz)
+create function fn_tests_publish(p_user_id uuid, p_id uuid, p_opens_at timestamptz, p_closes_at timestamptz, p_now timestamptz)
 returns text
 language plpgsql
 as $$
 declare
     t record;
 begin
-    select * into t from tests where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    select * into t from tests where id = p_id and deleted_at is null for update;
     if not found then
         return 'not_found';
     end if;
@@ -8910,7 +8702,7 @@ $$;
 -- twice keeps the first time. code: ok, not_found or not_finished (the test is still open or has not opened).
 do $$ begin perform app_drop_routine('fn_tests_publish_results'); end $$;
 
-create function fn_tests_publish_results(p_tenant_id uuid, p_test_id uuid, p_now timestamptz)
+create function fn_tests_publish_results(p_test_id uuid, p_now timestamptz)
 returns text
 language plpgsql
 as $$
@@ -8921,7 +8713,7 @@ begin
     select fn_test_effective_status(t.status, t.opens_at, t.closes_at)
     into v_status
     from tests t
-    where t.id = p_test_id and t.tenant_id = p_tenant_id and t.deleted_at is null
+    where t.id = p_test_id and t.deleted_at is null
     for update;
 
     if not found then
@@ -8944,7 +8736,7 @@ $$;
 -- A question that does not exist, or belongs to another institute, is simply missing from the result.
 do $$ begin perform app_drop_routine('fn_tests_question_info'); end $$;
 
-create function fn_tests_question_info(p_tenant_id uuid, p_ids uuid[])
+create function fn_tests_question_info(p_ids uuid[])
 returns table (
     id uuid,
     family text,
@@ -8962,8 +8754,7 @@ begin
     from questions q
     join subjects sb on sb.id = q.subject_id
     join topics tp on tp.id = q.topic_id
-    where q.tenant_id = p_tenant_id
-      and q.deleted_at is null
+    where q.deleted_at is null
       and q.id = any (coalesce(p_ids, array[]::uuid[]));
 end;
 $$;
@@ -8975,7 +8766,7 @@ $$;
 -- Marks are the question's own default marks: the marking rules of the test are in fn_tests_section_rules.
 do $$ begin perform app_drop_routine('fn_tests_questions'); end $$;
 
-create function fn_tests_questions(p_tenant_id uuid, p_test_id uuid)
+create function fn_tests_questions(p_test_id uuid)
 returns table (
     section_id uuid,
     display_order integer,
@@ -9018,8 +8809,7 @@ begin
     join questions q on q.id = tq.question_id
     join subjects sb on sb.id = q.subject_id
     join topics tp on tp.id = q.topic_id
-    where tq.tenant_id = p_tenant_id
-      and tq.test_id = p_test_id
+    where tq.test_id = p_test_id
     order by ts.display_order, tq.display_order, q.id;
 end;
 $$;
@@ -9035,14 +8825,14 @@ $$;
 -- Returns ok | not_found | changed | wrong_state | open (students can already see it) | unknown_action
 do $$ begin perform app_drop_routine('fn_tests_review'); end $$;
 
-create function fn_tests_review(p_tenant_id uuid, p_user_id uuid, p_id uuid, p_action text, p_note text, p_now timestamptz, p_submitted_at timestamptz default null)
+create function fn_tests_review(p_user_id uuid, p_id uuid, p_action text, p_note text, p_now timestamptz, p_submitted_at timestamptz default null)
 returns text
 language plpgsql
 as $$
 declare
     t record;
 begin
-    select * into t from tests where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    select * into t from tests where id = p_id and deleted_at is null for update;
     if not found then
         return 'not_found';
     end if;
@@ -9099,7 +8889,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_tests_save'); end $$;
 
 create function fn_tests_save(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_is_new boolean,
@@ -9144,18 +8933,18 @@ begin
     end if;
 
     if p_is_new then
-        insert into tests (id, tenant_id, series_id, exam_id, name, kind, duration_minutes, question_count, total_marks,
+        insert into tests (id, series_id, exam_id, name, kind, duration_minutes, question_count, total_marks,
                            status, opens_at, closes_at, end_at_window_close, access_mode, languages, timing_mode,
                            shuffle_questions, shuffle_options, warn_on_tab_switch, tab_switch_limit,
                            show_answers_after_test, allow_pause, max_attempts, results_policy, review_status,
                            published_at, created_by, updated_by, exam_year, paper_no)
-        values (p_id, p_tenant_id, p_series_id, v_exam_id, btrim(p_name), p_kind, p_duration_minutes, p_question_count, p_total_marks,
+        values (p_id, p_series_id, v_exam_id, btrim(p_name), p_kind, p_duration_minutes, p_question_count, p_total_marks,
                 p_status, p_opens_at, p_closes_at, p_end_at_window_close, p_access_mode, p_languages, p_timing_mode,
                 p_shuffle_questions, p_shuffle_options, p_warn_on_tab_switch, p_tab_switch_limit,
                 p_show_answers_after_test, p_allow_pause, p_max_attempts, p_results_policy, coalesce(p_review_status, 'draft'),
                 case when p_status = 'scheduled' then now() end, p_user_id, p_user_id, p_exam_year::smallint, p_paper_no::smallint);
     else
-        perform 1 from tests t where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null for update;
+        perform 1 from tests t where t.id = p_id and t.deleted_at is null for update;
         if not found then
             return false;
         end if;
@@ -9205,41 +8994,40 @@ begin
             id uuid, name text, subject_name text, display_order integer, question_count integer,
             duration_minutes integer, max_attempt_questions integer, rules jsonb, question_ids jsonb)
     loop
-        insert into test_sections (id, tenant_id, test_id, name, subject_name, display_order, question_count,
+        insert into test_sections (id, test_id, name, subject_name, display_order, question_count,
                                    duration_minutes, max_attempt_questions)
-        values (v_section.id, p_tenant_id, p_id, v_section.name, v_section.subject_name, v_section.display_order,
+        values (v_section.id, p_id, v_section.name, v_section.subject_name, v_section.display_order,
                 v_section.question_count, v_section.duration_minutes, v_section.max_attempt_questions);
 
-        insert into test_section_rules (tenant_id, section_id, question_type, marks_correct, marks_negative,
+        insert into test_section_rules (section_id, question_type, marks_correct, marks_negative,
                                         unattempted_marks, partial_marking, partial_marks_per_option)
-        select p_tenant_id, v_section.id, r.question_type, r.marks_correct, r.marks_negative,
+        select v_section.id, r.question_type, r.marks_correct, r.marks_negative,
                coalesce(r.unattempted_marks, 0), coalesce(r.partial_marking, false), r.partial_marks_per_option
         from jsonb_to_recordset(coalesce(v_section.rules, '[]'::jsonb)) as r(
             question_type text, marks_correct numeric, marks_negative numeric, unattempted_marks numeric,
             partial_marking boolean, partial_marks_per_option numeric);
 
-        -- Only questions of this institute are inserted, whatever the caller sent.
-        insert into test_questions (tenant_id, test_id, section_id, question_id, display_order)
-        select p_tenant_id, p_id, v_section.id, q.id, (e.ord)::integer
+        -- Only questions that exist are inserted, whatever the caller sent.
+        insert into test_questions (test_id, section_id, question_id, display_order)
+        select p_id, v_section.id, q.id, (e.ord)::integer
         from jsonb_array_elements_text(coalesce(v_section.question_ids, '[]'::jsonb)) with ordinality as e(val, ord)
-        join questions q on q.id = e.val::uuid and q.tenant_id = p_tenant_id and q.deleted_at is null;
+        join questions q on q.id = e.val::uuid and q.deleted_at is null;
     end loop;
 
-    -- The foreign key alone would take a batch of any institute.
+    -- The foreign key alone would take a deleted batch.
     if exists (select 1
                from unnest(coalesce(p_batch_ids, array[]::uuid[])) as sent(batch_id)
                where not exists (select 1
                                  from batches b
                                  where b.id = sent.batch_id
-                                   and b.tenant_id = p_tenant_id
                                    and (b.deleted_at is null
                                         or exists (select 1 from test_batches tb where tb.test_id = p_id and tb.batch_id = b.id)))) then
         raise exception 'unknown_batch' using errcode = 'PK022';
     end if;
 
     delete from test_batches where test_id = p_id;
-    insert into test_batches (tenant_id, test_id, batch_id)
-    select p_tenant_id, p_id, b.batch_id
+    insert into test_batches (test_id, batch_id)
+    select p_id, b.batch_id
     from (select distinct unnest(coalesce(p_batch_ids, array[]::uuid[])) as batch_id) b;
 
     return true;
@@ -9252,7 +9040,7 @@ $$;
 -- The marking rules of every section of a test.
 do $$ begin perform app_drop_routine('fn_tests_section_rules'); end $$;
 
-create function fn_tests_section_rules(p_tenant_id uuid, p_test_id uuid)
+create function fn_tests_section_rules(p_test_id uuid)
 returns table (
     section_id uuid,
     question_type text,
@@ -9271,8 +9059,7 @@ begin
            r.partial_marking, r.partial_marks_per_option
     from test_section_rules r
     join test_sections s on s.id = r.section_id
-    where r.tenant_id = p_tenant_id
-      and s.test_id = p_test_id
+    where s.test_id = p_test_id
     order by s.display_order, r.question_type;
 end;
 $$;
@@ -9283,7 +9070,7 @@ $$;
 -- The sections of a test, in order.
 do $$ begin perform app_drop_routine('fn_tests_sections'); end $$;
 
-create function fn_tests_sections(p_tenant_id uuid, p_test_id uuid)
+create function fn_tests_sections(p_test_id uuid)
 returns table (
     id uuid,
     name text,
@@ -9301,8 +9088,7 @@ begin
     select s.id, s.name, s.subject_name, s.display_order::integer, s.question_count::integer,
            s.duration_minutes::integer, s.max_attempt_questions::integer
     from test_sections s
-    where s.tenant_id = p_tenant_id
-      and s.test_id = p_test_id
+    where s.test_id = p_test_id
     order by s.display_order;
 end;
 $$;
@@ -9316,7 +9102,7 @@ $$;
 do $$ begin perform app_drop_routine('fn_tests_sync_status'); end $$;
 
 create function fn_tests_sync_status()
-returns table (test_id uuid, tenant_id uuid, new_status text)
+returns table (test_id uuid, platform_id uuid, new_status text)
 language plpgsql
 as $$
 #variable_conflict use_column
@@ -9329,7 +9115,7 @@ begin
           and t.status in ('scheduled', 'live')
           and t.closes_at is not null
           and t.closes_at <= now()
-        returning t.id, t.tenant_id, t.status
+        returning t.id, t.status
     ),
     opened as (
         update tests t
@@ -9339,11 +9125,11 @@ begin
           and t.opens_at is not null
           and t.opens_at <= now()
           and (t.closes_at is null or t.closes_at > now())
-        returning t.id, t.tenant_id, t.status
+        returning t.id, t.status
     )
-    select c.id, c.tenant_id, c.status from closed c
+    select c.id, (select g.id from platform_profile g), c.status from closed c
     union all
-    select o.id, o.tenant_id, o.status from opened o;
+    select o.id, (select g.id from platform_profile g), o.status from opened o;
 end;
 $$;
 
@@ -9354,21 +9140,21 @@ $$;
 -- subject raises unique_violation (constraint ux_topics_name).
 do $$ begin perform app_drop_routine('fn_topics_create'); end $$;
 
-create function fn_topics_create(p_tenant_id uuid, p_id uuid, p_subject_id uuid, p_name text)
+create function fn_topics_create(p_id uuid, p_subject_id uuid, p_name text)
 returns table (id uuid, subject_id uuid, name text)
 language plpgsql
 as $$
 #variable_conflict use_column
 begin
     perform 1 from subjects s
-    where s.id = p_subject_id and s.tenant_id = p_tenant_id and s.deleted_at is null;
+    where s.id = p_subject_id and s.deleted_at is null;
 
     if not found then
         return;
     end if;
 
-    insert into topics (id, tenant_id, subject_id, name, display_order)
-    values (p_id, p_tenant_id, p_subject_id, btrim(p_name),
+    insert into topics (id, subject_id, name, display_order)
+    values (p_id, p_subject_id, btrim(p_name),
             coalesce((select max(t.display_order) from topics t where t.subject_id = p_subject_id), 0) + 1);
 
     return query
@@ -9383,14 +9169,14 @@ $$;
 -- Returns no row for an unknown topic.
 do $$ begin perform app_drop_routine('fn_topics_get_subject'); end $$;
 
-create function fn_topics_get_subject(p_tenant_id uuid, p_id uuid)
+create function fn_topics_get_subject(p_id uuid)
 returns uuid
 language sql
 stable
 as $$
     select t.subject_id
     from topics t
-    where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null
+    where t.id = p_id and t.deleted_at is null
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -9400,13 +9186,13 @@ $$;
 -- question still uses it.
 do $$ begin perform app_drop_routine('fn_topics_remove'); end $$;
 
-create function fn_topics_remove(p_tenant_id uuid, p_id uuid)
+create function fn_topics_remove(p_id uuid)
 returns boolean
 language plpgsql
 as $$
 begin
     perform 1 from topics t
-    where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null
+    where t.id = p_id and t.deleted_at is null
     for update;
 
     if not found then
@@ -9429,7 +9215,7 @@ $$;
 -- raises unique_violation (constraint ux_topics_name).
 do $$ begin perform app_drop_routine('fn_topics_rename'); end $$;
 
-create function fn_topics_rename(p_tenant_id uuid, p_id uuid, p_name text)
+create function fn_topics_rename(p_id uuid, p_name text)
 returns boolean
 language plpgsql
 as $$
@@ -9437,7 +9223,6 @@ begin
     update topics t
     set name = btrim(p_name)
     where t.id = p_id
-      and t.tenant_id = p_tenant_id
       and t.deleted_at is null;
 
     return found;
@@ -9451,7 +9236,7 @@ $$;
 -- before the setting was made is a Student already: that account becomes the SuperAdmin.
 do $$ begin perform app_drop_routine('fn_users_create_superadmin'); end $$;
 
-create function fn_users_create_superadmin(p_tenant_id uuid, p_id uuid, p_email text, p_email_key text, p_full_name text)
+create function fn_users_create_superadmin(p_id uuid, p_email text, p_email_key text, p_full_name text)
 returns uuid
 language plpgsql
 as $$
@@ -9459,15 +9244,15 @@ declare
     v_id uuid;
 begin
     update users
-    set role = 'SuperAdmin', tenant_id = p_tenant_id
+    set role = 'SuperAdmin'
     where email_key = p_email_key and deleted_at is null and role in ('Student', 'Applicant')
     returning id into v_id;
     if v_id is not null then
         return v_id;
     end if;
 
-    insert into users (id, tenant_id, email, email_key, full_name, role, status)
-    values (p_id, p_tenant_id, p_email, p_email_key, p_full_name, 'SuperAdmin', 'invited');
+    insert into users (id, email, email_key, full_name, role, status)
+    values (p_id, p_email, p_email_key, p_full_name, 'SuperAdmin', 'invited');
     return p_id;
 end;
 $$;
@@ -9483,7 +9268,7 @@ $$;
 -- An unknown key holds nobody. p_today is today in India.
 do $$ begin perform app_drop_routine('fn_wa_audience_members'); end $$;
 
-create function fn_wa_audience_members(p_tenant_id uuid, p_key text, p_today date)
+create function fn_wa_audience_members(p_key text, p_today date)
 returns table (
     student_id uuid,
     student_name text,
@@ -9515,8 +9300,7 @@ begin
     left join student_profiles sp on sp.user_id = u.id
     left join batch_students bs on bs.student_id = u.id and bs.left_on is null
     left join batches b on b.id = bs.batch_id and b.deleted_at is null
-    where u.tenant_id = p_tenant_id
-      and u.role = 'Student'
+    where u.role = 'Student'
       and u.status <> 'disabled'
       and u.deleted_at is null
       and fn_wa_phone(u.phone) is not null
@@ -9527,7 +9311,6 @@ begin
                    from fee_plans fp
                    join fee_instalments i on i.plan_id = fp.id
                    where fp.student_id = u.id
-                     and fp.tenant_id = p_tenant_id
                      and fp.status = 'active'
                      and fp.deleted_at is null
                      and i.paid_amount < i.amount
@@ -9546,7 +9329,7 @@ $$;
 -- name is the batch name for a batch group and null for the other two.
 do $$ begin perform app_drop_routine('fn_wa_audiences'); end $$;
 
-create function fn_wa_audiences(p_tenant_id uuid, p_today date)
+create function fn_wa_audiences(p_today date)
 returns table (key text, name text, recipients integer, skipped integer)
 language plpgsql
 stable
@@ -9561,14 +9344,14 @@ begin
         union all
         select 'batch:' || b.id::text, b.name, 2
         from batches b
-        where b.tenant_id = p_tenant_id and b.deleted_at is null
+        where b.deleted_at is null
     )
     select k.key,
            k.name,
            (count(*) filter (where m.opted_in))::integer,
            (count(*) filter (where not m.opted_in))::integer
     from keys k
-    left join lateral fn_wa_audience_members(p_tenant_id, k.key, p_today) m on true
+    left join lateral fn_wa_audience_members(k.key, p_today) m on true
     group by k.key, k.name, k.sort_no
     order by k.sort_no, lower(k.name), k.key;
 end;
@@ -9581,7 +9364,7 @@ $$;
 -- already handed to WhatsApp; the messages still waiting are left unsent. code: ok | NOT_FOUND | ALREADY_SENT.
 do $$ begin perform app_drop_routine('fn_wa_campaigns_cancel'); end $$;
 
-create function fn_wa_campaigns_cancel(p_tenant_id uuid, p_id uuid)
+create function fn_wa_campaigns_cancel(p_id uuid)
 returns table (code text, stopped integer)
 language plpgsql
 as $$
@@ -9592,7 +9375,7 @@ declare
 begin
     select c.status into v_status
     from whatsapp_campaigns c
-    where c.id = p_id and c.tenant_id = p_tenant_id and c.deleted_at is null
+    where c.id = p_id and c.deleted_at is null
     for update;
 
     if not found or v_status = 'cancelled' then
@@ -9627,7 +9410,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_wa_campaigns_create'); end $$;
 
 create function fn_wa_campaigns_create(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_name text,
     p_template_id uuid,
@@ -9646,11 +9428,11 @@ declare
     v_recipients integer;
     v_id uuid := gen_random_uuid();
 begin
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     select t.id, t.name, t.status into v_template
     from whatsapp_templates t
-    where t.id = p_template_id and t.tenant_id = p_tenant_id and t.deleted_at is null;
+    where t.id = p_template_id and t.deleted_at is null;
 
     if not found then
         return query select 'TEMPLATE_NOT_FOUND'::text, null::uuid, 0;
@@ -9666,7 +9448,7 @@ begin
         v_batch_id := substr(p_audience_key, 7)::uuid;
         select b.name into v_batch_name
         from batches b
-        where b.id = v_batch_id and b.tenant_id = p_tenant_id and b.deleted_at is null;
+        where b.id = v_batch_id and b.deleted_at is null;
 
         if not found then
             return query select 'AUDIENCE_NOT_FOUND'::text, null::uuid, 0;
@@ -9678,7 +9460,7 @@ begin
     end if;
 
     select count(*)::integer into v_recipients
-    from fn_wa_audience_members(p_tenant_id, p_audience_key, p_today) m
+    from fn_wa_audience_members(p_audience_key, p_today) m
     where m.opted_in;
 
     if v_recipients = 0 then
@@ -9687,9 +9469,9 @@ begin
     end if;
 
     insert into whatsapp_campaigns
-        (id, tenant_id, name, template_id, template_name, audience_key, audience_name, status, scheduled_at, recipients, created_by)
+        (id, name, template_id, template_name, audience_key, audience_name, status, scheduled_at, recipients, created_by)
     values
-        (v_id, p_tenant_id, btrim(p_name), v_template.id, v_template.name, p_audience_key, v_batch_name,
+        (v_id, btrim(p_name), v_template.id, v_template.name, p_audience_key, v_batch_name,
          case when p_when = 'draft' then 'draft' else 'scheduled' end,
          case p_when when 'later' then p_scheduled_at else now() end,
          v_recipients, p_user_id);
@@ -9701,15 +9483,15 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_wa_campaigns_due.sql
 -- ---------------------------------------------------------------------------
--- The campaigns whose time has come, for every institute, oldest first. Run by the worker as the platform.
+-- The campaigns whose time has come, oldest first. Run by the worker as the platform.
 do $$ begin perform app_drop_routine('fn_wa_campaigns_due'); end $$;
 
 create function fn_wa_campaigns_due(p_limit integer)
-returns table (tenant_id uuid, id uuid)
+returns table (platform_id uuid, id uuid)
 language sql
 stable
 as $$
-    select c.tenant_id, c.id
+    select (select g.id from platform_profile g), c.id
     from whatsapp_campaigns c
     where c.status = 'scheduled' and c.deleted_at is null and c.scheduled_at <= now()
     order by c.scheduled_at, c.id
@@ -9723,7 +9505,7 @@ $$;
 -- code: ok | NOT_FOUND | NOT_DRAFT | TEMPLATE_NOT_APPROVED.
 do $$ begin perform app_drop_routine('fn_wa_campaigns_launch'); end $$;
 
-create function fn_wa_campaigns_launch(p_tenant_id uuid, p_id uuid)
+create function fn_wa_campaigns_launch(p_id uuid)
 returns table (code text)
 language plpgsql
 as $$
@@ -9735,7 +9517,7 @@ begin
     select c.status, t.status into v_status, v_template_status
     from whatsapp_campaigns c
     join whatsapp_templates t on t.id = c.template_id
-    where c.id = p_id and c.tenant_id = p_tenant_id and c.deleted_at is null
+    where c.id = p_id and c.deleted_at is null
     for update of c;
 
     if not found or v_status = 'cancelled' then
@@ -9769,7 +9551,7 @@ $$;
 -- (a read message was also delivered). failed = gave up after retrying, skipped = left out because a detail was missing.
 do $$ begin perform app_drop_routine('fn_wa_campaigns_list'); end $$;
 
-create function fn_wa_campaigns_list(p_tenant_id uuid, p_id uuid default null)
+create function fn_wa_campaigns_list(p_id uuid default null)
 returns table (
     id uuid,
     name text,
@@ -9807,8 +9589,7 @@ begin
         from whatsapp_messages x
         where x.campaign_id = c.id
     ) m on true
-    where c.tenant_id = p_tenant_id
-      and c.deleted_at is null
+    where c.deleted_at is null
       and c.status <> 'cancelled'
       and (p_id is null or c.id = p_id)
     order by c.scheduled_at desc, c.id
@@ -9827,7 +9608,7 @@ $$;
 --       | TEMPLATE_UNAVAILABLE (WhatsApp turned the changed template down; the campaign is dropped).
 do $$ begin perform app_drop_routine('fn_wa_campaigns_start'); end $$;
 
-create function fn_wa_campaigns_start(p_tenant_id uuid, p_id uuid, p_today date)
+create function fn_wa_campaigns_start(p_id uuid, p_today date)
 returns table (code text, queued integer, skipped integer)
 language plpgsql
 as $$
@@ -9841,7 +9622,6 @@ begin
     select c.* into v_campaign
     from whatsapp_campaigns c
     where c.id = p_id
-      and c.tenant_id = p_tenant_id
       and c.deleted_at is null
       and c.status = 'scheduled'
       and c.scheduled_at <= now()
@@ -9868,9 +9648,8 @@ begin
     end if;
 
     insert into whatsapp_messages
-        (tenant_id, kind, campaign_id, template_id, student_id, to_phone, body, variables, status, error, created_by)
-    select p_tenant_id,
-           'campaign',
+        (kind, campaign_id, template_id, student_id, to_phone, body, variables, status, error, created_by)
+    select 'campaign',
            v_campaign.id,
            v_template.id,
            m.student_id,
@@ -9880,8 +9659,8 @@ begin
            case when cardinality(y.missing) > 0 then 'skipped' else 'queued' end,
            case when cardinality(y.missing) > 0 then 'Missing: ' || array_to_string(y.missing, ', ') end,
            v_campaign.created_by
-    from fn_wa_audience_members(p_tenant_id, v_campaign.audience_key, p_today) m
-    cross join lateral (select fn_wa_student_values(p_tenant_id, m.student_id) as vals) x
+    from fn_wa_audience_members(v_campaign.audience_key, p_today) m
+    cross join lateral (select fn_wa_student_values(m.student_id) as vals) x
     cross join lateral (
         select coalesce(array(select v from unnest(v_template.variables) as v where not (x.vals ? v)), '{}'::text[]) as missing
     ) y
@@ -9917,36 +9696,36 @@ $$;
 -- template row (even a deleted one) is left alone, so a template the staff changed is never put back.
 do $$ begin perform app_drop_routine('fn_wa_ensure_default_templates'); end $$;
 
-create function fn_wa_ensure_default_templates(p_tenant_id uuid)
+create function fn_wa_ensure_default_templates()
 returns void
 language plpgsql
 as $$
 declare
     v_today date := (now() at time zone 'Asia/Kolkata')::date;
 begin
-    if exists (select 1 from whatsapp_templates t where t.tenant_id = p_tenant_id) then
+    if exists (select 1 from whatsapp_templates t) then
         return;
     end if;
 
     insert into whatsapp_templates
-        (tenant_id, name, body, variables, status, purpose, suggested_audience, submitted_on, submitted_at, reviewed_at)
+        (name, body, variables, status, purpose, suggested_audience, submitted_on, submitted_at, reviewed_at)
     values
-        (p_tenant_id, 'Fee reminder',
+        ('Fee reminder',
          'Hello [Student name], your fee instalment of [Amount] is due on [Due date]. Please pay at the institute office or online. Ignore this message if you have already paid.',
          array['Student name', 'Amount', 'Due date'], 'approved', 'fee-reminder', 'overdue-fees', v_today, now(), now()),
-        (p_tenant_id, 'Test reminder',
+        ('Test reminder',
          'Hello [Student name], your test [Test name] is on [Test time]. Please sign in a few minutes early and keep your charger ready. All the best!',
          array['Student name', 'Test name', 'Test time'], 'approved', null, 'all-students', v_today, now(), now()),
-        (p_tenant_id, 'Welcome',
+        ('Welcome',
          'Welcome, [Student name]! You are in the [Batch name] batch. Sign in with your Google account to see your tests and results.',
          array['Student name', 'Batch name'], 'approved', null, null, v_today, now(), now()),
-        (p_tenant_id, 'Result announcement',
+        ('Result announcement',
          'Hello [Student name], the results of [Test name] are out. Sign in to see your score, your rank and the analysis of every question.',
          array['Student name', 'Test name'], 'approved', null, 'all-students', v_today, now(), now()),
-        (p_tenant_id, 'Demo class confirmation',
+        ('Demo class confirmation',
          'Hello [Student name], your demo class for [Batch name] is booked. We will call you before the class with the time and the place.',
          array['Student name', 'Batch name'], 'approved', null, null, v_today, now(), now()),
-        (p_tenant_id, 'Fee quote',
+        ('Fee quote',
          'Hello [Student name], here is your fee quote for [Batch name]: [Amount] for the whole course. Call us to book your seat.',
          array['Student name', 'Batch name', 'Amount'], 'approved', null, null, v_today, now(), now())
     on conflict do nothing;
@@ -10022,14 +9801,14 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_wa_messages_claim.sql
 -- ---------------------------------------------------------------------------
--- Takes up to p_limit queued messages whose time has come, for every institute, and marks them as being sent by p_worker.
+-- Takes up to p_limit queued messages whose time has come, and marks them as being sent by p_worker.
 -- "for update skip locked" means two workers never take the same row. attempts counts this try.
 do $$ begin perform app_drop_routine('fn_wa_messages_claim'); end $$;
 
 create function fn_wa_messages_claim(p_limit integer, p_worker text)
 returns table (
     id uuid,
-    tenant_id uuid,
+    platform_id uuid,
     template_id uuid,
     template_name text,
     provider_template_id text,
@@ -10052,9 +9831,9 @@ as $$
         set status = 'sending', locked_at = now(), locked_by = p_worker, attempts = m.attempts + 1
         from picked
         where m.id = picked.id
-        returning m.id, m.tenant_id, m.template_id, m.to_phone, m.body, m.variables, m.attempts
+        returning m.id, m.template_id, m.to_phone, m.body, m.variables, m.attempts
     )
-    select k.id, k.tenant_id, k.template_id, t.name, t.provider_template_id, k.to_phone, k.body, k.variables::text, k.attempts::integer
+    select k.id, (select g.id from platform_profile g), k.template_id, t.name, t.provider_template_id, k.to_phone, k.body, k.variables::text, k.attempts::integer
     from taken k
     join whatsapp_templates t on t.id = k.template_id
     order by k.id
@@ -10126,7 +9905,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_wa_messages_record'); end $$;
 
 create function fn_wa_messages_record(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_user_name text,
     p_kind text,
@@ -10155,10 +9933,10 @@ declare
     v_message_id uuid := gen_random_uuid();
 begin
     insert into whatsapp_messages
-        (id, tenant_id, kind, template_id, lead_id, student_id, to_phone, body, variables, status, attempts,
+        (id, kind, template_id, lead_id, student_id, to_phone, body, variables, status, attempts,
          provider_message_id, sent_at, delivered_at, created_by)
     values
-        (v_message_id, p_tenant_id, p_kind, p_template_id,
+        (v_message_id, p_kind, p_template_id,
          case when p_kind = 'lead' then p_lead_id end,
          case when p_kind = 'fee-reminder' then p_student_id end,
          p_to_phone, p_body, coalesce(p_variables, '{}'::jsonb),
@@ -10172,7 +9950,7 @@ begin
     if p_kind = 'lead' then
         return query
         select v_message_id, e.id, e.lead_id, e.code, e.params, e.body, e.at, e.by_name
-        from fn_leads_add_event(p_tenant_id, p_lead_id, p_user_id, p_user_name, 'whatsapp-sent',
+        from fn_leads_add_event(p_lead_id, p_user_id, p_user_name, 'whatsapp-sent',
                                 jsonb_build_object('template', p_template_name), p_body) e;
     else
         return query select v_message_id, null::uuid, null::uuid, null::text, null::text, null::text, null::timestamptz, null::text;
@@ -10262,7 +10040,7 @@ $$;
 -- WhatsApp reminders off) | NO_PHONE | TEMPLATE_NOT_APPROVED | DETAILS_MISSING (missing says which). Nothing is written.
 do $$ begin perform app_drop_routine('fn_wa_prepare_fee_reminder'); end $$;
 
-create function fn_wa_prepare_fee_reminder(p_tenant_id uuid, p_student_id uuid)
+create function fn_wa_prepare_fee_reminder(p_student_id uuid)
 returns table (
     code text,
     template_id uuid,
@@ -10283,15 +10061,15 @@ declare
     v_values jsonb;
     v_missing text[];
 begin
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     select u.full_name, fn_wa_phone(u.phone) as phone, coalesce(sp.whatsapp_reminders, true) as opted_in
     into v_student
     from users u
     left join student_profiles sp on sp.user_id = u.id
-    where u.id = p_student_id and u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null
+    where u.id = p_student_id and u.role = 'Student' and u.deleted_at is null
       and exists (select 1 from fee_plans fp
-                  where fp.student_id = u.id and fp.tenant_id = p_tenant_id and fp.status = 'active' and fp.deleted_at is null);
+                  where fp.student_id = u.id and fp.status = 'active' and fp.deleted_at is null);
 
     if not found then
         return query select 'STUDENT_NOT_FOUND'::text, null::uuid, null::text, null::text, null::text, null::text, null::text, null::text, null::text[];
@@ -10301,7 +10079,7 @@ begin
     select exists (select 1
                    from fee_plans fp
                    join fee_instalments i on i.plan_id = fp.id
-                   where fp.student_id = p_student_id and fp.tenant_id = p_tenant_id and fp.status = 'active'
+                   where fp.student_id = p_student_id and fp.status = 'active'
                      and fp.deleted_at is null and i.paid_amount < i.amount)
     into v_open;
 
@@ -10322,14 +10100,14 @@ begin
 
     select t.id, t.name, t.body, t.variables, t.status, t.provider_template_id into v_template
     from whatsapp_templates t
-    where t.tenant_id = p_tenant_id and t.purpose = 'fee-reminder' and t.deleted_at is null;
+    where t.purpose = 'fee-reminder' and t.deleted_at is null;
 
     if not found or v_template.status <> 'approved' then
         return query select 'TEMPLATE_NOT_APPROVED'::text, v_template.id, v_template.name, null::text, v_student.full_name, null::text, null::text, null::text, null::text[];
         return;
     end if;
 
-    v_values := fn_wa_student_values(p_tenant_id, p_student_id);
+    v_values := fn_wa_student_values(p_student_id);
     v_missing := coalesce(array(select v from unnest(v_template.variables) as v where not (v_values ? v)), '{}'::text[]);
 
     if cardinality(v_missing) > 0 then
@@ -10353,7 +10131,7 @@ $$;
 -- Nothing is written.
 do $$ begin perform app_drop_routine('fn_wa_prepare_lead'); end $$;
 
-create function fn_wa_prepare_lead(p_tenant_id uuid, p_lead_id uuid, p_template_id uuid)
+create function fn_wa_prepare_lead(p_lead_id uuid, p_template_id uuid)
 returns table (
     code text,
     template_id uuid,
@@ -10373,12 +10151,12 @@ declare
     v_values jsonb;
     v_missing text[];
 begin
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     select l.name, l.phone, l.whatsapp_opt_in, l.preferred_batch, l.course_fee, l.scholarship_percent
     into v_lead
     from leads l
-    where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null;
+    where l.id = p_lead_id and l.deleted_at is null;
 
     if not found then
         return query select 'LEAD_NOT_FOUND'::text, null::uuid, null::text, null::text, null::text, null::text, null::text, null::text, null::text[];
@@ -10387,7 +10165,7 @@ begin
 
     select t.id, t.name, t.body, t.variables, t.status, t.provider_template_id into v_template
     from whatsapp_templates t
-    where t.id = p_template_id and t.tenant_id = p_tenant_id and t.deleted_at is null;
+    where t.id = p_template_id and t.deleted_at is null;
 
     if not found then
         return query select 'TEMPLATE_NOT_FOUND'::text, null::uuid, null::text, null::text, v_lead.name, null::text, null::text, null::text, null::text[];
@@ -10431,7 +10209,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_wa_reply_apply'); end $$;
 
 create function fn_wa_reply_apply(
-    p_tenant_id uuid,
     p_provider_event_id text,
     p_from_phone text,
     p_body text,
@@ -10454,20 +10231,20 @@ begin
     end if;
 
     if p_provider_event_id is not null
-       and exists (select 1 from whatsapp_replies r where r.tenant_id = p_tenant_id and r.provider_event_id = p_provider_event_id) then
+       and exists (select 1 from whatsapp_replies r where r.provider_event_id = p_provider_event_id) then
         return query select 'DUPLICATE'::text, false;
         return;
     end if;
 
     select m.id, m.lead_id, m.student_id into v_message_id, v_lead_id, v_student_id
     from whatsapp_messages m
-    where m.tenant_id = p_tenant_id and m.to_phone = v_phone and m.sent_at is not null
+    where m.to_phone = v_phone and m.sent_at is not null
     order by m.sent_at desc
     limit 1;
 
     begin
-        insert into whatsapp_replies (tenant_id, provider_event_id, from_phone, body, received_at, message_id, lead_id, student_id, opted_out)
-        values (p_tenant_id, p_provider_event_id, v_phone, left(coalesce(p_body, ''), 1000), v_received,
+        insert into whatsapp_replies (provider_event_id, from_phone, body, received_at, message_id, lead_id, student_id, opted_out)
+        values (p_provider_event_id, v_phone, left(coalesce(p_body, ''), 1000), v_received,
                 v_message_id, v_lead_id, v_student_id, coalesce(p_stop, false));
     exception when unique_violation then
         return query select 'DUPLICATE'::text, false;
@@ -10483,19 +10260,19 @@ begin
     if coalesce(p_stop, false) then
         update leads l
         set whatsapp_opt_in = false
-        where l.tenant_id = p_tenant_id and l.phone = v_phone and l.deleted_at is null and l.whatsapp_opt_in;
+        where l.phone = v_phone and l.deleted_at is null and l.whatsapp_opt_in;
 
         -- A student who never opened the profile screen has no profile row yet; one is made with the choice already off.
-        insert into student_profiles (user_id, tenant_id, whatsapp_reminders)
-        select u.id, p_tenant_id, false
+        insert into student_profiles (user_id, whatsapp_reminders)
+        select u.id, false
         from users u
-        where u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null and fn_wa_phone(u.phone) = v_phone
+        where u.role = 'Student' and u.deleted_at is null and fn_wa_phone(u.phone) = v_phone
         on conflict (user_id) do update set whatsapp_reminders = false
         where student_profiles.whatsapp_reminders;
 
         update whatsapp_messages m
         set status = 'skipped', error = 'The family asked to stop WhatsApp messages.', locked_at = null, locked_by = null
-        where m.tenant_id = p_tenant_id and m.to_phone = v_phone and m.status = 'queued';
+        where m.to_phone = v_phone and m.status = 'queued';
     end if;
 
     return query select 'ok'::text, coalesce(p_stop, false);
@@ -10511,7 +10288,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_wa_status_apply'); end $$;
 
 create function fn_wa_status_apply(
-    p_tenant_id uuid,
     p_provider_message_id text,
     p_status text,
     p_at timestamptz,
@@ -10527,7 +10303,7 @@ declare
 begin
     select m.id, m.status into v_id, v_status
     from whatsapp_messages m
-    where m.tenant_id = p_tenant_id and m.provider_message_id = p_provider_message_id
+    where m.provider_message_id = p_provider_message_id
     for update;
 
     if not found then
@@ -10575,7 +10351,7 @@ $$;
 --   Test time     when that test opens, in Indian time, "Sun 6 Dec, 9:00 am"
 do $$ begin perform app_drop_routine('fn_wa_student_values'); end $$;
 
-create function fn_wa_student_values(p_tenant_id uuid, p_student_id uuid)
+create function fn_wa_student_values(p_student_id uuid)
 returns jsonb
 language plpgsql
 stable
@@ -10591,15 +10367,14 @@ declare
 begin
     select u.full_name into v_name
     from users u
-    where u.id = p_student_id and u.tenant_id = p_tenant_id and u.deleted_at is null;
+    where u.id = p_student_id and u.deleted_at is null;
 
-    v_batch := fn_student_batch_name(p_tenant_id, p_student_id);
+    v_batch := fn_student_batch_name(p_student_id);
 
     select i.amount - i.paid_amount, i.due_on into v_amount, v_due
     from fee_plans fp
     join fee_instalments i on i.plan_id = fp.id
     where fp.student_id = p_student_id
-      and fp.tenant_id = p_tenant_id
       and fp.status = 'active'
       and fp.deleted_at is null
       and i.paid_amount < i.amount
@@ -10613,7 +10388,6 @@ begin
       and s.status = 'active'
       and s.valid_from <= now()
       and s.valid_until > now()
-      and t.tenant_id = p_tenant_id
       and t.deleted_at is null
       and t.status in ('scheduled', 'live')
       and t.opens_at > now()
@@ -10638,7 +10412,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_wa_templates_create'); end $$;
 
 create function fn_wa_templates_create(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_name text,
     p_body text,
@@ -10650,17 +10423,17 @@ as $$
 declare
     v_id uuid := gen_random_uuid();
 begin
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     if exists (select 1 from whatsapp_templates t
-               where t.tenant_id = p_tenant_id and t.deleted_at is null and lower(t.name) = lower(btrim(p_name))) then
+               where t.deleted_at is null and lower(t.name) = lower(btrim(p_name))) then
         return query select 'NAME_TAKEN'::text, null::uuid;
         return;
     end if;
 
     begin
-        insert into whatsapp_templates (id, tenant_id, name, body, variables, status, submitted_on, submitted_at, created_by)
-        values (v_id, p_tenant_id, btrim(p_name), btrim(p_body), coalesce(p_variables, '{}'), 'in-review',
+        insert into whatsapp_templates (id, name, body, variables, status, submitted_on, submitted_at, created_by)
+        values (v_id, btrim(p_name), btrim(p_body), coalesce(p_variables, '{}'), 'in-review',
                 (now() at time zone 'Asia/Kolkata')::date, now(), p_user_id);
     exception when unique_violation then
         return query select 'NAME_TAKEN'::text, null::uuid;
@@ -10677,7 +10450,7 @@ $$;
 -- One template, by id or by purpose ("fee-reminder"). Pass one of the two; no row when there is none.
 do $$ begin perform app_drop_routine('fn_wa_templates_get'); end $$;
 
-create function fn_wa_templates_get(p_tenant_id uuid, p_id uuid default null, p_purpose text default null)
+create function fn_wa_templates_get(p_id uuid default null, p_purpose text default null)
 returns table (
     id uuid,
     name text,
@@ -10694,14 +10467,13 @@ language plpgsql
 as $$
 #variable_conflict use_column
 begin
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     return query
     select t.id, t.name, t.body, t.variables, t.status, t.purpose, t.suggested_audience, t.used_count,
            t.submitted_on, t.rejection_reason, t.created_at
     from whatsapp_templates t
-    where t.tenant_id = p_tenant_id
-      and t.deleted_at is null
+    where t.deleted_at is null
       and ((p_id is not null and t.id = p_id)
            or (p_id is null and p_purpose is not null and t.purpose = p_purpose));
 end;
@@ -10714,7 +10486,7 @@ $$;
 -- opens on the ones the staff reach for, then the ones waiting for WhatsApp.
 do $$ begin perform app_drop_routine('fn_wa_templates_list'); end $$;
 
-create function fn_wa_templates_list(p_tenant_id uuid)
+create function fn_wa_templates_list()
 returns table (
     id uuid,
     name text,
@@ -10731,13 +10503,13 @@ language plpgsql
 as $$
 #variable_conflict use_column
 begin
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     return query
     select t.id, t.name, t.body, t.variables, t.status, t.purpose, t.suggested_audience, t.used_count,
            t.submitted_on, t.rejection_reason, t.created_at
     from whatsapp_templates t
-    where t.tenant_id = p_tenant_id and t.deleted_at is null
+    where t.deleted_at is null
     order by case t.status when 'approved' then 0 when 'in-review' then 1 else 2 end,
              t.used_count desc, lower(t.name), t.id;
 end;
@@ -10746,12 +10518,12 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_wa_templates_pending.sql
 -- ---------------------------------------------------------------------------
--- The templates that wait for WhatsApp's answer, for every institute, the oldest first. Run by the review job as the platform.
+-- The templates that wait for WhatsApp's answer, the oldest first. Run by the review job as the platform.
 do $$ begin perform app_drop_routine('fn_wa_templates_pending'); end $$;
 
 create function fn_wa_templates_pending(p_limit integer)
 returns table (
-    tenant_id uuid,
+    platform_id uuid,
     id uuid,
     name text,
     body text,
@@ -10760,7 +10532,7 @@ returns table (
 language sql
 stable
 as $$
-    select t.tenant_id, t.id, t.name, t.body, t.provider_template_id, t.submitted_at
+    select (select g.id from platform_profile g), t.id, t.name, t.body, t.provider_template_id, t.submitted_at
     from whatsapp_templates t
     where t.status = 'in-review' and t.deleted_at is null
     order by t.submitted_at, t.id
@@ -10775,7 +10547,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_wa_templates_review'); end $$;
 
 create function fn_wa_templates_review(
-    p_tenant_id uuid,
     p_id uuid,
     p_provider_template_id text,
     p_status text,
@@ -10795,7 +10566,6 @@ begin
         rejection_reason = case when p_status = 'rejected'
                                 then coalesce(nullif(btrim(p_reason), ''), 'WhatsApp did not say why.') end
     where t.id = p_id
-      and t.tenant_id = p_tenant_id
       and t.status = 'in-review'
       and t.provider_template_id = p_provider_template_id
       and t.deleted_at is null;
@@ -10811,7 +10581,7 @@ $$;
 -- has no id yet and still has the text that was sent (it could have been changed in the meantime). Returns whether it applied.
 do $$ begin perform app_drop_routine('fn_wa_templates_set_provider'); end $$;
 
-create function fn_wa_templates_set_provider(p_tenant_id uuid, p_id uuid, p_body text, p_provider_template_id text)
+create function fn_wa_templates_set_provider(p_id uuid, p_body text, p_provider_template_id text)
 returns boolean
 language plpgsql
 as $$
@@ -10820,7 +10590,6 @@ begin
     update whatsapp_templates t
     set provider_template_id = p_provider_template_id
     where t.id = p_id
-      and t.tenant_id = p_tenant_id
       and t.status = 'in-review'
       and t.provider_template_id is null
       and t.body = p_body
@@ -10839,7 +10608,6 @@ $$;
 do $$ begin perform app_drop_routine('fn_wa_templates_update'); end $$;
 
 create function fn_wa_templates_update(
-    p_tenant_id uuid,
     p_id uuid,
     p_name text,
     p_body text,
@@ -10853,7 +10621,7 @@ declare
 begin
     select t.status into v_status
     from whatsapp_templates t
-    where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null
+    where t.id = p_id and t.deleted_at is null
     for update;
 
     if not found then
@@ -10867,7 +10635,7 @@ begin
     end if;
 
     if exists (select 1 from whatsapp_templates t
-               where t.tenant_id = p_tenant_id and t.deleted_at is null and t.id <> p_id
+               where t.deleted_at is null and t.id <> p_id
                  and lower(t.name) = lower(btrim(p_name))) then
         return query select 'NAME_TAKEN'::text, null::uuid;
         return;
@@ -10903,7 +10671,6 @@ do $$ begin perform app_drop_routine('sp_auth_insert_refresh_token'); end $$;
 create procedure sp_auth_insert_refresh_token(
     p_id uuid,
     p_user_id uuid,
-    p_tenant_id uuid,
     p_token_hash bytea,
     p_family_id uuid,
     p_expires_at timestamptz,
@@ -10912,8 +10679,8 @@ create procedure sp_auth_insert_refresh_token(
 language plpgsql
 as $$
 begin
-    insert into refresh_tokens (id, user_id, tenant_id, token_hash, family_id, expires_at, created_ip, user_agent)
-    values (p_id, p_user_id, p_tenant_id, p_token_hash, p_family_id, p_expires_at, p_created_ip, left(p_user_agent, 300));
+    insert into refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_ip, user_agent)
+    values (p_id, p_user_id, p_token_hash, p_family_id, p_expires_at, p_created_ip, left(p_user_agent, 300));
 end;
 $$;
 
@@ -10980,14 +10747,13 @@ $$;
 -- Throws a checked sheet away. Does nothing when the job is not waiting for confirmation.
 do $$ begin perform app_drop_routine('sp_import_cancel'); end $$;
 
-create procedure sp_import_cancel(p_tenant_id uuid, p_user_id uuid, p_id uuid)
+create procedure sp_import_cancel(p_user_id uuid, p_id uuid)
 language plpgsql
 as $$
 begin
     update import_jobs j
     set status = 'cancelled', file_content = null
     where j.id = p_id
-      and j.tenant_id = p_tenant_id
       and j.created_by = p_user_id
       and j.status = 'previewed';
 end;
@@ -10999,14 +10765,13 @@ $$;
 -- Marks a job that was being saved as failed and drops its file. The person can upload the sheet again.
 do $$ begin perform app_drop_routine('sp_import_fail'); end $$;
 
-create procedure sp_import_fail(p_tenant_id uuid, p_id uuid)
+create procedure sp_import_fail(p_id uuid)
 language plpgsql
 as $$
 begin
     update import_jobs j
     set status = 'failed', file_content = null, completed_at = now()
     where j.id = p_id
-      and j.tenant_id = p_tenant_id
       and j.status = 'processing';
 end;
 $$;
@@ -11031,25 +10796,16 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/sp_taxonomy_backfill.sql
 -- ---------------------------------------------------------------------------
--- Gives every institute that has no subjects yet the starting subjects and topics. The API calls this
--- at start-up, so an institute created before the content module existed is not left with an empty
--- question bank. Platform call.
+-- Gives the platform the starting subjects and topics when it has none. The API calls this at start-up. Platform call.
 do $$ begin perform app_drop_routine('sp_taxonomy_backfill'); end $$;
 
 create procedure sp_taxonomy_backfill()
 language plpgsql
 as $$
-declare
-    r record;
 begin
-    for r in
-        select t.id
-        from tenants t
-        where t.deleted_at is null
-          and not exists (select 1 from subjects s where s.tenant_id = t.id)
-    loop
-        call sp_taxonomy_seed_defaults(r.id);
-    end loop;
+    if exists (select 1 from platform_profile) and not exists (select 1 from subjects) then
+        call sp_taxonomy_seed_defaults();
+    end if;
 end;
 $$;
 
@@ -11058,10 +10814,10 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Gives an institute the starting subjects and topics for each exam family. Safe to run again: a
 -- subject or topic that already exists is left alone, and one that was removed comes back.
--- fn_tenants_create calls this for a new institute.
+-- fn_platform_ensure calls this for a new platform.
 do $$ begin perform app_drop_routine('sp_taxonomy_seed_defaults'); end $$;
 
-create procedure sp_taxonomy_seed_defaults(p_tenant_id uuid)
+create procedure sp_taxonomy_seed_defaults()
 language plpgsql
 as $$
 declare
@@ -11132,19 +10888,18 @@ begin
     loop
         v_order := v_order + 1;
 
-        insert into subjects (tenant_id, family, name, display_order)
-        values (p_tenant_id, v_def ->> 'family', v_def ->> 'subject', v_order)
-        on conflict (tenant_id, family, lower(name)) where deleted_at is null do nothing;
+        insert into subjects (family, name, display_order)
+        values (v_def ->> 'family', v_def ->> 'subject', v_order)
+        on conflict (family, lower(name)) where deleted_at is null do nothing;
 
         select s.id into v_subject_id
         from subjects s
-        where s.tenant_id = p_tenant_id
-          and s.family = v_def ->> 'family'
+        where s.family = v_def ->> 'family'
           and lower(s.name) = lower(v_def ->> 'subject')
           and s.deleted_at is null;
 
-        insert into topics (tenant_id, subject_id, name, display_order)
-        select p_tenant_id, v_subject_id, t.name, t.ordinality::integer
+        insert into topics (subject_id, name, display_order)
+        select v_subject_id, t.name, t.ordinality::integer
         from jsonb_array_elements_text(v_def -> 'topics') with ordinality as t(name, ordinality)
         on conflict (subject_id, lower(name)) where deleted_at is null do nothing;
     end loop;

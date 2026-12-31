@@ -8,7 +8,7 @@
 -- code is ok, no_result (the attempt has no score), no_city or no_batch (the scope has no students to compare).
 select app_drop_routine('fn_results_position');
 
-create function fn_results_position(p_tenant_id uuid, p_attempt_id uuid, p_scope text)
+create function fn_results_position(p_attempt_id uuid, p_scope text)
 returns table (code text, rank integer, total integer, percentile numeric)
 language plpgsql
 stable
@@ -22,14 +22,14 @@ declare
 begin
     select * into v_a
     from attempt_results r
-    where r.attempt_id = p_attempt_id and r.tenant_id = p_tenant_id;
+    where r.attempt_id = p_attempt_id;
 
     if not found then
         return query select 'no_result'::text, 0, 0, 0::numeric;
         return;
     end if;
 
-    if p_scope <> 'all-india' and not exists (select 1 from fn_results_scope_students(p_tenant_id, v_a.student_id, p_scope)) then
+    if p_scope <> 'all-india' and not exists (select 1 from fn_results_scope_students(v_a.student_id, p_scope)) then
         return query select (case when p_scope = 'my-city' then 'no_city' else 'no_batch' end)::text, 0, 0, 0::numeric;
         return;
     end if;
@@ -42,12 +42,11 @@ begin
            count(*) filter (where r.score <= v_a.score)
     into v_ahead, v_others, v_not_ahead
     from attempt_results r
-    where r.tenant_id = p_tenant_id
-      and r.test_id = v_a.test_id
+    where r.test_id = v_a.test_id
       and r.is_ranked
       and r.attempt_id <> p_attempt_id
       and (p_scope = 'all-india'
-           or r.student_id in (select s.student_id from fn_results_scope_students(p_tenant_id, v_a.student_id, p_scope) s));
+           or r.student_id in (select s.student_id from fn_results_scope_students(v_a.student_id, p_scope) s));
 
     return query select 'ok'::text,
                         v_ahead + 1,

@@ -69,14 +69,19 @@ for pass in $(seq 1 "$PASSES"); do
   run_file "$MIGRATOR_USER" "$MIGRATOR_PASSWORD" "$DB" "$DATABASE_DIR/03_routines.sql" > /dev/null
 done
 
-# Only the tests can make a second institute: the routine for it is not part of the application.
-run_file "$MIGRATOR_USER" "$MIGRATOR_PASSWORD" "$DB" "$HERE/support/two_institutes.sql" > /dev/null
+# The demo data needs a platform with nothing in it, so its test gets a copy of the database as it is now.
+SEED_DB="${DB%_test}_seed_test"
+run_text "$ADMIN_USER" "$ADMIN_PASSWORD" postgres "drop database if exists $SEED_DB"
+run_text "$ADMIN_USER" "$ADMIN_PASSWORD" postgres "create database $SEED_DB template $DB owner $MIGRATOR_USER"
 
-# The tests build on each other: the first one creates the two institutes the others use.
-for test in 01_content.sql 02_imports.sql 03_exam_change.sql 05_series_tests.sql 06_attempts.sql 07_results.sql 08_crm.sql 09_messaging.sql 10_audit.sql 11_seed_demo.sql 12_routine_catalog.sql 13_single_platform.sql 14_past_paper_keys.sql; do
+# The tests build on each other: the first one creates the platform and the people the others use.
+for test in 01_content.sql 02_imports.sql 03_exam_change.sql 05_series_tests.sql 06_attempts.sql 07_results.sql 08_crm.sql 09_messaging.sql 10_audit.sql 12_routine_catalog.sql 13_single_platform.sql 14_past_paper_keys.sql; do
   echo "== $test"
   run_file "$APP_USER" "$APP_PASSWORD" "$DB" "$HERE/$test"
 done
+
+echo "== 11_seed_demo.sql"
+run_file "$APP_USER" "$APP_PASSWORD" "$SEED_DB" "$HERE/11_seed_demo.sql"
 
 # 06_attempts.sql tests the real lock, which an attempt causes (07_results.sql corrects a locked key). This one tests what the lock DOES to the
 # answer key, so it forces the lock for one question that has no attempt, runs, and puts the real routine back.

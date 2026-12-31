@@ -5,7 +5,6 @@
 select app_drop_routine('fn_tests_add_questions');
 
 create function fn_tests_add_questions(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_test_id uuid,
     p_section_ids uuid[],
@@ -20,7 +19,7 @@ declare
     v_item record;
     v_next integer;
 begin
-    perform 1 from tests t where t.id = p_test_id and t.tenant_id = p_tenant_id and t.deleted_at is null for update;
+    perform 1 from tests t where t.id = p_test_id and t.deleted_at is null for update;
     if not found then
         return false;
     end if;
@@ -38,11 +37,10 @@ begin
         from test_questions tq
         where tq.section_id = v_item.section_id;
 
-        insert into test_questions (tenant_id, test_id, section_id, question_id, display_order)
-        select p_tenant_id, p_test_id, v_item.section_id, q.id, v_next
+        insert into test_questions (test_id, section_id, question_id, display_order)
+        select p_test_id, v_item.section_id, q.id, v_next
         from questions q
         where q.id = v_item.question_id
-          and q.tenant_id = p_tenant_id
           and q.deleted_at is null
         on conflict (test_id, question_id) do nothing;
     end loop;

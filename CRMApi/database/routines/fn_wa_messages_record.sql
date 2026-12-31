@@ -4,7 +4,6 @@
 select app_drop_routine('fn_wa_messages_record');
 
 create function fn_wa_messages_record(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_user_name text,
     p_kind text,
@@ -33,10 +32,10 @@ declare
     v_message_id uuid := gen_random_uuid();
 begin
     insert into whatsapp_messages
-        (id, tenant_id, kind, template_id, lead_id, student_id, to_phone, body, variables, status, attempts,
+        (id, kind, template_id, lead_id, student_id, to_phone, body, variables, status, attempts,
          provider_message_id, sent_at, delivered_at, created_by)
     values
-        (v_message_id, p_tenant_id, p_kind, p_template_id,
+        (v_message_id, p_kind, p_template_id,
          case when p_kind = 'lead' then p_lead_id end,
          case when p_kind = 'fee-reminder' then p_student_id end,
          p_to_phone, p_body, coalesce(p_variables, '{}'::jsonb),
@@ -50,7 +49,7 @@ begin
     if p_kind = 'lead' then
         return query
         select v_message_id, e.id, e.lead_id, e.code, e.params, e.body, e.at, e.by_name
-        from fn_leads_add_event(p_tenant_id, p_lead_id, p_user_id, p_user_name, 'whatsapp-sent',
+        from fn_leads_add_event(p_lead_id, p_user_id, p_user_name, 'whatsapp-sent',
                                 jsonb_build_object('template', p_template_name), p_body) e;
     else
         return query select v_message_id, null::uuid, null::uuid, null::text, null::text, null::text, null::timestamptz, null::text;

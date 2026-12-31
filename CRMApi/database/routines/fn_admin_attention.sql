@@ -5,7 +5,7 @@
 --   draft_count          tests still in draft, and draft_latest_by the person who changed one last
 select app_drop_routine('fn_admin_attention');
 
-create function fn_admin_attention(p_tenant_id uuid, p_now timestamptz, p_subject_ids uuid[])
+create function fn_admin_attention(p_now timestamptz, p_subject_ids uuid[])
 returns table (
     failed_import_rows integer,
     reported_questions integer,
@@ -32,8 +32,7 @@ declare
 begin
     select coalesce((select j.error_rows
                      from import_jobs j
-                     where j.tenant_id = p_tenant_id
-                       and j.status = 'completed'
+                     where j.status = 'completed'
                        and j.error_rows > 0
                        and j.created_at >= p_now - interval '7 days'
                      order by j.created_at desc
@@ -45,8 +44,7 @@ begin
                greatest(s.question_count - (select count(*) from test_questions tq where tq.section_id = s.id), 0)::integer as missing
         from tests t
         join test_sections s on s.test_id = t.id
-        where t.tenant_id = p_tenant_id
-          and t.deleted_at is null
+        where t.deleted_at is null
           and t.status in ('draft', 'scheduled')
           and t.opens_at is not null
           and t.opens_at >= p_now - interval '1 day'
@@ -68,15 +66,15 @@ begin
            (select coalesce(u.full_name, '')
             from tests d
             left join users u on u.id = coalesce(d.updated_by, d.created_by)
-            where d.tenant_id = p_tenant_id and d.deleted_at is null and d.status = 'draft'
+            where d.deleted_at is null and d.status = 'draft'
             order by d.updated_at desc, d.id
             limit 1)
     into v_drafts, v_by
     from tests t
-    where t.tenant_id = p_tenant_id and t.deleted_at is null and t.status = 'draft';
+    where t.deleted_at is null and t.status = 'draft';
 
     return query select v_failed,
-                        fn_issues_open_count(p_tenant_id, p_subject_ids),
+                        fn_issues_open_count(p_subject_ids),
                         v_test_id,
                         v_test_name,
                         coalesce(v_missing, 0),

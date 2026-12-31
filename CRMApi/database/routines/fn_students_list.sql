@@ -6,7 +6,6 @@
 select app_drop_routine('fn_students_list');
 
 create function fn_students_list(
-    p_tenant_id uuid,
     p_batch_id uuid,
     p_series_id uuid,
     p_city text,
@@ -79,21 +78,21 @@ begin
                 join batches b on b.id = m.batch_id and b.deleted_at is null
                 where m.student_id = u.id and m.left_on is null
                 limit 1) bm on true
-            where u.tenant_id = $1 and u.role = 'Student' and u.deleted_at is null
-              and ($2::uuid is null or bm.batch_id = $2)
-              and ($3::uuid is null or exists (select 1 from series_subscriptions ss
-                                               where ss.student_id = u.id and ss.series_id = $3 and ss.status = 'active'))
-              and ($4::text is null or lower(btrim(coalesce(sp.city, ''))) = lower(btrim($4)))
-              and ($5::text is null or (case u.status when 'disabled' then 'inactive' else u.status end) = $5)
-              and ($6::text is null or position(lower($6) in lower(u.full_name)) > 0 or position(lower($6) in lower(u.email)) > 0)
+            where u.role = 'Student' and u.deleted_at is null
+              and ($1::uuid is null or bm.batch_id = $1)
+              and ($2::uuid is null or exists (select 1 from series_subscriptions ss
+                                               where ss.student_id = u.id and ss.series_id = $2 and ss.status = 'active'))
+              and ($3::text is null or lower(btrim(coalesce(sp.city, ''))) = lower(btrim($3)))
+              and ($4::text is null or (case u.status when 'disabled' then 'inactive' else u.status end) = $4)
+              and ($5::text is null or position(lower($5) in lower(u.full_name)) > 0 or position(lower($5) in lower(u.email)) > 0)
         )
         select count(*) over (), f.id, f.full_name, f.email, f.phone, f.city, f.batch_id, f.batch_name,
                f.series_names, f.tests_taken, f.avg_percentile, f.last_active_at, f.status
         from f
         order by %s %s nulls last, lower(f.full_name), f.id
-        offset $7 limit $8
+        offset $6 limit $7
         $q$, v_order, case when coalesce(p_descending, false) then 'desc' else 'asc' end)
-    using p_tenant_id, p_batch_id, p_series_id, nullif(btrim(p_city), ''), nullif(btrim(p_status), ''),
+    using p_batch_id, p_series_id, nullif(btrim(p_city), ''), nullif(btrim(p_status), ''),
           nullif(btrim(p_search), ''), greatest(coalesce(p_offset, 0), 0), p_limit;
 end;
 $$;

@@ -494,7 +494,7 @@ Do it now, while the database is small, so that you know the key, the passphrase
 sudo systemctl stop postgresql@16-main
 sudo -u postgres pgbackrest --stanza=pariksha --delta restore
 sudo systemctl start postgresql@16-main
-sudo -u postgres psql -d pariksha -Atc "select count(*) from tenants"
+sudo -u postgres psql -d pariksha -Atc "select count(*) from platform_profile"
 ```
 
 The last command should print `1`. To go back to a moment in time instead of the end of the log, add the time (India time is +05:30):

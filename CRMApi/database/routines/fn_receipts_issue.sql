@@ -10,14 +10,14 @@
 -- The counter row is locked until the end of the transaction, so a failed payment never leaves a hole.
 select app_drop_routine('fn_receipts_issue');
 
-create function fn_receipts_issue(p_tenant_id uuid, p_payment_id uuid)
+create function fn_receipts_issue(p_payment_id uuid)
 returns table (receipt_id uuid, receipt_number text)
 language plpgsql
 as $$
 #variable_conflict use_column
 declare
     v_pay payments%rowtype;
-    v_t tenants%rowtype;
+    v_t platform_profile%rowtype;
     v_student_name text;
     v_student_state char(2);
     v_doc text;
@@ -34,7 +34,7 @@ declare
     v_id uuid := gen_random_uuid();
     v_number text;
 begin
-    select * into v_pay from payments p where p.id = p_payment_id and p.tenant_id = p_tenant_id;
+    select * into v_pay from payments p where p.id = p_payment_id;
     if not found or v_pay.status not in ('paid', 'refunded') then
         return;
     end if;
@@ -46,7 +46,7 @@ begin
         return;
     end if;
 
-    select * into v_t from tenants t where t.id = p_tenant_id;
+    select * into v_t from platform_profile;
     select u.full_name, sp.state_code into v_student_name, v_student_state
     from users u left join student_profiles sp on sp.user_id = u.id
     where u.id = v_pay.student_id;
@@ -76,21 +76,21 @@ begin
 
     v_fy := extract(year from v_pay.paid_on)::integer - case when extract(month from v_pay.paid_on) < 4 then 1 else 0 end;
 
-    insert into receipt_counters (tenant_id, doc_type, fy, last_seq)
-    values (p_tenant_id, v_doc, v_fy, 0)
-    on conflict (tenant_id, doc_type, fy) do nothing;
+    insert into receipt_counters (doc_type, fy, last_seq)
+    values (v_doc, v_fy, 0)
+    on conflict (doc_type, fy) do nothing;
 
     update receipt_counters c
     set last_seq = c.last_seq + 1
-    where c.tenant_id = p_tenant_id and c.doc_type = v_doc and c.fy = v_fy
+    where c.doc_type = v_doc and c.fy = v_fy
     returning c.last_seq into v_seq;
 
     v_number := v_prefix || '/' || lpad((v_fy % 100)::text, 2, '0') || lpad(((v_fy + 1) % 100)::text, 2, '0') || '/' || lpad(v_seq::text, 6, '0');
 
-    insert into receipts (id, tenant_id, payment_id, doc_type, number, fy, seq, issued_on, student_id, student_name, description,
+    insert into receipts (id, payment_id, doc_type, number, fy, seq, issued_on, student_id, student_name, description,
                           total, taxable, gst_rate, cgst, sgst, igst, place_of_supply,
                           seller_name, seller_gstin, seller_address, seller_state_code, sac_code)
-    values (v_id, p_tenant_id, p_payment_id, v_doc, v_number, v_fy, v_seq, v_pay.paid_on, v_pay.student_id, v_student_name, v_desc,
+    values (v_id, p_payment_id, v_doc, v_number, v_fy, v_seq, v_pay.paid_on, v_pay.student_id, v_student_name, v_desc,
             v_pay.amount, v_taxable, v_rate, v_half, v_half, v_igst, v_place,
             v_t.legal_name,
             case when v_t.gst_registered then v_t.gstin end,

@@ -2,7 +2,7 @@
 -- there is, never what is in it. Applications of deleted people are left out.
 select app_drop_routine('fn_teacher_applications_list');
 
-create function fn_teacher_applications_list(p_tenant_id uuid, p_status text)
+create function fn_teacher_applications_list(p_status text)
 returns table (
     id uuid,
     user_id uuid,
@@ -29,8 +29,7 @@ as $$
     join users u on u.id = a.user_id and u.deleted_at is null
     join teacher_documents f on f.application_id = a.id
     left join users d on d.id = a.decided_by
-    where a.tenant_id = p_tenant_id
-      and a.deleted_at is null
+    where a.deleted_at is null
       and (p_status is null or a.status = p_status)
     order by (a.status = 'pending') desc,
              case when a.status = 'pending' then a.created_at end asc,

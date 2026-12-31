@@ -7,7 +7,6 @@
 select app_drop_routine('fn_payments_ledger');
 
 create function fn_payments_ledger(
-    p_tenant_id uuid,
     p_from date,
     p_to date,
     p_kind text,
@@ -49,8 +48,7 @@ begin
     left join receipts r on r.payment_id = p.id and r.doc_type <> 'credit-note'
     left join receipts cn on cn.payment_id = p.id and cn.doc_type = 'credit-note'
     left join users rb on rb.id = p.recorded_by
-    where p.tenant_id = p_tenant_id
-      and p.status in ('paid', 'refunded')
+    where p.status in ('paid', 'refunded')
       and p.paid_on between p_from and p_to
       and (p_kind is null or p.kind = p_kind)
       and (p_status is null or p.status = p_status)

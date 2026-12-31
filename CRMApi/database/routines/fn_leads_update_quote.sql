@@ -3,7 +3,6 @@
 select app_drop_routine('fn_leads_update_quote');
 
 create function fn_leads_update_quote(
-    p_tenant_id uuid,
     p_lead_id uuid,
     p_actor_id uuid,
     p_actor_name text,
@@ -20,7 +19,7 @@ declare
     v_stage text;
 begin
     select l.stage into v_stage
-    from leads l where l.id = p_lead_id and l.tenant_id = p_tenant_id and l.deleted_at is null
+    from leads l where l.id = p_lead_id and l.deleted_at is null
     for update;
 
     if not found then
@@ -37,8 +36,8 @@ begin
         instalment_count = p_instalment_count
     where l.id = p_lead_id;
 
-    insert into lead_events (tenant_id, lead_id, code, params, by_user_id, by_name)
-    values (p_tenant_id, p_lead_id, 'quote-updated', jsonb_build_object('payable', p_payable), p_actor_id, p_actor_name);
+    insert into lead_events (lead_id, code, params, by_user_id, by_name)
+    values (p_lead_id, 'quote-updated', jsonb_build_object('payable', p_payable), p_actor_id, p_actor_name);
 
     return 'ok';
 end;

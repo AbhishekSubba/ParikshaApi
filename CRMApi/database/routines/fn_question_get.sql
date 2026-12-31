@@ -4,7 +4,7 @@
 -- on a first start.
 select app_drop_routine('fn_question_get');
 
-create function fn_question_get(p_tenant_id uuid, p_id uuid)
+create function fn_question_get(p_id uuid)
 returns table (
     id uuid,
     question_no bigint,
@@ -68,11 +68,10 @@ begin
     from questions q
     join subjects s on s.id = q.subject_id
     join topics t on t.id = q.topic_id
-    join tenants tn on tn.id = q.tenant_id
+    cross join platform_profile tn
     left join passages p on p.id = q.passage_id and p.deleted_at is null
     left join users u on u.id = q.created_by
     where q.id = p_id
-      and q.tenant_id = p_tenant_id
       and q.deleted_at is null;
 end;
 $$;

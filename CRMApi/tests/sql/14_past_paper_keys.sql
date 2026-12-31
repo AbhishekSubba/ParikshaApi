@@ -28,44 +28,41 @@ end $$;
 \echo '=== 14.2 saving, reading, copying and importing them'
 do $$
 declare
-  ta uuid := '00000000-0000-7000-8000-0000000000a1'; tb uuid := '00000000-0000-7000-8000-0000000000a2';
   u uuid := '00000000-0000-7000-8000-0000000000b1';
   q uuid := gen_random_uuid(); n uuid := gen_random_uuid(); copy uuid := gen_random_uuid(); i1 uuid := gen_random_uuid(); sid uuid; tid uuid; r record; ok int := 0;
   opts jsonb := '[{"key":"A","html":"a","correct":false,"ord":1},{"key":"B","html":"b","correct":true,"ord":2},{"key":"C","html":"c","correct":false,"ord":3},{"key":"D","html":"d","correct":false,"ord":4}]';
 begin
-  perform set_config('app.tenant_id', ta::text, true);
-  select subject_id, topic_id into sid, tid from fn_taxonomy_resolve(ta,'jee','Physics','Gravitation');
+  select subject_id, topic_id into sid, tid from fn_taxonomy_resolve('jee','Physics','Gravitation');
 
   -- left out, a question has none of it
-  perform fn_question_create(ta,n,u,'jee',sid,tid,'numerical','easy','pp n','pp n',md5('pp-n'),'',4,0,3,0,null,null,null,'draft','[]',null,null,null,null,null);
-  select * into r from fn_question_get(ta,n);
+  perform fn_question_create(n,u,'jee',sid,tid,'numerical','easy','pp n','pp n',md5('pp-n'),'',4,0,3,0,null,null,null,'draft','[]',null,null,null,null,null);
+  select * into r from fn_question_get(n);
   assert r.alternate_answers = '[]'::jsonb and not r.marks_to_all, r::text;
 
-  perform fn_question_create(ta,q,u,'jee',sid,tid,'single','easy','pp q','pp q',md5('pp-q'),'',4,1,null,null,null,null,null,'published',opts,null,null,null,null,null,
+  perform fn_question_create(q,u,'jee',sid,tid,'single','easy','pp q','pp q',md5('pp-q'),'',4,1,null,null,null,null,null,'published',opts,null,null,null,null,null,
     p_alternate_answers => '[{"keys":["C"]}]', p_marks_to_all => true);
-  select * into r from fn_question_get(ta,q);
+  select * into r from fn_question_get(q);
   assert r.alternate_answers = '[{"keys":["C"]}]'::jsonb and r.marks_to_all, r::text;
-  assert not exists (select 1 from fn_question_get(tb,q)), 'another institute gets nothing';
 
   -- an update that says nothing about them keeps them, one that does replaces them
-  assert fn_question_update(ta,q,u,sid,tid,'single','easy','pp q2','pp q2',md5('pp-q'),'',4,1,null,null,null,null,null,'published',opts,null,null,null);
-  select * into r from fn_question_get(ta,q);
+  assert fn_question_update(q,u,sid,tid,'single','easy','pp q2','pp q2',md5('pp-q'),'',4,1,null,null,null,null,null,'published',opts,null,null,null);
+  select * into r from fn_question_get(q);
   assert r.stem_html = 'pp q2' and r.alternate_answers = '[{"keys":["C"]}]'::jsonb and r.marks_to_all, r::text;
-  assert fn_question_update(ta,q,u,sid,tid,'single','easy','pp q2','pp q2',md5('pp-q'),'',4,1,null,null,null,null,null,'published',opts,null,null,null,
+  assert fn_question_update(q,u,sid,tid,'single','easy','pp q2','pp q2',md5('pp-q'),'',4,1,null,null,null,null,null,'published',opts,null,null,null,
     p_alternate_answers => '[{"keys":["D"]}]', p_marks_to_all => false);
-  select * into r from fn_question_get(ta,q);
+  select * into r from fn_question_get(q);
   assert r.alternate_answers = '[{"keys":["D"]}]'::jsonb and not r.marks_to_all, r::text;
 
   -- a copy keeps them
-  assert fn_question_duplicate(ta,u,array[q],array[copy]) = 1;
-  assert (select alternate_answers from fn_question_get(ta,copy)) = '[{"keys":["D"]}]'::jsonb;
+  assert fn_question_duplicate(u,array[q],array[copy]) = 1;
+  assert (select alternate_answers from fn_question_get(copy)) = '[{"keys":["D"]}]'::jsonb;
 
   -- answers that do not fit are refused
   begin
-    perform fn_question_update(ta,q,u,sid,tid,'single','easy','s','s','h','',4,1,null,null,null,null,null,'draft',opts,null,null,null,p_alternate_answers => '[{"keys":["A","C"]}]');
+    perform fn_question_update(q,u,sid,tid,'single','easy','s','s','h','',4,1,null,null,null,null,null,'draft',opts,null,null,null,p_alternate_answers => '[{"keys":["A","C"]}]');
   exception when sqlstate 'PK011' then ok := ok + 1; end;
   begin
-    perform fn_question_create(ta,gen_random_uuid(),u,'jee',sid,tid,'numerical','easy','s','s','h','',4,0,3,0,null,null,null,'draft','[]',null,null,null,null,null,p_alternate_answers => '[{"keys":["A"]}]');
+    perform fn_question_create(gen_random_uuid(),u,'jee',sid,tid,'numerical','easy','s','s','h','',4,0,3,0,null,null,null,'draft','[]',null,null,null,null,null,p_alternate_answers => '[{"keys":["A"]}]');
   exception when sqlstate 'PK011' then ok := ok + 1; end;
   begin
     update questions set alternate_answers = '{}'::jsonb where id = q;
@@ -73,18 +70,18 @@ begin
   assert ok = 3, 'refused: ' || ok;
 
   -- a question that changes its type loses them
-  assert fn_question_update(ta,q,u,sid,tid,'numerical','easy','pp q2','pp q2',md5('pp-q'),'',4,0,7,0,null,null,null,'draft','[]',null,null,null);
-  assert (select alternate_answers from fn_question_get(ta,q)) = '[]'::jsonb;
+  assert fn_question_update(q,u,sid,tid,'numerical','easy','pp q2','pp q2',md5('pp-q'),'',4,0,7,0,null,null,null,'draft','[]',null,null,null);
+  assert (select alternate_answers from fn_question_get(q)) = '[]'::jsonb;
 
   -- a sheet
-  perform fn_import_questions_commit(ta,u,gen_random_uuid(),jsonb_build_array(
+  perform fn_import_questions_commit(u,gen_random_uuid(),jsonb_build_array(
     jsonb_build_object('id',i1,'family','jee','subject_id',sid,'topic_id',tid,'type','numerical','difficulty','hard','stem_html','pp i','stem_text','pp i','stem_hash','pp-i','marks',4,'negative',0,'numeric_answer',0.5,'numeric_tolerance',0,
       'options','[]'::jsonb,'alternate_answers','[{"answer":3.14,"tolerance":0.01}]'::jsonb,'marks_to_all',true)));
-  select * into r from fn_question_get(ta,i1);
+  select * into r from fn_question_get(i1);
   assert r.alternate_answers = '[{"answer":3.14,"tolerance":0.01}]'::jsonb and r.marks_to_all, r::text;
   ok := 0;
   begin
-    perform fn_import_questions_commit(ta,u,gen_random_uuid(),jsonb_build_array(
+    perform fn_import_questions_commit(u,gen_random_uuid(),jsonb_build_array(
       jsonb_build_object('id',gen_random_uuid(),'family','jee','subject_id',sid,'topic_id',tid,'type','numerical','difficulty','hard','stem_html','pp j','stem_text','pp j','stem_hash','pp-j','marks',4,'numeric_answer',1,'numeric_tolerance',0,
         'options','[]'::jsonb,'alternate_answers','[{"keys":["A"]}]'::jsonb)));
   exception when sqlstate 'PK011' then ok := 1; end;
@@ -94,12 +91,10 @@ end $$;
 \echo '=== 14.3 a locked question: closed to the editor, open to a correction on the record'
 do $$
 declare
-  ta uuid := '00000000-0000-7000-8000-0000000000a1'; tb uuid := '00000000-0000-7000-8000-0000000000a2';
   u uuid := '00000000-0000-7000-8000-0000000000b1'; tt uuid := '00000000-0000-7000-8000-000000000f41';
   q1 uuid := '00000000-0000-7000-8000-000000000f71'; q4 uuid := '00000000-0000-7000-8000-000000000f74';
   why text := 'The official key accepts both answers'; c record; k record; main text[]; ok int := 0;
 begin
-  perform set_config('app.tenant_id', ta::text, true);
   assert fn_question_is_locked(q1) and fn_question_is_locked(q4);
   begin update questions set alternate_answers = '[{"keys":["A"]}]' where id = q1; exception when sqlstate 'PK010' then ok := ok + 1; end;
   begin update questions set marks_to_all = true where id = q1; exception when sqlstate 'PK010' then ok := ok + 1; end;
@@ -109,79 +104,72 @@ begin
   assert main = array['C'], 'as 07_results.sql left it';
 
   -- another accepted answer alone: the main one stays
-  select * into c from fn_questions_correct_key(ta,q1,u,null,null,null,why,now(),'[{"keys":["D"]}]');
+  select * into c from fn_questions_correct_key(q1,u,null,null,null,why,now(),'[{"keys":["D"]}]');
   assert c.code = 'ok' and c.attempts_to_rescore = 6, c::text;
   assert (select array_agg(option_key::text order by option_key) from question_options where question_id = q1 and is_correct) = main;
   select * into k from question_key_corrections where id = c.correction_id;
   assert k.old_alternate_answers = '[]'::jsonb and k.new_alternate_answers = '[{"keys":["D"]}]'::jsonb and not k.new_marks_to_all, k::text;
   assert k.old_correct_keys = main and k.new_correct_keys = main, k::text;
-  select * into k from fn_results_key(ta,tt) where question_id = q1;
+  select * into k from fn_results_key(tt) where question_id = q1;
   assert k.alternate_answers = '[{"keys":["D"]}]'::jsonb and not k.marks_to_all, k::text;
 
   -- the same again changes nothing, and a new main answer alone keeps the other one
-  assert (select code from fn_questions_correct_key(ta,q1,u,null,null,null,why,now(),'[{"keys":["D"]}]')) = 'no_change';
-  assert (select code from fn_questions_correct_key(ta,q1,u,array['B'],null,null,why,now())) = 'ok';
+  assert (select code from fn_questions_correct_key(q1,u,null,null,null,why,now(),'[{"keys":["D"]}]')) = 'no_change';
+  assert (select code from fn_questions_correct_key(q1,u,array['B'],null,null,why,now())) = 'ok';
   assert (select alternate_answers from questions where id = q1) = '[{"keys":["D"]}]'::jsonb;
 
   -- dropped: everyone gets the marks
-  select * into c from fn_questions_correct_key(ta,q1,u,null,null,null,why,now(),null,true);
+  select * into c from fn_questions_correct_key(q1,u,null,null,null,why,now(),null,true);
   assert c.code = 'ok', c::text;
   assert (select old_marks_to_all from question_key_corrections where id = c.correction_id) = false;
   assert (select new_marks_to_all from question_key_corrections where id = c.correction_id);
-  assert (select marks_to_all from fn_results_review(ta,tt) where question_id = q1);
+  assert (select marks_to_all from fn_results_review(tt) where question_id = q1);
 
   -- a numerical question
-  assert (select code from fn_questions_correct_key(ta,q4,u,null,null,null,why,now(),'[{"answer":15,"tolerance":0}]')) = 'ok';
+  assert (select code from fn_questions_correct_key(q4,u,null,null,null,why,now(),'[{"answer":15,"tolerance":0}]')) = 'ok';
   assert (select numeric_answer = 14 and numeric_tolerance = 0.5 from questions where id = q4), 'the main answer stays';
-  assert (select code from fn_questions_correct_key(ta,q4,u,null,14,0.5,why,now(),'[{"answer":15,"tolerance":0}]')) = 'no_change';
+  assert (select code from fn_questions_correct_key(q4,u,null,14,0.5,why,now(),'[{"answer":15,"tolerance":0}]')) = 'no_change';
 
   -- refused
-  assert (select code from fn_questions_correct_key(ta,q1,u,null,null,null,why,now(),'[{"keys":["A","C"]}]')) = 'invalid_keys';
-  assert (select code from fn_questions_correct_key(ta,q4,u,null,null,null,why,now(),'[{"keys":["A"]}]')) = 'invalid_keys';
-  assert (select code from fn_questions_correct_key(ta,q1,u,array['E'],null,null,why,now(),null,false)) = 'invalid_keys';
-  assert (select code from fn_questions_correct_key(ta,q4,u,null,null,0.1,why,now(),null,true)) = 'invalid_keys', 'a tolerance without an answer';
-  perform set_config('app.tenant_id', tb::text, true);
-  assert (select code from fn_questions_correct_key(tb,q1,u,null,null,null,why,now(),null,false)) = 'not_found', 'another institute';
-  assert (select count(*) from fn_results_key(tb,tt)) = 0;
-  perform set_config('app.tenant_id', ta::text, true);
+  assert (select code from fn_questions_correct_key(q1,u,null,null,null,why,now(),'[{"keys":["A","C"]}]')) = 'invalid_keys';
+  assert (select code from fn_questions_correct_key(q4,u,null,null,null,why,now(),'[{"keys":["A"]}]')) = 'invalid_keys';
+  assert (select code from fn_questions_correct_key(q1,u,array['E'],null,null,why,now(),null,false)) = 'invalid_keys';
+  assert (select code from fn_questions_correct_key(q4,u,null,null,0.1,why,now(),null,true)) = 'invalid_keys', 'a tolerance without an answer';
   assert fn_question_is_locked(q1), 'the lock is back';
 end $$;
 
 \echo '=== 14.4 the paper and the brief: the limit is told, the key is not'
 do $$
 declare
-  ta uuid := '00000000-0000-7000-8000-0000000000a1'; tb uuid := '00000000-0000-7000-8000-0000000000a2'; tt uuid := '00000000-0000-7000-8000-000000000f41';
+  tt uuid := '00000000-0000-7000-8000-000000000f41';
   cols text[]; secret text;
 begin
-  perform set_config('app.tenant_id', ta::text, true);
-  assert (select array_agg(max_attempt_questions order by display_order) from fn_attempts_brief_sections(ta,tt)) = array[null,1]::integer[];
-  assert (select count(*) from fn_attempts_brief_sections(tb,tt)) = 0;
-  assert (select array_agg(distinct coalesce(max_attempt_questions,0)) from fn_attempts_paper(ta,tt)) = array[0,1];
+  assert (select array_agg(max_attempt_questions order by display_order) from fn_attempts_brief_sections(tt)) = array[null,1]::integer[];
+  assert (select array_agg(distinct coalesce(max_attempt_questions,0)) from fn_attempts_paper(tt)) = array[0,1];
 
   select proargnames into cols from pg_proc where proname = 'fn_attempts_paper';
   assert not (cols && array['alternate_answers','marks_to_all']), cols::text;
   select proargnames into cols from pg_proc where proname = 'fn_attempts_marking';
   assert not (cols && array['alternate_answers','marks_to_all']), cols::text;
-  select string_agg(to_jsonb(p)::text, ' ') into secret from fn_attempts_paper(ta,tt) p;
+  select string_agg(to_jsonb(p)::text, ' ') into secret from fn_attempts_paper(tt) p;
   assert secret not like '%alternate%' and secret not like '%marks_to_all%' and secret not like '%"keys"%' and secret not like '%tolerance%', 'the paper leaks the key';
 end $$;
 
 \echo '=== 14.5 saved questions show every accepted answer'
 do $$
 declare
-  ta uuid := '00000000-0000-7000-8000-0000000000a1'; u uuid := '00000000-0000-7000-8000-0000000000b1';
+  u uuid := '00000000-0000-7000-8000-0000000000b1';
   s uuid := '00000000-0000-7000-8000-000000000f51'; tt uuid := '00000000-0000-7000-8000-000000000f41';
   q1 uuid := '00000000-0000-7000-8000-000000000f71'; q4 uuid := '00000000-0000-7000-8000-000000000f74'; a uuid; r record;
 begin
-  perform set_config('app.tenant_id', ta::text, true);
   select id into a from attempts where test_id = tt and student_id = s order by attempt_no limit 1;
-  insert into bookmarks (tenant_id, student_id, attempt_id, question_id, question_number)
-  select ta, s, a, x.q, 1 from unnest(array[q1,q4]) as x(q)
+  insert into bookmarks (student_id, attempt_id, question_id, question_number)
+  select s, a, x.q, 1 from unnest(array[q1,q4]) as x(q)
   where not exists (select 1 from bookmarks b where b.student_id = s and b.question_id = x.q and b.deleted_at is null);
-  select * into r from fn_bookmarks_list(ta,s) where question_id = q1;
+  select * into r from fn_bookmarks_list(s) where question_id = q1;
   if found then
     assert r.alternate_answers = '[{"html":["<p>four</p>"]}]'::jsonb, r.alternate_answers::text;
-    select * into r from fn_bookmarks_list(ta,s) where question_id = q4;
+    select * into r from fn_bookmarks_list(s) where question_id = q4;
     assert r.alternate_answers = '[{"answer":15,"tolerance":0}]'::jsonb, r.alternate_answers::text;
   else
     raise exception 'the saved question is not listed';
@@ -191,24 +179,22 @@ end $$;
 \echo '=== 14.6 the year and the paper of a test'
 do $$
 declare
-  ta uuid := '00000000-0000-7000-8000-0000000000a1'; tb uuid := '00000000-0000-7000-8000-0000000000a2'; u uuid := '00000000-0000-7000-8000-0000000000b1';
+  u uuid := '00000000-0000-7000-8000-0000000000b1';
   s1 uuid; t uuid := gen_random_uuid(); r record; ok int := 0;
 begin
-  perform set_config('app.tenant_id', ta::text, true);
-  select id into s1 from test_series where tenant_id = ta and deleted_at is null and status = 'published' limit 1;
-  assert fn_tests_save(ta,u,t,true,s1,'jee-advanced','JEE Advanced 2018 Paper 1','full',180,0,0,'draft',null,null,false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null,null,2018,1);
-  select * into r from fn_tests_get(ta,t);
+  select id into s1 from test_series where deleted_at is null and status = 'published' limit 1;
+  assert fn_tests_save(u,t,true,s1,'jee-advanced','JEE Advanced 2018 Paper 1','full',180,0,0,'draft',null,null,false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null,null,2018,1);
+  select * into r from fn_tests_get(t);
   assert r.exam_year = 2018 and r.paper_no = 1, r::text;
-  assert (select count(*) from fn_tests_list(ta,null,null,null,0,50,2018)) = 1;
-  select * into r from fn_tests_list(ta,null,null,null,0,50,2018);
+  assert (select count(*) from fn_tests_list(null,null,null,0,50,2018)) = 1;
+  select * into r from fn_tests_list(null,null,null,0,50,2018);
   assert r.id = t and r.exam_year = 2018 and r.paper_no = 1 and r.total_count = 1, r::text;
-  assert (select count(*) from fn_tests_list(ta,null,null,null,0,50,2017)) = 0;
-  assert (select count(*) from fn_tests_list(ta,null,null,null,0,50)) > 1, 'no year means every test';
-  assert (select count(*) from fn_tests_list(tb,null,null,null,0,50,2018)) = 0, 'another institute sees nothing';
+  assert (select count(*) from fn_tests_list(null,null,null,0,50,2017)) = 0;
+  assert (select count(*) from fn_tests_list(null,null,null,0,50)) > 1, 'no year means every test';
 
   -- saved as given
-  assert fn_tests_save(ta,u,t,false,s1,'jee-advanced','JEE Advanced 2018 Paper 1','full',180,0,0,'draft',null,null,false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null,null,2019,null);
-  assert (select exam_year = 2019 and paper_no is null from fn_tests_get(ta,t));
+  assert fn_tests_save(u,t,false,s1,'jee-advanced','JEE Advanced 2018 Paper 1','full',180,0,0,'draft',null,null,false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null,null,2019,null);
+  assert (select exam_year = 2019 and paper_no is null from fn_tests_get(t));
   begin update tests set exam_year = null, paper_no = 1 where id = t; exception when check_violation then ok := ok + 1; end;
   begin update tests set exam_year = 1900 where id = t; exception when check_violation then ok := ok + 1; end;
   assert ok = 2, 'refused: ' || ok;
@@ -217,10 +203,10 @@ end $$;
 \echo '=== 14.7 a picture from https or from the papers the API serves'
 do $$
 declare
-  ta uuid := '00000000-0000-7000-8000-0000000000a1'; q uuid; bad text; ok int := 0;
+  q uuid; bad text; ok int := 0;
 begin
-  perform set_config('app.tenant_id', ta::text, true);
-  select id into q from questions where tenant_id = ta and deleted_at is null limit 1;
+  select id into q from questions where deleted_at is null limit 1;
+  assert q is not null, 'a question to try';
   update questions set figure_url = '/papers/jee-main-2024-01-30-s2/0123456789abcdef0123456789abcdef.webp', figure_alt = 'The question' where id = q;
   update questions set figure_url = 'https://cdn.example.in/a.png' where id = q;
   foreach bad in array array['http://x.in/a.png', '/papers/../secret.webp', '/papers/a/b.webp', '//x.in/papers/a/0123456789abcdef0123456789abcdef.webp', '/papers/a/0123456789abcdef0123456789abcdef.svg'] loop

@@ -4,14 +4,14 @@
 -- Returns ok | not_found | not_approved | open (it is live or finished already)
 select app_drop_routine('fn_tests_publish');
 
-create function fn_tests_publish(p_tenant_id uuid, p_user_id uuid, p_id uuid, p_opens_at timestamptz, p_closes_at timestamptz, p_now timestamptz)
+create function fn_tests_publish(p_user_id uuid, p_id uuid, p_opens_at timestamptz, p_closes_at timestamptz, p_now timestamptz)
 returns text
 language plpgsql
 as $$
 declare
     t record;
 begin
-    select * into t from tests where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    select * into t from tests where id = p_id and deleted_at is null for update;
     if not found then
         return 'not_found';
     end if;

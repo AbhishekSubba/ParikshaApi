@@ -2,14 +2,14 @@
 -- Returns ok | not_found | not_live
 select app_drop_routine('fn_tests_close');
 
-create function fn_tests_close(p_tenant_id uuid, p_user_id uuid, p_id uuid, p_now timestamptz)
+create function fn_tests_close(p_user_id uuid, p_id uuid, p_now timestamptz)
 returns text
 language plpgsql
 as $$
 declare
     t record;
 begin
-    select * into t from tests where id = p_id and tenant_id = p_tenant_id and deleted_at is null for update;
+    select * into t from tests where id = p_id and deleted_at is null for update;
     if not found then
         return 'not_found';
     end if;

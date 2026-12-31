@@ -26,7 +26,7 @@ set role pariksha_migrator;
 
 do $$
 begin
-    if to_regclass('public.tenants') is not null then
+    if to_regclass('public.platform_profile') is not null or to_regclass('public.tenants') is not null then
         raise exception 'The Pariksha tables already exist. 02_tables.sql runs once, on an empty database. To start again while developing, run 99_reset_dev.sql first.';
     end if;
 end

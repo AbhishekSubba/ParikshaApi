@@ -1,7 +1,7 @@
 -- The saved score of each section of one attempt, in the order of the test. Names come from the test as it is now.
 select app_drop_routine('fn_results_attempt_sections');
 
-create function fn_results_attempt_sections(p_tenant_id uuid, p_attempt_id uuid)
+create function fn_results_attempt_sections(p_attempt_id uuid)
 returns table (
     section_id uuid,
     name text,
@@ -31,8 +31,7 @@ begin
            s.time_seconds
     from attempt_section_results s
     join test_sections ts on ts.id = s.section_id
-    where s.tenant_id = p_tenant_id
-      and s.attempt_id = p_attempt_id
+    where s.attempt_id = p_attempt_id
     order by ts.display_order, s.section_id;
 end;
 $$;

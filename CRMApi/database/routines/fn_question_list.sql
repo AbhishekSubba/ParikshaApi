@@ -5,7 +5,6 @@
 select app_drop_routine('fn_question_list');
 
 create function fn_question_list(
-    p_tenant_id uuid,
     p_family text,
     p_subject text,
     p_topic text,
@@ -75,9 +74,8 @@ begin
     from questions q
     join subjects s on s.id = q.subject_id
     join topics t on t.id = q.topic_id
-    join tenants tn on tn.id = q.tenant_id
-    where q.tenant_id = p_tenant_id
-      and q.deleted_at is null
+    cross join platform_profile tn
+    where q.deleted_at is null
       and (p_family is null or q.family = p_family)
       and (p_subject is null or lower(s.name) = lower(p_subject))
       and (p_topic is null or lower(t.name) = lower(p_topic))

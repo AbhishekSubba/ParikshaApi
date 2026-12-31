@@ -2,7 +2,7 @@
 --   paid | overdue | due-soon (within seven days) | upcoming
 select app_drop_routine('fn_fees_instalments');
 
-create function fn_fees_instalments(p_tenant_id uuid, p_student_id uuid, p_today date)
+create function fn_fees_instalments(p_student_id uuid, p_today date)
 returns table (
     no integer,
     amount numeric,
@@ -28,7 +28,7 @@ begin
                      where pa.instalment_id = i.id), array[]::text[])
     from fee_plans fp
     join fee_instalments i on i.plan_id = fp.id
-    where fp.tenant_id = p_tenant_id and fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
+    where fp.student_id = p_student_id and fp.status = 'active' and fp.deleted_at is null
     order by i.no;
 end;
 $$;

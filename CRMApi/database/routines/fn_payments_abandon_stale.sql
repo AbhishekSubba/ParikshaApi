@@ -1,4 +1,4 @@
--- Orders nobody paid within a day become "abandoned", for every institute. Run by the sweep job as the platform.
+-- Orders nobody paid within a day become "abandoned". Run by the sweep job as the platform.
 -- Returns how many changed.
 select app_drop_routine('fn_payments_abandon_stale');
 

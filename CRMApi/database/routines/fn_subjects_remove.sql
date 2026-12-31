@@ -3,13 +3,13 @@
 -- because an archived question is still a question.
 select app_drop_routine('fn_subjects_remove');
 
-create function fn_subjects_remove(p_tenant_id uuid, p_id uuid)
+create function fn_subjects_remove(p_id uuid)
 returns boolean
 language plpgsql
 as $$
 begin
     perform 1 from subjects s
-    where s.id = p_id and s.tenant_id = p_tenant_id and s.deleted_at is null
+    where s.id = p_id and s.deleted_at is null
     for update;
 
     if not found then

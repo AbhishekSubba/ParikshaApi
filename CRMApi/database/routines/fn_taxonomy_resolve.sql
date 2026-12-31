@@ -3,7 +3,7 @@
 -- when the subject exists but the topic does not.
 select app_drop_routine('fn_taxonomy_resolve');
 
-create function fn_taxonomy_resolve(p_tenant_id uuid, p_family text, p_subject text, p_topic text)
+create function fn_taxonomy_resolve(p_family text, p_subject text, p_topic text)
 returns table (
     subject_id uuid,
     subject_name text,
@@ -18,8 +18,7 @@ as $$
            on t.subject_id = s.id
           and t.deleted_at is null
           and lower(t.name) = lower(btrim(p_topic))
-    where s.tenant_id = p_tenant_id
-      and s.family = p_family
+    where s.family = p_family
       and s.deleted_at is null
       and lower(s.name) = lower(btrim(p_subject))
 $$;

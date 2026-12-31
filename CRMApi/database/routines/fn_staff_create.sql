@@ -3,7 +3,6 @@
 select app_drop_routine('fn_staff_create');
 
 create function fn_staff_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_email text,
     p_email_key text,
@@ -26,12 +25,12 @@ begin
         raise exception 'invalid_staff_role' using errcode = 'PK003';
     end if;
 
-    insert into users (id, tenant_id, email, email_key, full_name, role, status)
-    values (p_id, p_tenant_id, p_email, p_email_key, p_full_name, p_role, 'invited');
+    insert into users (id, email, email_key, full_name, role, status)
+    values (p_id, p_email, p_email_key, p_full_name, p_role, 'invited');
 
-    insert into staff_profiles (user_id, tenant_id, area)
-    values (p_id, p_tenant_id, p_area);
+    insert into staff_profiles (user_id, area)
+    values (p_id, p_area);
 
-    return query select * from fn_staff_get(p_tenant_id, p_id);
+    return query select * from fn_staff_get(p_id);
 end;
 $$;

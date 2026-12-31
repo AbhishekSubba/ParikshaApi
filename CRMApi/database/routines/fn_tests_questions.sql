@@ -2,7 +2,7 @@
 -- Marks are the question's own default marks: the marking rules of the test are in fn_tests_section_rules.
 select app_drop_routine('fn_tests_questions');
 
-create function fn_tests_questions(p_tenant_id uuid, p_test_id uuid)
+create function fn_tests_questions(p_test_id uuid)
 returns table (
     section_id uuid,
     display_order integer,
@@ -45,8 +45,7 @@ begin
     join questions q on q.id = tq.question_id
     join subjects sb on sb.id = q.subject_id
     join topics tp on tp.id = q.topic_id
-    where tq.tenant_id = p_tenant_id
-      and tq.test_id = p_test_id
+    where tq.test_id = p_test_id
     order by ts.display_order, tq.display_order, q.id;
 end;
 $$;

@@ -4,7 +4,7 @@
 -- that has not been scored yet.
 select app_drop_routine('fn_results_summary');
 
-create function fn_results_summary(p_tenant_id uuid, p_attempt_id uuid, p_student_id uuid)
+create function fn_results_summary(p_attempt_id uuid, p_student_id uuid)
 returns table (
     attempt_id uuid,
     test_id uuid,
@@ -87,7 +87,6 @@ begin
     left join test_series s on s.id = t.series_id
     left join attempt_results r on r.attempt_id = a.id
     where a.id = p_attempt_id
-      and a.tenant_id = p_tenant_id
       and (p_student_id is null or a.student_id = p_student_id);
 end;
 $$;

@@ -4,7 +4,7 @@
 -- WhatsApp reminders off) | NO_PHONE | TEMPLATE_NOT_APPROVED | DETAILS_MISSING (missing says which). Nothing is written.
 select app_drop_routine('fn_wa_prepare_fee_reminder');
 
-create function fn_wa_prepare_fee_reminder(p_tenant_id uuid, p_student_id uuid)
+create function fn_wa_prepare_fee_reminder(p_student_id uuid)
 returns table (
     code text,
     template_id uuid,
@@ -25,15 +25,15 @@ declare
     v_values jsonb;
     v_missing text[];
 begin
-    perform fn_wa_ensure_default_templates(p_tenant_id);
+    perform fn_wa_ensure_default_templates();
 
     select u.full_name, fn_wa_phone(u.phone) as phone, coalesce(sp.whatsapp_reminders, true) as opted_in
     into v_student
     from users u
     left join student_profiles sp on sp.user_id = u.id
-    where u.id = p_student_id and u.tenant_id = p_tenant_id and u.role = 'Student' and u.deleted_at is null
+    where u.id = p_student_id and u.role = 'Student' and u.deleted_at is null
       and exists (select 1 from fee_plans fp
-                  where fp.student_id = u.id and fp.tenant_id = p_tenant_id and fp.status = 'active' and fp.deleted_at is null);
+                  where fp.student_id = u.id and fp.status = 'active' and fp.deleted_at is null);
 
     if not found then
         return query select 'STUDENT_NOT_FOUND'::text, null::uuid, null::text, null::text, null::text, null::text, null::text, null::text, null::text[];
@@ -43,7 +43,7 @@ begin
     select exists (select 1
                    from fee_plans fp
                    join fee_instalments i on i.plan_id = fp.id
-                   where fp.student_id = p_student_id and fp.tenant_id = p_tenant_id and fp.status = 'active'
+                   where fp.student_id = p_student_id and fp.status = 'active'
                      and fp.deleted_at is null and i.paid_amount < i.amount)
     into v_open;
 
@@ -64,14 +64,14 @@ begin
 
     select t.id, t.name, t.body, t.variables, t.status, t.provider_template_id into v_template
     from whatsapp_templates t
-    where t.tenant_id = p_tenant_id and t.purpose = 'fee-reminder' and t.deleted_at is null;
+    where t.purpose = 'fee-reminder' and t.deleted_at is null;
 
     if not found or v_template.status <> 'approved' then
         return query select 'TEMPLATE_NOT_APPROVED'::text, v_template.id, v_template.name, null::text, v_student.full_name, null::text, null::text, null::text, null::text[];
         return;
     end if;
 
-    v_values := fn_wa_student_values(p_tenant_id, p_student_id);
+    v_values := fn_wa_student_values(p_student_id);
     v_missing := coalesce(array(select v from unnest(v_template.variables) as v where not (v_values ? v)), '{}'::text[]);
 
     if cardinality(v_missing) > 0 then

@@ -1,17 +1,16 @@
 namespace Pariksha.Infrastructure.Persistence;
 
 /// <summary>
-/// Whose rows a database call may see. The executor turns this into the settings that row-level
-/// security reads (app.tenant_id and app.platform) for the length of one transaction.
+/// Whether a database call is platform work. The executor turns this into the setting app.platform for the length of one
+/// transaction. The database has one platform and no institutes, so the id is not sent: only the audit log's delete rule reads the setting.
 /// </summary>
 public readonly record struct DbScope(Guid? TenantId, bool IsPlatform)
 {
-    /// <summary>Work for one institute. Rows of other institutes are invisible.</summary>
+    /// <summary>Ordinary work of the platform. It cannot delete from the audit log.</summary>
     public static DbScope ForTenant(Guid tenantId) => new(tenantId, false);
 
     /// <summary>
-    /// Work across institutes: sign-in and token refresh (the institute is not known yet), SuperAdmin
-    /// work, seeding and background jobs.
+    /// Sign-in and token refresh, SuperAdmin work, seeding and background jobs. It may delete old rows of the audit log.
     /// </summary>
     public static DbScope Platform => new(null, true);
 }

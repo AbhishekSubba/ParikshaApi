@@ -47,7 +47,7 @@ public sealed class QuestionIssueServiceTests
     };
 
     private void TheDatabaseHas(params QuestionIssueRecord[] rows) =>
-        _results.GetIssuesAsync(TestData.TenantId, Arg.Any<string?>(), Arg.Any<IReadOnlyCollection<Guid>?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        _results.GetIssuesAsync(TestData.TenantId, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<IReadOnlyCollection<Guid>?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<QuestionIssueRecord>>(rows));
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class QuestionIssueServiceTests
         Assert.Equal("Sana Sheikh", item.StudentName);
 
         // Page 2 of 20 starts at row 20.
-        await _results.Received(1).GetIssuesAsync(TestData.TenantId, Arg.Any<string?>(), Arg.Any<IReadOnlyCollection<Guid>?>(), 20, 20, Arg.Any<CancellationToken>());
+        await _results.Received(1).GetIssuesAsync(TestData.TenantId, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<IReadOnlyCollection<Guid>?>(), 20, 20, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -73,10 +73,10 @@ public sealed class QuestionIssueServiceTests
     {
         TheDatabaseHas();
 
-        await _service.ListAsync(new QuestionIssueQuery { Status = "all" }, CancellationToken.None);
+        await _service.ListAsync(new QuestionIssueQuery { Status = "all", Category = "all" }, CancellationToken.None);
         await _service.ListAsync(new QuestionIssueQuery(), CancellationToken.None);
 
-        await _results.Received(2).GetIssuesAsync(TestData.TenantId, Arg.Is<string?>(status => status == null), Arg.Any<IReadOnlyCollection<Guid>?>(), Arg.Is<int>(offset => offset == 0), ResultLimits.IssuePageSize, Arg.Any<CancellationToken>());
+        await _results.Received(2).GetIssuesAsync(TestData.TenantId, Arg.Is<string?>(status => status == null), Arg.Is<string?>(category => category == null), Arg.Any<IReadOnlyCollection<Guid>?>(), Arg.Is<int>(offset => offset == 0), ResultLimits.IssuePageSize, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class QuestionIssueServiceTests
         await _service.ListAsync(new QuestionIssueQuery { Status = "open" }, CancellationToken.None);
 
         await _results.Received(1).GetIssuesAsync(
-            TestData.TenantId, "open", Arg.Is<IReadOnlyCollection<Guid>?>(ids => ids != null && ids.SequenceEqual(new[] { physics })), Arg.Is<int>(offset => offset == 0), ResultLimits.IssuePageSize, Arg.Any<CancellationToken>());
+            TestData.TenantId, "open", Arg.Any<string?>(), Arg.Is<IReadOnlyCollection<Guid>?>(ids => ids != null && ids.SequenceEqual(new[] { physics })), Arg.Is<int>(offset => offset == 0), ResultLimits.IssuePageSize, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -100,6 +100,25 @@ public sealed class QuestionIssueServiceTests
     public async Task A_bad_query_is_refused(string? status, int? page, int? pageSize)
     {
         var result = await _service.ListAsync(new QuestionIssueQuery { Status = status, Page = page, PageSize = pageSize }, CancellationToken.None);
+
+        Assert.Equal(ErrorType.Validation, result.Error.Type);
+    }
+
+    [Fact]
+    public async Task One_kind_of_report_can_be_asked_for()
+    {
+        TheDatabaseHas(Issue());
+
+        var result = await _service.ListAsync(new QuestionIssueQuery { Status = "open", Category = "wrong-key" }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        await _results.Received(1).GetIssuesAsync(TestData.TenantId, "open", "wrong-key", Arg.Any<IReadOnlyCollection<Guid>?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_unknown_kind_of_report_is_refused()
+    {
+        var result = await _service.ListAsync(new QuestionIssueQuery { Category = "rude" }, CancellationToken.None);
 
         Assert.Equal(ErrorType.Validation, result.Error.Type);
     }

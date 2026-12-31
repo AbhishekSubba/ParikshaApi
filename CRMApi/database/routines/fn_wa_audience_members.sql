@@ -6,7 +6,7 @@
 -- An unknown key holds nobody. p_today is today in India.
 select app_drop_routine('fn_wa_audience_members');
 
-create function fn_wa_audience_members(p_tenant_id uuid, p_key text, p_today date)
+create function fn_wa_audience_members(p_key text, p_today date)
 returns table (
     student_id uuid,
     student_name text,
@@ -38,8 +38,7 @@ begin
     left join student_profiles sp on sp.user_id = u.id
     left join batch_students bs on bs.student_id = u.id and bs.left_on is null
     left join batches b on b.id = bs.batch_id and b.deleted_at is null
-    where u.tenant_id = p_tenant_id
-      and u.role = 'Student'
+    where u.role = 'Student'
       and u.status <> 'disabled'
       and u.deleted_at is null
       and fn_wa_phone(u.phone) is not null
@@ -50,7 +49,6 @@ begin
                    from fee_plans fp
                    join fee_instalments i on i.plan_id = fp.id
                    where fp.student_id = u.id
-                     and fp.tenant_id = p_tenant_id
                      and fp.status = 'active'
                      and fp.deleted_at is null
                      and i.paid_amount < i.amount

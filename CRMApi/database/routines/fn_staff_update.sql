@@ -2,7 +2,7 @@
 -- the change would make, change or keep back an Admin whose role somebody else has just changed: the row is looked at under its lock.
 select app_drop_routine('fn_staff_update');
 
-create function fn_staff_update(p_tenant_id uuid, p_id uuid, p_role text, p_area text, p_by_super_admin boolean default true)
+create function fn_staff_update(p_id uuid, p_role text, p_area text, p_by_super_admin boolean default true)
 returns table (
     id uuid,
     full_name text,
@@ -24,7 +24,6 @@ begin
     select u.role into v_now
     from users u
     where u.id = p_id
-      and u.tenant_id = p_tenant_id
       and u.deleted_at is null
       and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
     for update;
@@ -39,10 +38,10 @@ begin
 
     update users u set role = p_role where u.id = p_id;
 
-    insert into staff_profiles (user_id, tenant_id, area)
-    values (p_id, p_tenant_id, p_area)
+    insert into staff_profiles (user_id, area)
+    values (p_id, p_area)
     on conflict (user_id) do update set area = excluded.area, deleted_at = null;
 
-    return query select * from fn_staff_get(p_tenant_id, p_id);
+    return query select * from fn_staff_get(p_id);
 end;
 $$;

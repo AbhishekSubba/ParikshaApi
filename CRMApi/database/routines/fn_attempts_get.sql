@@ -3,7 +3,7 @@
 -- series_label is the series name, or the exam name for a test that is in no series.
 select app_drop_routine('fn_attempts_get');
 
-create function fn_attempts_get(p_tenant_id uuid, p_attempt_id uuid, p_student_id uuid)
+create function fn_attempts_get(p_attempt_id uuid, p_student_id uuid)
 returns table (
     attempt_id uuid,
     test_id uuid,
@@ -58,7 +58,6 @@ begin
     join exams e on e.id = t.exam_id
     left join test_series s on s.id = t.series_id
     where a.id = p_attempt_id
-      and a.tenant_id = p_tenant_id
       and (p_student_id is null or a.student_id = p_student_id);
 end;
 $$;

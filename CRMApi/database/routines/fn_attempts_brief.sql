@@ -6,7 +6,7 @@
 -- fn_tests_access_context for that and combines the two.
 select app_drop_routine('fn_attempts_brief');
 
-create function fn_attempts_brief(p_tenant_id uuid, p_test_id uuid, p_student_id uuid, p_now timestamptz)
+create function fn_attempts_brief(p_test_id uuid, p_student_id uuid, p_now timestamptz)
 returns table (
     test_id uuid,
     name text,
@@ -64,7 +64,6 @@ begin
     join exams e on e.id = t.exam_id
     left join test_series s on s.id = t.series_id
     where t.id = p_test_id
-      and t.tenant_id = p_tenant_id
       and t.deleted_at is null;
 end;
 $$;

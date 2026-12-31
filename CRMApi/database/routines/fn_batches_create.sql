@@ -3,7 +3,6 @@
 select app_drop_routine('fn_batches_create');
 
 create function fn_batches_create(
-    p_tenant_id uuid,
     p_id uuid,
     p_actor_id uuid,
     p_name text,
@@ -25,17 +24,17 @@ begin
 
     if (select count(*)
         from test_series s
-        where s.tenant_id = p_tenant_id and s.deleted_at is null and s.id = any (v_series))
+        where s.deleted_at is null and s.id = any (v_series))
        <> coalesce(array_length(v_series, 1), 0) then
         return 'series_not_found';
     end if;
 
-    insert into batches (id, tenant_id, name, family, schedule, teacher_name, seats, fee_per_student, starts_on, created_by)
-    values (p_id, p_tenant_id, p_name, p_family, coalesce(p_schedule, ''), coalesce(p_teacher_name, ''),
+    insert into batches (id, name, family, schedule, teacher_name, seats, fee_per_student, starts_on, created_by)
+    values (p_id, p_name, p_family, coalesce(p_schedule, ''), coalesce(p_teacher_name, ''),
             p_seats, p_fee_per_student, p_starts_on, p_actor_id);
 
-    insert into batch_series (tenant_id, batch_id, series_id)
-    select p_tenant_id, p_id, s from unnest(v_series) as s;
+    insert into batch_series (batch_id, series_id)
+    select p_id, s from unnest(v_series) as s;
 
     return 'ok';
 exception

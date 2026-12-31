@@ -196,6 +196,7 @@ public sealed class ResultService : IResultService
         {
             "ok" => Result.Success(),
             "not_found" => Errors.ResultNotFound,
+            "hidden" => Errors.ResultNotPublished,
             "not_in_attempt" => Errors.QuestionNotInAttempt,
             _ => throw new InvalidOperationException($"fn_issues_create returned an unexpected result: '{code}'."),
         };

@@ -12,7 +12,6 @@
 select app_drop_routine('fn_tests_save');
 
 create function fn_tests_save(
-    p_tenant_id uuid,
     p_user_id uuid,
     p_id uuid,
     p_is_new boolean,
@@ -57,18 +56,18 @@ begin
     end if;
 
     if p_is_new then
-        insert into tests (id, tenant_id, series_id, exam_id, name, kind, duration_minutes, question_count, total_marks,
+        insert into tests (id, series_id, exam_id, name, kind, duration_minutes, question_count, total_marks,
                            status, opens_at, closes_at, end_at_window_close, access_mode, languages, timing_mode,
                            shuffle_questions, shuffle_options, warn_on_tab_switch, tab_switch_limit,
                            show_answers_after_test, allow_pause, max_attempts, results_policy, review_status,
                            published_at, created_by, updated_by, exam_year, paper_no)
-        values (p_id, p_tenant_id, p_series_id, v_exam_id, btrim(p_name), p_kind, p_duration_minutes, p_question_count, p_total_marks,
+        values (p_id, p_series_id, v_exam_id, btrim(p_name), p_kind, p_duration_minutes, p_question_count, p_total_marks,
                 p_status, p_opens_at, p_closes_at, p_end_at_window_close, p_access_mode, p_languages, p_timing_mode,
                 p_shuffle_questions, p_shuffle_options, p_warn_on_tab_switch, p_tab_switch_limit,
                 p_show_answers_after_test, p_allow_pause, p_max_attempts, p_results_policy, coalesce(p_review_status, 'draft'),
                 case when p_status = 'scheduled' then now() end, p_user_id, p_user_id, p_exam_year::smallint, p_paper_no::smallint);
     else
-        perform 1 from tests t where t.id = p_id and t.tenant_id = p_tenant_id and t.deleted_at is null for update;
+        perform 1 from tests t where t.id = p_id and t.deleted_at is null for update;
         if not found then
             return false;
         end if;
@@ -118,41 +117,40 @@ begin
             id uuid, name text, subject_name text, display_order integer, question_count integer,
             duration_minutes integer, max_attempt_questions integer, rules jsonb, question_ids jsonb)
     loop
-        insert into test_sections (id, tenant_id, test_id, name, subject_name, display_order, question_count,
+        insert into test_sections (id, test_id, name, subject_name, display_order, question_count,
                                    duration_minutes, max_attempt_questions)
-        values (v_section.id, p_tenant_id, p_id, v_section.name, v_section.subject_name, v_section.display_order,
+        values (v_section.id, p_id, v_section.name, v_section.subject_name, v_section.display_order,
                 v_section.question_count, v_section.duration_minutes, v_section.max_attempt_questions);
 
-        insert into test_section_rules (tenant_id, section_id, question_type, marks_correct, marks_negative,
+        insert into test_section_rules (section_id, question_type, marks_correct, marks_negative,
                                         unattempted_marks, partial_marking, partial_marks_per_option)
-        select p_tenant_id, v_section.id, r.question_type, r.marks_correct, r.marks_negative,
+        select v_section.id, r.question_type, r.marks_correct, r.marks_negative,
                coalesce(r.unattempted_marks, 0), coalesce(r.partial_marking, false), r.partial_marks_per_option
         from jsonb_to_recordset(coalesce(v_section.rules, '[]'::jsonb)) as r(
             question_type text, marks_correct numeric, marks_negative numeric, unattempted_marks numeric,
             partial_marking boolean, partial_marks_per_option numeric);
 
-        -- Only questions of this institute are inserted, whatever the caller sent.
-        insert into test_questions (tenant_id, test_id, section_id, question_id, display_order)
-        select p_tenant_id, p_id, v_section.id, q.id, (e.ord)::integer
+        -- Only questions that exist are inserted, whatever the caller sent.
+        insert into test_questions (test_id, section_id, question_id, display_order)
+        select p_id, v_section.id, q.id, (e.ord)::integer
         from jsonb_array_elements_text(coalesce(v_section.question_ids, '[]'::jsonb)) with ordinality as e(val, ord)
-        join questions q on q.id = e.val::uuid and q.tenant_id = p_tenant_id and q.deleted_at is null;
+        join questions q on q.id = e.val::uuid and q.deleted_at is null;
     end loop;
 
-    -- The foreign key alone would take a batch of any institute.
+    -- The foreign key alone would take a deleted batch.
     if exists (select 1
                from unnest(coalesce(p_batch_ids, array[]::uuid[])) as sent(batch_id)
                where not exists (select 1
                                  from batches b
                                  where b.id = sent.batch_id
-                                   and b.tenant_id = p_tenant_id
                                    and (b.deleted_at is null
                                         or exists (select 1 from test_batches tb where tb.test_id = p_id and tb.batch_id = b.id)))) then
         raise exception 'unknown_batch' using errcode = 'PK022';
     end if;
 
     delete from test_batches where test_id = p_id;
-    insert into test_batches (tenant_id, test_id, batch_id)
-    select p_tenant_id, p_id, b.batch_id
+    insert into test_batches (test_id, batch_id)
+    select p_id, b.batch_id
     from (select distinct unnest(coalesce(p_batch_ids, array[]::uuid[])) as batch_id) b;
 
     return true;

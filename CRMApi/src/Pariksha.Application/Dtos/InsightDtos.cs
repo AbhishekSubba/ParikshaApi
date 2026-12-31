@@ -141,6 +141,9 @@ public sealed class QuestionIssueQuery
     /// <summary>open or resolved. Empty or "all" for both.</summary>
     public string? Status { get; set; }
 
+    /// <summary>wrong-key, wrong-solution, unclear, typo or other. Empty or "all" for every kind.</summary>
+    public string? Category { get; set; }
+
     public int? Page { get; set; }
     public int? PageSize { get; set; }
 }

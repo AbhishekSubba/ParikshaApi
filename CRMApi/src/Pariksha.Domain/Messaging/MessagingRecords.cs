@@ -30,6 +30,10 @@ public sealed class TemplateWriteRecord
 public sealed class PendingTemplateRecord
 {
     public Guid TenantId { get; init; }
+
+    /// <summary>The id of the platform's own row, as the database names it.</summary>
+    public Guid PlatformId { init => TenantId = value; }
+
     public Guid Id { get; init; }
     public string Name { get; init; } = string.Empty;
     public string Body { get; init; } = string.Empty;
@@ -84,6 +88,10 @@ public sealed class CampaignCancelRecord
 public sealed class DueCampaignRecord
 {
     public Guid TenantId { get; init; }
+
+    /// <summary>The id of the platform's own row, as the database names it.</summary>
+    public Guid PlatformId { init => TenantId = value; }
+
     public Guid Id { get; init; }
 }
 
@@ -101,6 +109,10 @@ public sealed class ClaimedMessageRecord
 {
     public Guid Id { get; init; }
     public Guid TenantId { get; init; }
+
+    /// <summary>The id of the platform's own row, as the database names it.</summary>
+    public Guid PlatformId { init => TenantId = value; }
+
     public Guid TemplateId { get; init; }
     public string TemplateName { get; init; } = string.Empty;
     public string? ProviderTemplateId { get; init; }

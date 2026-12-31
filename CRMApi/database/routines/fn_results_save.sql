@@ -13,7 +13,6 @@
 select app_drop_routine('fn_results_save');
 
 create function fn_results_save(
-    p_tenant_id uuid,
     p_attempt_id uuid,
     p_summary jsonb,
     p_sections jsonb,
@@ -30,7 +29,7 @@ declare
 begin
     select * into v_attempt
     from attempts a
-    where a.id = p_attempt_id and a.tenant_id = p_tenant_id
+    where a.id = p_attempt_id
     for update;
 
     if not found then
@@ -53,10 +52,10 @@ begin
     v_time := greatest(0, extract(epoch from (v_attempt.submitted_at - v_attempt.started_at))::integer);
 
     insert into attempt_results as r (
-        attempt_id, tenant_id, test_id, student_id, attempt_no, is_ranked, score, max_score, marks_gained,
+        attempt_id, test_id, student_id, attempt_no, is_ranked, score, max_score, marks_gained,
         marks_lost, total_questions, attempted, correct, partial, wrong, skipped, accuracy, time_taken_seconds,
         submitted_at, scored_at)
-    select p_attempt_id, p_tenant_id, v_attempt.test_id, v_attempt.student_id, v_attempt.attempt_no, v_ranked,
+    select p_attempt_id, v_attempt.test_id, v_attempt.student_id, v_attempt.attempt_no, v_ranked,
            s.score, s."maxScore", s."marksGained", s."marksLost", s."totalQuestions", s.attempted, s.correct,
            s.partial, s.wrong, s.skipped, s.accuracy, v_time, v_attempt.submitted_at, p_now
     from jsonb_to_record(p_summary) as s(score numeric, "maxScore" numeric, "marksGained" numeric,
@@ -80,17 +79,17 @@ begin
             rescored_at = p_now;
 
     delete from attempt_section_results where attempt_id = p_attempt_id;
-    insert into attempt_section_results (attempt_id, section_id, tenant_id, score, max_score, correct, partial,
+    insert into attempt_section_results (attempt_id, section_id, score, max_score, correct, partial,
                                          wrong, skipped, time_seconds)
-    select p_attempt_id, x."sectionId", p_tenant_id, x.score, x."maxScore", x.correct, x.partial, x.wrong,
+    select p_attempt_id, x."sectionId", x.score, x."maxScore", x.correct, x.partial, x.wrong,
            x.skipped, x."timeSeconds"
     from jsonb_to_recordset(p_sections) as x("sectionId" uuid, score numeric, "maxScore" numeric, correct integer,
                                              partial integer, wrong integer, skipped integer, "timeSeconds" integer);
 
     delete from attempt_question_results where attempt_id = p_attempt_id;
-    insert into attempt_question_results (attempt_id, question_id, tenant_id, test_id, section_id, outcome, marks,
+    insert into attempt_question_results (attempt_id, question_id, test_id, section_id, outcome, marks,
                                           counted, time_seconds, selected_keys, numeric_text)
-    select p_attempt_id, x."questionId", p_tenant_id, v_attempt.test_id, x."sectionId", x.outcome, x.marks,
+    select p_attempt_id, x."questionId", v_attempt.test_id, x."sectionId", x.outcome, x.marks,
            coalesce(x.counted, true), coalesce(x."timeSeconds", 0), coalesce(x."selectedKeys", '{}'),
            coalesce(x."numericText", '')
     from jsonb_to_recordset(p_questions) as x("questionId" uuid, "sectionId" uuid, outcome text, marks numeric,

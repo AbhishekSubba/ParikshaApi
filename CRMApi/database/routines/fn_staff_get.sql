@@ -1,7 +1,7 @@
 -- One staff member of the institute. Returns no row for a student, a SuperAdmin or an unknown id.
 select app_drop_routine('fn_staff_get');
 
-create function fn_staff_get(p_tenant_id uuid, p_id uuid)
+create function fn_staff_get(p_id uuid)
 returns table (
     id uuid,
     full_name text,
@@ -16,8 +16,7 @@ as $$
     select u.id, u.full_name, u.email, u.role, u.status, coalesce(sp.area, ''), u.last_login_at
     from users u
     left join staff_profiles sp on sp.user_id = u.id and sp.deleted_at is null
-    where u.tenant_id = p_tenant_id
-      and u.id = p_id
+    where u.id = p_id
       and u.deleted_at is null
       and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
 $$;

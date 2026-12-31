@@ -12,7 +12,7 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
         _db = db;
     }
 
-    // Refresh runs before the institute is known, so every call here is a platform call.
+    // Refresh runs before anybody is signed in, so every call here is a platform call.
 
     public Task InsertAsync(NewRefreshToken token, CancellationToken cancellationToken) =>
         _db.ExecuteAsync(
@@ -92,6 +92,7 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
         public string Outcome { get; init; } = string.Empty;
         public Guid? UserId { get; init; }
         public Guid? TenantId { get; init; }
+        public Guid PlatformId { init => TenantId = value; }
         public Guid? FamilyId { get; init; }
     }
 }

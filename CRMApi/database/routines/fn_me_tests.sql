@@ -8,7 +8,7 @@
 -- p_series_id limits the list to one series; null lists all.
 select app_drop_routine('fn_me_tests');
 
-create function fn_me_tests(p_tenant_id uuid, p_student_id uuid, p_series_id uuid, p_now timestamptz)
+create function fn_me_tests(p_student_id uuid, p_series_id uuid, p_now timestamptz)
 returns table (
     id uuid,
     series_id uuid,
@@ -48,8 +48,7 @@ begin
         from tests t
         join exams e on e.id = t.exam_id
         left join test_series s on s.id = t.series_id
-        where t.tenant_id = p_tenant_id
-          and t.deleted_at is null
+        where t.deleted_at is null
           and t.status in ('scheduled', 'live', 'closed', 'archived')
           and (p_series_id is null or t.series_id = p_series_id)
           and (exists (select 1
@@ -85,7 +84,6 @@ begin
         select round(100.0 * (count(*) filter (where o.score <= r.score) + 1) / (count(*) + 1), 4) as p
         from attempt_results o
         where o.test_id = m.test_id
-          and o.tenant_id = p_tenant_id
           and o.is_ranked
           and o.attempt_id <> r.attempt_id
     ) pc on r.attempt_id is not null

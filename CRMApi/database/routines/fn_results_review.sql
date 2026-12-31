@@ -3,7 +3,7 @@
 -- [{"key":"A","html":"...","correct":true}] in the author's order.
 select app_drop_routine('fn_results_review');
 
-create function fn_results_review(p_tenant_id uuid, p_test_id uuid)
+create function fn_results_review(p_test_id uuid)
 returns table (
     section_id uuid,
     section_order integer,
@@ -62,7 +62,7 @@ begin
                      where o.question_id = q.id), '[]'::jsonb),
            q.alternate_answers,
            q.marks_to_all
-    from fn_attempts_marking(p_tenant_id, p_test_id) m
+    from fn_attempts_marking(p_test_id) m
     join questions q on q.id = m.question_id
     join subjects su on su.id = q.subject_id
     join topics tp on tp.id = q.topic_id

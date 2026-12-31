@@ -2,7 +2,7 @@
 -- the document must be theirs. No row when it is not found.
 select app_drop_routine('fn_receipts_get');
 
-create function fn_receipts_get(p_tenant_id uuid, p_id uuid, p_student_id uuid)
+create function fn_receipts_get(p_id uuid, p_student_id uuid)
 returns table (
     id uuid,
     payment_id uuid,
@@ -41,8 +41,7 @@ begin
            (select x.number from receipts x where x.id = r.related_receipt_id)
     from receipts r
     join payments p on p.id = r.payment_id
-    where r.tenant_id = p_tenant_id
-      and r.id = p_id
+    where r.id = p_id
       and (p_student_id is null or r.student_id = p_student_id);
 end;
 $$;

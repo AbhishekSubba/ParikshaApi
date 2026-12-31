@@ -2,9 +2,9 @@
 -- not finished can be released.
 select app_drop_routine('fn_razorpay_events_release');
 
-create function fn_razorpay_events_release(p_tenant_id uuid, p_event_id text)
+create function fn_razorpay_events_release(p_event_id text)
 returns void
 language sql
 as $$
-    update razorpay_events e set outcome = 'retry' where e.tenant_id = p_tenant_id and e.event_id = p_event_id and e.outcome = 'received'
+    update razorpay_events e set outcome = 'retry' where e.event_id = p_event_id and e.outcome = 'received'
 $$;

@@ -1,9 +1,7 @@
--- The institute edits its own profile. Slug, plan and status are not editable here.
--- Returns no row when the institute does not exist.
-select app_drop_routine('fn_tenants_update_profile');
+-- An Admin edits the platform's own details. The slug is part of the webhook addresses, so it is not editable here.
+select app_drop_routine('fn_platform_update_profile');
 
-create function fn_tenants_update_profile(
-    p_tenant_id uuid,
+create function fn_platform_update_profile(
     p_name text,
     p_legal_name text,
     p_logo_url text,
@@ -19,12 +17,12 @@ create function fn_tenants_update_profile(
     p_gstin text,
     p_timezone text,
     p_default_language text)
-returns setof tenants
+returns setof platform_profile
 language plpgsql
 as $$
 begin
     return query
-    update tenants t
+    update platform_profile t
     set name = p_name,
         legal_name = p_legal_name,
         logo_url = p_logo_url,
@@ -40,8 +38,6 @@ begin
         gstin = p_gstin,
         timezone = p_timezone,
         default_language = p_default_language
-    where t.id = p_tenant_id
-      and t.deleted_at is null
     returning t.*;
 end;
 $$;

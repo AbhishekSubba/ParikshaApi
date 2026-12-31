@@ -11,7 +11,6 @@
 select app_drop_routine('fn_attempts_save_answers');
 
 create function fn_attempts_save_answers(
-    p_tenant_id uuid,
     p_attempt_id uuid,
     p_student_id uuid,
     p_answers jsonb,
@@ -28,7 +27,7 @@ declare
     v_tabs integer;
 begin
     select * into a from attempts
-    where id = p_attempt_id and tenant_id = p_tenant_id and student_id = p_student_id
+    where id = p_attempt_id and student_id = p_student_id
     for update;
     if not found then
         return query select 'not_found'::text, null::timestamptz;
@@ -45,7 +44,7 @@ begin
         return;
     end if;
 
-    v_write := fn_attempts_write_answers(p_tenant_id, p_attempt_id, a.test_id, p_answers);
+    v_write := fn_attempts_write_answers(p_attempt_id, a.test_id, p_answers);
     if v_write <> 'ok' then
         return query select v_write, null::timestamptz;
         return;
@@ -53,8 +52,8 @@ begin
 
     v_tabs := greatest(a.tab_switch_count, coalesce(p_tab_switch_count, 0));
     if v_tabs > a.tab_switch_count then
-        insert into attempt_events (attempt_id, tenant_id, kind, detail)
-        values (p_attempt_id, p_tenant_id, 'tab_switch',
+        insert into attempt_events (attempt_id, kind, detail)
+        values (p_attempt_id, 'tab_switch',
                 jsonb_build_object('from', a.tab_switch_count, 'to', v_tabs));
     end if;
 

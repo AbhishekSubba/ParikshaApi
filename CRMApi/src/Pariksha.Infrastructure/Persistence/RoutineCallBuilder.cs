@@ -24,6 +24,8 @@ internal sealed record RoutineCall(string Sql, IReadOnlyList<KeyValuePair<string
 /// </summary>
 internal static partial class RoutineCallBuilder
 {
+    private const string PlatformIdKey = "tenantid";
+
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> PropertiesByType = new();
 
     // The names and types come from the database and from constants in the code. They are still checked, because they are
@@ -61,6 +63,13 @@ internal static partial class RoutineCallBuilder
                 throw new ArgumentException(
                     $"{routine.Name}: two C# arguments match the same database argument ('{byKey[Normalize(argument.Key)].Key}' and '{argument.Key}'). Arguments are {routine.Describe()}.");
             }
+        }
+
+        // The database has no institutes any more, but the services still hand the platform's id down as tenantId. Only that
+        // one name may be left over; any other unknown name is still an error.
+        if (!routine.ArgNames.Any(name => Normalize(name) == PlatformIdKey))
+        {
+            byKey.Remove(PlatformIdKey);
         }
 
         var parts = new List<string>(routine.ArgNames.Count);

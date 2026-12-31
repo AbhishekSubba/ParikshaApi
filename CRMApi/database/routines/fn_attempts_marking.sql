@@ -6,7 +6,7 @@
 -- and Module 5 reads it to mark the answers.
 select app_drop_routine('fn_attempts_marking');
 
-create function fn_attempts_marking(p_tenant_id uuid, p_test_id uuid)
+create function fn_attempts_marking(p_test_id uuid)
 returns table (
     section_id uuid,
     section_order integer,
@@ -34,8 +34,7 @@ begin
     join test_sections ts on ts.id = tq.section_id
     join questions q on q.id = tq.question_id
     left join test_section_rules r on r.section_id = tq.section_id and r.question_type = q.type
-    where tq.tenant_id = p_tenant_id
-      and tq.test_id = p_test_id
+    where tq.test_id = p_test_id
     order by ts.display_order, tq.display_order, tq.question_id;
 end;
 $$;

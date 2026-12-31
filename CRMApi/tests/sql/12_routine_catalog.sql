@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 \pset pager off
--- The routine catalog the API builds its calls from (fn_db_routines) and the function that sets the institute for a transaction
+-- The routine catalog the API builds its calls from (fn_db_routines) and the function that marks a platform call
 -- (fn_app_set_context). Runs as the application role, after the other tests, so it sees every routine.
 
 \echo '=== 12.1 every routine can be called by name'
@@ -21,7 +21,7 @@ begin
   select string_agg(c.routine_name || '.' || n, ', ') into bad from fn_db_routines() c, unnest(c.arg_names) n where n !~ '^p_[a-z][a-z0-9_]*$';
   assert bad is null, 'argument names that are not p_snake_case: ' || coalesce(bad, '');
 
-  -- the API matches "tenantId" to p_tenant_id by dropping "p_" and the underscores, so two arguments of one routine must not collapse to one name
+  -- the API matches "actorId" to p_actor_id by dropping "p_" and the underscores, so two arguments of one routine must not collapse to one name
   select string_agg(routine_name, ', ') into bad from (
     select c.routine_name from fn_db_routines() c, unnest(c.arg_names) n
     group by c.routine_name having count(*) <> count(distinct replace(substr(n, 3), '_', ''))) x;
@@ -38,7 +38,7 @@ declare r record;
 begin
   select * into r from fn_db_routines() where routine_name = 'fn_audit_list';
   assert r.routine_kind = 'function' and r.returns_set, 'a list function returns rows';
-  assert r.arg_names[1] = 'p_tenant_id' and r.arg_types[1] = 'uuid', 'first argument: ' || r.arg_names[1] || ' ' || r.arg_types[1];
+  assert r.arg_names[1] = 'p_actor_id' and r.arg_types[1] = 'uuid', 'first argument: ' || r.arg_names[1] || ' ' || r.arg_types[1];
   assert 'p_from' = any (r.arg_names), 'the names are the ones in the routine';
   assert r.arg_types[array_position(r.arg_names, 'p_from')] = 'timestamp with time zone', 'a time stamp type: ' || r.arg_types[array_position(r.arg_names, 'p_from')];
   assert r.first_default_arg = 0, 'no defaults';
@@ -57,23 +57,28 @@ begin
   assert not exists (select 1 from fn_db_routines() where routine_name like 'app\_%' or routine_name like 'trg\_%'), 'helpers are not listed';
 end $$;
 
-\echo '=== 12.3 fn_app_set_context sets the institute for the transaction'
+\echo '=== 12.3 fn_app_set_context marks a platform call for the transaction'
 do $$
-declare ta uuid := '00000000-0000-7000-8000-0000000000a1';
 begin
-  perform fn_app_set_context(ta::text, 'off');
-  assert app_tenant_id() = ta, 'the institute is set';
+  perform fn_app_set_context('off');
   assert not app_is_platform(), 'not a platform call';
-
-  perform fn_app_set_context('', 'on');
-  assert app_tenant_id() is null, 'an empty text means no institute';
+  perform fn_app_set_context('on');
   assert app_is_platform(), 'a platform call';
+  perform fn_app_set_context('anything else');
+  assert not app_is_platform(), 'other texts mean off';
+  perform fn_app_set_context(null);
+  assert not app_is_platform(), 'and so does null';
+end $$;
 
-  perform fn_app_set_context(null, 'anything else');
-  assert app_tenant_id() is null and not app_is_platform(), 'null and other texts mean none and off';
-
-  -- row-level security follows the setting
-  perform fn_app_set_context(ta::text, 'off');
-  assert (select count(*) from users) > 0, 'the institute sees its users';
-  assert (select count(*) from users where tenant_id <> ta) = 0, 'and no one else''s';
+\echo '=== 12.4 nothing of the institute model is left'
+do $$
+declare bad text;
+begin
+  select string_agg(table_name || '.' || column_name, ', ') into bad from information_schema.columns
+  where table_schema = 'public' and (column_name ~ 'tenant' or table_name ~ 'tenant');
+  assert bad is null, 'columns: ' || bad;
+  select string_agg(p.proname, ', ') into bad from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname ~ 'tenant' or p.prosrc ~ 'tenant');
+  assert bad is null, 'routines: ' || bad;
+  assert (select string_agg(tablename, ',') from pg_policies where schemaname = 'public' and tablename <> 'audit_logs') is null, 'policies';
+  assert (select count(*) from pg_policies where schemaname = 'public') = 3, 'the audit log keeps its three';
 end $$;

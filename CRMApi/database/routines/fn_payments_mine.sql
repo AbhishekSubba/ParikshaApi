@@ -3,7 +3,7 @@
 --   occurred the day it was paid, or the day it was tried
 select app_drop_routine('fn_payments_mine');
 
-create function fn_payments_mine(p_tenant_id uuid, p_student_id uuid)
+create function fn_payments_mine(p_student_id uuid)
 returns table (
     id uuid,
     title text,
@@ -34,7 +34,7 @@ begin
     from payments p
     left join test_series s on s.id = p.series_id
     left join receipts r on r.payment_id = p.id and r.doc_type <> 'credit-note'
-    where p.tenant_id = p_tenant_id and p.student_id = p_student_id
+    where p.student_id = p_student_id
     order by p.created_at desc, p.id
     limit 200;
 end;

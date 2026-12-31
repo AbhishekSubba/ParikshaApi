@@ -3,7 +3,7 @@
 -- The last Admin may be removed too: the SuperAdmin stands above them and is never removed here.
 select app_drop_routine('fn_staff_remove');
 
-create function fn_staff_remove(p_tenant_id uuid, p_id uuid, p_by_super_admin boolean default true)
+create function fn_staff_remove(p_id uuid, p_by_super_admin boolean default true)
 returns boolean
 language plpgsql
 as $$
@@ -11,7 +11,6 @@ begin
     perform 1
     from users u
     where u.id = p_id
-      and u.tenant_id = p_tenant_id
       and u.deleted_at is null
       and u.role in ('Admin', 'Teacher', 'Counsellor', 'Accounts')
       and (p_by_super_admin or u.role <> 'Admin')

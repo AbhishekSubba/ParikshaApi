@@ -4,7 +4,6 @@
 select app_drop_routine('fn_issues_create');
 
 create function fn_issues_create(
-    p_tenant_id uuid,
     p_student_id uuid,
     p_attempt_id uuid,
     p_question_id uuid,
@@ -25,7 +24,6 @@ begin
     from attempts a
     join tests t on t.id = a.test_id
     where a.id = p_attempt_id
-      and a.tenant_id = p_tenant_id
       and a.student_id = p_student_id
       and a.status = 'submitted';
 
@@ -41,8 +39,8 @@ begin
         return 'not_in_attempt';
     end if;
 
-    insert into question_issues (tenant_id, attempt_id, test_id, question_id, student_id, category, note)
-    values (p_tenant_id, p_attempt_id, v_test_id, p_question_id, p_student_id, p_category, btrim(p_note))
+    insert into question_issues (attempt_id, test_id, question_id, student_id, category, note)
+    values (p_attempt_id, v_test_id, p_question_id, p_student_id, p_category, btrim(p_note))
     on conflict (student_id, question_id, category) where status = 'open' do nothing;
 
     return 'ok';
