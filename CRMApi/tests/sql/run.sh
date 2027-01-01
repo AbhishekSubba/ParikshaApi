@@ -75,7 +75,7 @@ run_text "$ADMIN_USER" "$ADMIN_PASSWORD" postgres "drop database if exists $SEED
 run_text "$ADMIN_USER" "$ADMIN_PASSWORD" postgres "create database $SEED_DB template $DB owner $MIGRATOR_USER"
 
 # The tests build on each other: the first one creates the platform and the people the others use.
-for test in 01_content.sql 02_imports.sql 03_exam_change.sql 05_series_tests.sql 06_attempts.sql 07_results.sql 08_crm.sql 09_messaging.sql 10_audit.sql 12_routine_catalog.sql 13_single_platform.sql 14_past_paper_keys.sql; do
+for test in 01_content.sql 02_imports.sql 03_exam_change.sql 05_series_tests.sql 06_attempts.sql 07_results.sql 08_crm.sql 09_messaging.sql 10_audit.sql 12_routine_catalog.sql 13_single_platform.sql 14_past_paper_keys.sql 15_exam_plans.sql; do
   echo "== $test"
   run_file "$APP_USER" "$APP_PASSWORD" "$DB" "$HERE/$test"
 done

@@ -70,6 +70,9 @@ public sealed class SeriesTestRecord
 
     public int? ExamYear { get; init; }
     public int? PaperNo { get; init; }
+
+    /// <summary>One of the free tests of its exam.</summary>
+    public bool IsFree { get; init; }
 }
 
 /// <summary>A coupon code. From fn_coupons_list and fn_coupons_find. EndsAt is the first moment it no longer works.</summary>

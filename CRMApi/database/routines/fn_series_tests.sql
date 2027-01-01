@@ -11,7 +11,8 @@ returns table (
     duration_minutes integer,
     closes_at timestamptz,
     exam_year integer,
-    paper_no integer)
+    paper_no integer,
+    is_free boolean)
 language plpgsql
 stable
 as $$
@@ -19,8 +20,10 @@ as $$
 begin
     return query
     select t.id, t.name, t.kind, t.opens_at, t.question_count::integer, t.duration_minutes::integer, t.closes_at,
-           t.exam_year::integer, t.paper_no::integer
+           t.exam_year::integer, t.paper_no::integer,
+           f.test_id is not null
     from tests t
+    left join fn_exam_free_tests((select s.exam_id from test_series s where s.id = p_series_id)) f on f.test_id = t.id
     where t.series_id = p_series_id
       and t.deleted_at is null
       and t.status in ('scheduled', 'live', 'closed')

@@ -91,7 +91,7 @@ public sealed class SeriesRepository : ISeriesRepository
         }
         catch (PostgresException exception) when (PostgresErrors.IsUnknownExam(exception))
         {
-            return Errors.ValidationField("exam", "Choose an exam: JEE Main, JEE Advanced, NEET UG, UPSC Prelims, SSC CGL or Bank PO.");
+            return Errors.ValidationField("exam", "Choose an exam: JEE Main, JEE Advanced, NEET UG, UPSC Prelims, SSC CGL, SSC CHSL, Bank PO, Bank Clerk or RRB NTPC.");
         }
     }
 
@@ -103,11 +103,11 @@ public sealed class SeriesRepository : ISeriesRepository
             cancellationToken);
 
     public Task<bool> UpdatePricingAsync(
-        Guid tenantId, Guid userId, Guid id, decimal price, decimal mrp, int validityMonths, int freeTestCount, CancellationToken cancellationToken) =>
+        Guid tenantId, Guid userId, Guid id, decimal price, decimal mrp, int validityMonths, CancellationToken cancellationToken) =>
         _db.ScalarAsync<bool>(
             DbScope.ForTenant(tenantId),
             "fn_series_update_pricing",
-            new { tenantId, userId, id, price, mrp, validityMonths, freeTestCount },
+            new { tenantId, userId, id, price, mrp, validityMonths },
             cancellationToken);
 
     public Task<IReadOnlyList<CouponRecord>> ListCouponsAsync(Guid tenantId, IReadOnlyCollection<Guid> seriesIds, CancellationToken cancellationToken) =>

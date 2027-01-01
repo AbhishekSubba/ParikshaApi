@@ -14,7 +14,7 @@ public sealed record SectionPattern(string Name, string Subject, int QuestionCou
 public sealed record MarkingPattern(decimal Correct, decimal Lost, decimal? PartialPerOption = null);
 
 /// <summary>
-/// An exam paper's shape: duration, sections and marking. The same six patterns as the React app's
+/// An exam paper's shape: duration, sections and marking. The same nine patterns as the React app's
 /// config/exams.ts, so a test built here is the test the builder shows. A teacher can still change the
 /// duration, the languages and the number of questions for one test.
 /// </summary>
@@ -210,6 +210,65 @@ public static class ExamPatterns
                 Section(ExamFamilies.Banking, "Reasoning Ability", 35, 20),
             ],
             Marking = new Dictionary<string, MarkingPattern> { [QuestionTypes.Single] = new(1, 0.25m) },
+            Languages = BothLanguages,
+        };
+
+        yield return new ExamPattern
+        {
+            Code = "ssc-chsl",
+            ShortName = "SSC CHSL",
+            Family = ExamFamilies.Ssc,
+            DurationMinutes = 60,
+            TotalQuestions = 100,
+            TotalMarks = 200,
+            TimingMode = TimingModes.Overall,
+            Sections =
+            [
+                Section(ExamFamilies.Ssc, "General Intelligence and Reasoning", 25),
+                Section(ExamFamilies.Ssc, "General Awareness", 25),
+                Section(ExamFamilies.Ssc, "Quantitative Aptitude", 25),
+                Section(ExamFamilies.Ssc, "English Language", 25),
+            ],
+            Marking = new Dictionary<string, MarkingPattern> { [QuestionTypes.Single] = new(2, 0.5m) },
+            Languages = BothLanguages,
+        };
+
+        yield return new ExamPattern
+        {
+            Code = "bank-clerk",
+            ShortName = "Bank Clerk",
+            Family = ExamFamilies.Banking,
+            DurationMinutes = 60,
+            TotalQuestions = 100,
+            TotalMarks = 100,
+            TimingMode = TimingModes.Sectional,
+            Sections =
+            [
+                Section(ExamFamilies.Banking, "English Language", 30, 20),
+                Section(ExamFamilies.Banking, "Quantitative Aptitude", 35, 20),
+                Section(ExamFamilies.Banking, "Reasoning Ability", 35, 20),
+            ],
+            Marking = new Dictionary<string, MarkingPattern> { [QuestionTypes.Single] = new(1, 0.25m) },
+            Languages = BothLanguages,
+        };
+
+        yield return new ExamPattern
+        {
+            Code = "rrb-ntpc",
+            ShortName = "RRB NTPC",
+            Family = ExamFamilies.Ssc,
+            DurationMinutes = 90,
+            TotalQuestions = 100,
+            TotalMarks = 100,
+            TimingMode = TimingModes.Overall,
+            Sections =
+            [
+                Section(ExamFamilies.Ssc, "General Awareness", 40),
+                // Railway papers call it Mathematics; the SSC question bank calls the subject Quantitative aptitude.
+                new SectionPattern("Mathematics", "Quantitative aptitude", 30, null),
+                Section(ExamFamilies.Ssc, "General Intelligence and Reasoning", 30),
+            ],
+            Marking = new Dictionary<string, MarkingPattern> { [QuestionTypes.Single] = new(1, 0.33m) },
             Languages = BothLanguages,
         };
     }

@@ -32,10 +32,10 @@ public static class LeadSources
 
 public static class LeadExams
 {
-    public static readonly IReadOnlyList<string> Codes = ["jee-main", "jee-advanced", "neet-ug", "upsc-prelims", "ssc-cgl", "bank-po"];
+    public static readonly IReadOnlyList<string> Codes = ["jee-main", "jee-advanced", "neet-ug", "upsc-prelims", "ssc-cgl", "bank-po", "ssc-chsl", "bank-clerk", "rrb-ntpc"];
 
-    /// <summary>JEE, NEET and UPSC are prepared for a target year. SSC CGL and Bank PO run all year, so a lead has no target year.</summary>
-    public static bool RunsEveryYear(string? examCode) => examCode is not ("ssc-cgl" or "bank-po");
+    /// <summary>JEE, NEET and UPSC are prepared for a target year. The SSC, bank and railway exams run all year, so a lead has no target year.</summary>
+    public static bool RunsEveryYear(string? examCode) => examCode is not ("ssc-cgl" or "bank-po" or "ssc-chsl" or "bank-clerk" or "rrb-ntpc");
 
     /// <summary>
     /// The exam code for what a person typed in a sheet. "JEE Main", "jee-main" and "JEEMain" are the same; so are "NEET" and
@@ -52,6 +52,9 @@ public static class LeadExams
             "upsc" or "upscprelims" => "upsc-prelims",
             "ssc" or "ssccgl" => "ssc-cgl",
             "bank" or "banking" or "bankpo" => "bank-po",
+            "chsl" or "sscchsl" => "ssc-chsl",
+            "clerk" or "bankclerk" => "bank-clerk",
+            "railway" or "rrb" or "ntpc" or "rrbntpc" => "rrb-ntpc",
             _ => null,
         };
     }

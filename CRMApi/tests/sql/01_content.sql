@@ -335,7 +335,7 @@ begin
   begin update import_job_errors set message = 'x'; exception when insufficient_privilege then ok := ok + 1; end;
   begin update exams set name = 'x'; exception when insufficient_privilege then ok := ok + 1; end;
   assert ok = 6, 'privilege checks passed: ' || ok;
-  assert (select count(*) from exams) = 6;
+  assert (select count(*) from exams) = 9;
 end $$;
 
 \echo '=== 13 teacher subjects'
