@@ -36,7 +36,7 @@ public sealed class CreateSeriesRequestValidator : AbstractValidator<CreateSerie
             .WithMessage($"Use at most {SeriesLimits.MaxNameLength} characters.");
 
         RuleFor(request => request.Exam)
-            .Must(ExamPatterns.IsKnown).WithMessage("Choose an exam: JEE Main, JEE Advanced, NEET UG, UPSC Prelims, SSC CGL or Bank PO.");
+            .Must(ExamPatterns.IsKnown).WithMessage("Choose an exam: JEE Main, JEE Advanced, NEET UG, UPSC Prelims, SSC CGL, SSC CHSL, Bank PO, Bank Clerk or RRB NTPC.");
 
         RuleFor(request => request.Kind)
             .Must(SeriesKinds.IsValid).WithMessage("Choose a test series or previous-year papers.")
@@ -80,8 +80,6 @@ public sealed class UpdatePricingRequestValidator : AbstractValidator<UpdatePric
         RuleFor(request => request.Price).IsSellingPrice();
         RuleFor(request => request.Mrp).IsMrpFor<UpdatePricingRequest>(request => request.Price);
         RuleFor(request => request.ValidityMonths).IsValidityMonths();
-        RuleFor(request => request.FreeTestCount)
-            .GreaterThanOrEqualTo(0).WithMessage("Choose 0 or more free tests.");
     }
 }
 

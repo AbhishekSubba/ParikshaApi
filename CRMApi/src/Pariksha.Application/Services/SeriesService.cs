@@ -202,19 +202,13 @@ public sealed class SeriesService : ISeriesService
 
         var details = await DetailsOf(_pricingValidator, request, cancellationToken);
 
-        var mostFree = Math.Max(series.TestCount, 1);
-        if (request.FreeTestCount is < 0 || request.FreeTestCount > mostFree)
-        {
-            details["freeTestCount"] = [$"Choose between 0 and {mostFree} free tests."];
-        }
-
         if (details.Count > 0)
         {
             return Errors.Validation(details.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()));
         }
 
         var updated = await _series.UpdatePricingAsync(
-            tenantId, userId, id, request.Price, request.Mrp, request.ValidityMonths, request.FreeTestCount, cancellationToken);
+            tenantId, userId, id, request.Price, request.Mrp, request.ValidityMonths, cancellationToken);
         if (!updated)
         {
             return Errors.SeriesNotFound;

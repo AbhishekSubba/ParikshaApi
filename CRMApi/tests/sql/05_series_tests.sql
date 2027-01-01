@@ -18,7 +18,7 @@ begin
   select * into r from fn_series_list(s1,null,false);
   assert r.name = 'JEE Main 2027' and r.exam_code = 'jee-main' and r.status = 'draft', r::text;
   assert r.test_count = 0 and r.enrolled = 0 and r.starts_at is null and r.next_test_at is null and cardinality(r.languages) = 0, r::text;
-  assert r.price = 2999 and r.mrp = 4999 and r.free_test_count = 2 and r.features[1] = '25 full tests', r::text;
+  assert r.price = 2999 and r.mrp = 4999 and r.free_test_count = 0 and r.features[1] = '25 full tests', r::text;
   assert (select count(*) from fn_series_list(null,null,false)) = 2;
   assert (select count(*) from fn_series_list(null,null,true)) = 0, 'drafts are not public';
   assert (select count(*) from fn_series_list(null,'jee-main-2027-2',false)) = 1;
@@ -28,12 +28,12 @@ begin
   assert r.name = 'JEE Main 2027 Test Series' and r.status = 'published' and r.features[2] = 'Rank and percentile', 'optional fields kept: ' || r::text;
   assert not fn_series_update(u,gen_random_uuid(),'x y z','','draft',null,null), 'unknown series';
 
-  assert fn_series_update_pricing(u,s1,2499,4999,18,3);
+  assert fn_series_update_pricing(u,s1,2499,4999,18);
   select * into r from fn_series_list(s1,null,false);
-  assert r.price = 2499 and r.validity_months = 18 and r.free_test_count = 3, r::text;
+  assert r.price = 2499 and r.validity_months = 18, r::text;
 
   failed := false;
-  begin perform fn_series_update_pricing(u,s1,5000,4999,12,0); exception when check_violation then failed := true; end;
+  begin perform fn_series_update_pricing(u,s1,5000,4999,12); exception when check_violation then failed := true; end;
   assert failed, 'price above mrp was accepted';
 
   failed := false;
@@ -291,14 +291,16 @@ begin
   assert (select count(*) from fn_students_find_by_emails(array['kid@kota.in','nobody@kota.in'])) = 1;
   assert (select count(*) from fn_students_find_by_emails(array['t1@kota.in'])) = 0, 'a teacher is not a student';
 
-  -- two more tests in the series, scheduled in the future: t3 opens first, t4 later. free_test_count is 3 and t1 is the oldest.
+  -- two more tests in the series, scheduled in the future: t3 opens first, t4 later. The exam has 5 free tests and t1 is the oldest.
   perform fn_tests_save(u,t3,true,s1,'jee-main','Full Test 02','full',180,0,0,'scheduled',now()+interval '2 days',now()+interval '2 days 3 hours',false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null,'approved');
   perform fn_tests_save(u,t4,true,s1,'jee-main','Full Test 03','full',180,0,0,'scheduled',now()+interval '9 days',now()+interval '9 days 3 hours',false,'series',array['en'],'overall',true,true,true,3,true,false,1,'immediate','[]',null,'approved');
 
-  -- free_test_count 3 and three tests in the series: all free
+  -- 5 free tests for the exam and three tests in its only published series: all free
   assert (select is_free from fn_tests_access_context(t1,st));
   assert (select is_free from fn_tests_access_context(t4,st));
-  assert fn_series_update_pricing(u,s1,2499,4999,18,1);
+  assert fn_exam_plans_set_free_tests(u,'jee-main',1);
+  assert (select free_test_count from fn_series_list(s1,null,false)) = 1;
+  assert (select array_agg(is_free order by opens_at) from fn_series_tests(s1)) = array[true,false,false];
   assert (select is_free from fn_tests_access_context(t1,st)), 'oldest test is free';
   assert not (select is_free from fn_tests_access_context(t3,st)), 'second test is not free';
   assert (select subscription_valid_until from fn_tests_access_context(t3,st)) is null;

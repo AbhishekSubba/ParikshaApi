@@ -155,7 +155,6 @@ public sealed record UpdatePricingRequest
     public decimal Price { get; init; }
     public decimal Mrp { get; init; }
     public int ValidityMonths { get; init; }
-    public int FreeTestCount { get; init; }
 }
 
 public sealed record CreateCouponRequest

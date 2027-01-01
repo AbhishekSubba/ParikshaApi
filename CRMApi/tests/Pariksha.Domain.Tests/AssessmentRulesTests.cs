@@ -12,6 +12,9 @@ public class ExamPatternTests
     [InlineData("upsc-prelims", 100, 200, 1)]
     [InlineData("ssc-cgl", 100, 200, 4)]
     [InlineData("bank-po", 100, 100, 3)]
+    [InlineData("ssc-chsl", 100, 200, 4)]
+    [InlineData("bank-clerk", 100, 100, 3)]
+    [InlineData("rrb-ntpc", 100, 100, 3)]
     public void Each_pattern_adds_up(string code, int questions, decimal marks, int sections)
     {
         var pattern = ExamPatterns.Find(code);
@@ -24,21 +27,21 @@ public class ExamPatternTests
     }
 
     [Fact]
-    public void There_are_six_patterns_and_unknown_codes_are_not_found()
+    public void There_are_nine_patterns_and_unknown_codes_are_not_found()
     {
-        Assert.Equal(6, ExamPatterns.All.Count);
+        Assert.Equal(9, ExamPatterns.All.Count);
         Assert.Null(ExamPatterns.Find("gate-cs"));
         Assert.Null(ExamPatterns.Find(null));
         Assert.False(ExamPatterns.IsKnown("JEE-MAIN"));
     }
 
     [Fact]
-    public void Only_the_bank_paper_is_timed_by_section_and_every_section_has_its_time()
+    public void Only_the_bank_papers_are_timed_by_section_and_every_section_has_its_time()
     {
         var timed = ExamPatterns.All.Where(pattern => pattern.TimingMode == TimingModes.Sectional).ToList();
 
-        Assert.Equal(new[] { "bank-po" }, timed.Select(pattern => pattern.Code).ToArray());
-        Assert.All(timed[0].Sections, section => Assert.Equal(20, section.DurationMinutes));
+        Assert.Equal(new[] { "bank-po", "bank-clerk" }, timed.Select(pattern => pattern.Code).ToArray());
+        Assert.All(timed.SelectMany(pattern => pattern.Sections), section => Assert.Equal(20, section.DurationMinutes));
         Assert.All(ExamPatterns.All.Where(pattern => pattern.TimingMode == TimingModes.Overall),
             pattern => Assert.All(pattern.Sections, section => Assert.Null(section.DurationMinutes)));
     }

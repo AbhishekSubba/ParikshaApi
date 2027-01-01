@@ -65,7 +65,6 @@ public sealed class SeriesServiceTests
                 Arg.Any<decimal>(),
                 Arg.Any<decimal>(),
                 Arg.Any<int>(),
-                Arg.Any<int>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(true));
         _series.CreateCouponAsync(
@@ -315,54 +314,12 @@ public sealed class SeriesServiceTests
     {
         var result = await _service.UpdatePricingAsync(
             SeriesId,
-            new UpdatePricingRequest { Price = 1999m, Mrp = 3999m, ValidityMonths = 6, FreeTestCount = 2 },
+            new UpdatePricingRequest { Price = 1999m, Mrp = 3999m, ValidityMonths = 6 },
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         await _series.Received(1).UpdatePricingAsync(
-            TestData.TenantId, TestData.AdminId, SeriesId, 1999m, 3999m, 6, 2, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task More_free_tests_than_the_series_has_are_refused()
-    {
-        SeriesIs(Series(testCount: 4));
-
-        var result = await _service.UpdatePricingAsync(
-            SeriesId,
-            new UpdatePricingRequest { Price = 1999m, Mrp = 3999m, ValidityMonths = 6, FreeTestCount = 5 },
-            CancellationToken.None);
-
-        AssertInvalid(result, "freeTestCount");
-    }
-
-    [Fact]
-    public async Task A_series_with_no_tests_yet_may_still_make_one_test_free()
-    {
-        SeriesIs(Series(testCount: 0));
-
-        var one = await _service.UpdatePricingAsync(
-            SeriesId,
-            new UpdatePricingRequest { Price = 1999m, Mrp = 3999m, ValidityMonths = 6, FreeTestCount = 1 },
-            CancellationToken.None);
-        var two = await _service.UpdatePricingAsync(
-            SeriesId,
-            new UpdatePricingRequest { Price = 1999m, Mrp = 3999m, ValidityMonths = 6, FreeTestCount = 2 },
-            CancellationToken.None);
-
-        Assert.True(one.IsSuccess);
-        AssertInvalid(two, "freeTestCount");
-    }
-
-    [Fact]
-    public async Task A_negative_number_of_free_tests_is_refused()
-    {
-        var result = await _service.UpdatePricingAsync(
-            SeriesId,
-            new UpdatePricingRequest { Price = 1999m, Mrp = 3999m, ValidityMonths = 6, FreeTestCount = -1 },
-            CancellationToken.None);
-
-        AssertInvalid(result, "freeTestCount");
+            TestData.TenantId, TestData.AdminId, SeriesId, 1999m, 3999m, 6, Arg.Any<CancellationToken>());
     }
 
     // ---- Admin: coupons ----
@@ -664,7 +621,7 @@ public sealed class SeriesServiceTests
         _series.ListTestsAsync(TestData.TenantId, SeriesId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<SeriesTestRecord>>(
             [
-                new SeriesTestRecord { Id = Guid.CreateVersion7(), Name = "Test 1", Kind = "full", OpensAt = Now.AddDays(1), QuestionCount = 75, DurationMinutes = 180 },
+                new SeriesTestRecord { Id = Guid.CreateVersion7(), Name = "Test 1", IsFree = true, Kind = "full", OpensAt = Now.AddDays(1), QuestionCount = 75, DurationMinutes = 180 },
                 new SeriesTestRecord { Id = Guid.CreateVersion7(), Name = "Test 2", Kind = "full", OpensAt = Now.AddDays(8), QuestionCount = 75, DurationMinutes = 180 },
             ]));
 
@@ -673,7 +630,7 @@ public sealed class SeriesServiceTests
         Assert.True(result.IsSuccess);
         Assert.Equal(SeriesId, result.Value.Id);
 
-        // One test is free, and it is the earliest.
+        // The database says which tests are free.
         Assert.Equal(new[] { true, false }, result.Value.Tests.Select(test => test.IsFree).ToArray());
     }
 

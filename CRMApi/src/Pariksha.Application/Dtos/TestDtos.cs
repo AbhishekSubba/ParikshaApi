@@ -77,7 +77,7 @@ public sealed record TestDraftDto
     /// <summary>The series, or an empty string while none is chosen.</summary>
     public string SeriesId { get; init; } = string.Empty;
 
-    /// <summary>jee-main, jee-advanced, neet-ug, upsc-prelims, ssc-cgl or bank-po.</summary>
+    /// <summary>jee-main, jee-advanced, neet-ug, upsc-prelims, ssc-cgl, ssc-chsl, bank-po, bank-clerk or rrb-ntpc.</summary>
     public string Exam { get; init; } = string.Empty;
 
     public DateTimeOffset? OpensAt { get; init; }

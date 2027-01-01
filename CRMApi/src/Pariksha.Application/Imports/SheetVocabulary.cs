@@ -41,6 +41,10 @@ public static class SheetVocabulary
         ["banking"] = ExamFamilies.Banking,
         ["bank"] = ExamFamilies.Banking,
         ["bankpo"] = ExamFamilies.Banking,
+        ["bankclerk"] = ExamFamilies.Banking,
+        ["sscchsl"] = ExamFamilies.Ssc,
+        ["railway"] = ExamFamilies.Ssc,
+        ["rrbntpc"] = ExamFamilies.Ssc,
     };
 
     public static readonly IReadOnlyDictionary<string, string> TypeNames = new Dictionary<string, string>(StringComparer.Ordinal)
