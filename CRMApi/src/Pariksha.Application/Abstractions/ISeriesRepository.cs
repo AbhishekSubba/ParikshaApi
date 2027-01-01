@@ -50,7 +50,7 @@ public interface ISeriesRepository
     Task<bool> UpdateAsync(Guid tenantId, Guid userId, Guid id, string name, string tagline, string status, CancellationToken cancellationToken);
 
     /// <summary>Returns false for an unknown series.</summary>
-    Task<bool> UpdatePricingAsync(Guid tenantId, Guid userId, Guid id, decimal price, decimal mrp, int validityMonths, int freeTestCount, CancellationToken cancellationToken);
+    Task<bool> UpdatePricingAsync(Guid tenantId, Guid userId, Guid id, decimal price, decimal mrp, int validityMonths, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<CouponRecord>> ListCouponsAsync(Guid tenantId, IReadOnlyCollection<Guid> seriesIds, CancellationToken cancellationToken);
 

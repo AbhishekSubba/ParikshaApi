@@ -195,6 +195,15 @@ public static class Errors
     public static Error PricingPlansFull { get; } =
         new("PRICING_PLANS_FULL", "The pricing page has as many cards as it can hold. Change one that is switched off instead.", ErrorType.Conflict);
 
+    public static Error ExamPlanNotFound { get; } =
+        new("EXAM_PLAN_NOT_FOUND", "We could not find this plan.", ErrorType.NotFound);
+
+    public static Error ExamPlanLocked { get; } =
+        new("EXAM_PLAN_LOCKED", "Students already have this plan, so the exams and series in it cannot change. Switch it off and make a new plan.", ErrorType.Conflict);
+
+    public static Error StudentPlanNotFound { get; } =
+        new("STUDENT_PLAN_NOT_FOUND", "This plan of the student is not active any more.", ErrorType.NotFound);
+
     public static Error CouponInvalid(string message) =>
         new("COUPON_INVALID", message, ErrorType.Validation, new Dictionary<string, string[]> { ["coupon"] = [message] });
 

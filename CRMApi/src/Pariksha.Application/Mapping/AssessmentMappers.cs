@@ -256,15 +256,14 @@ public static class AssessmentMappers
         StartsAt = series.StartsAt,
         Description = string.IsNullOrWhiteSpace(series.DescriptionHtml) ? series.Tagline : series.DescriptionHtml,
 
-        // The tests come back by opening date, so the first few are the free ones.
         Tests = tests
             .Where(test => test.OpensAt is not null)
-            .Select((test, index) => new SeriesTestPreviewDto
+            .Select(test => new SeriesTestPreviewDto
             {
                 Id = test.Id,
                 Name = test.Name,
                 Kind = test.Kind,
-                IsFree = series.Kind == SeriesKinds.PreviousYear || index < series.FreeTestCount,
+                IsFree = series.Kind == SeriesKinds.PreviousYear || test.IsFree,
                 OpensAt = test.OpensAt!.Value,
                 ClosesAt = test.ClosesAt,
                 QuestionCount = test.QuestionCount,

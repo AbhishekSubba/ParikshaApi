@@ -2139,6 +2139,249 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------
+-- routines/fn_exam_free_tests.sql
+-- ---------------------------------------------------------------------------
+-- The free tests of one exam: the first exams.free_test_count tests, by opening date, of its published test series. A test open only to
+-- batches does not count. Previous-year papers are free anyway and are not counted.
+do $$ begin perform app_drop_routine('fn_exam_free_tests'); end $$;
+
+create function fn_exam_free_tests(p_exam_id uuid)
+returns table (test_id uuid)
+language sql
+stable
+as $$
+    select t.id
+    from tests t
+    join test_series s on s.id = t.series_id
+    where s.exam_id = p_exam_id
+      and s.kind = 'test-series'
+      and s.status = 'published'
+      and s.deleted_at is null
+      and t.deleted_at is null
+      and t.status in ('scheduled', 'live', 'closed')
+      and t.access_mode <> 'batches'
+    order by t.opens_at, t.name, t.id
+    limit (select e.free_test_count from exams e where e.id = p_exam_id)
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_exam_plan_changes_list.sql
+-- ---------------------------------------------------------------------------
+-- The change log of plans and free tests, the newest first, at most p_limit rows.
+do $$ begin perform app_drop_routine('fn_exam_plan_changes_list'); end $$;
+
+create function fn_exam_plan_changes_list(p_limit integer)
+returns table (
+    action text,
+    subject text,
+    student_name text,
+    old_value text,
+    new_value text,
+    changed_by_name text,
+    created_at timestamptz)
+language plpgsql
+stable
+as $$
+#variable_conflict use_column
+begin
+    return query
+    select c.action, c.subject, s.full_name, c.old_value::text, c.new_value::text, u.full_name, c.created_at
+    from exam_plan_changes c
+    left join users s on s.id = c.student_id
+    left join users u on u.id = c.changed_by
+    order by c.seq desc
+    limit least(greatest(p_limit, 1), 500);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_exam_plans_exams.sql
+-- ---------------------------------------------------------------------------
+-- The exams a plan can hold, each with its number of free tests.
+do $$ begin perform app_drop_routine('fn_exam_plans_exams'); end $$;
+
+create function fn_exam_plans_exams()
+returns table (code text, name text, free_test_count integer)
+language plpgsql
+stable
+as $$
+#variable_conflict use_column
+begin
+    return query
+    select e.code, e.short_name, e.free_test_count::integer
+    from exams e
+    order by e.display_order;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_exam_plans_list.sql
+-- ---------------------------------------------------------------------------
+-- The plans with what each one holds and how often it was given. p_on_sale_only leaves out the plans that are switched off.
+-- items is a JSON list in the order the Admin gave: examCode or seriesId, the series' name, and freeTests (null means all of the exam's).
+do $$ begin perform app_drop_routine('fn_exam_plans_list'); end $$;
+
+create function fn_exam_plans_list(p_on_sale_only boolean)
+returns table (
+    id uuid,
+    name text,
+    summary text,
+    price numeric,
+    validity_months integer,
+    is_on_sale boolean,
+    times_given integer,
+    items text)
+language plpgsql
+stable
+as $$
+#variable_conflict use_column
+begin
+    return query
+    select p.id, p.name, p.summary, p.price, p.validity_months::integer, p.is_on_sale,
+           (select count(*)::integer from student_plans sp where sp.plan_id = p.id),
+           coalesce((select jsonb_agg(jsonb_build_object(
+                                'examCode', e.code,
+                                'seriesId', i.series_id,
+                                'seriesName', s.name,
+                                'freeTests', i.free_tests) order by i.position)
+                     from exam_plan_items i
+                     left join exams e on e.id = i.exam_id
+                     left join test_series s on s.id = i.series_id
+                     where i.plan_id = p.id), '[]'::jsonb)::text
+    from exam_plans p
+    where p.is_on_sale or not p_on_sale_only
+    order by p.price, p.name, p.id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_exam_plans_save.sql
+-- ---------------------------------------------------------------------------
+-- Makes a plan (p_is_new) or changes one, and logs it. p_items is a JSON list of {examCode | seriesId, freeTests}. Returns:
+--   ok | not_found | duplicate_name | unknown_item (no such exam, or not a test series that is sold)
+--   | locked (a student already got this plan, so what it holds stays; make a new plan instead)
+do $$ begin perform app_drop_routine('fn_exam_plans_save'); end $$;
+
+create function fn_exam_plans_save(
+    p_user_id uuid,
+    p_id uuid,
+    p_is_new boolean,
+    p_name text,
+    p_summary text,
+    p_price numeric,
+    p_is_on_sale boolean,
+    p_items jsonb)
+returns text
+language plpgsql
+as $$
+#variable_conflict use_column
+declare
+    v_old jsonb;
+    v_held_before text;
+    v_held_after text;
+begin
+    -- One at a time, so a plan cannot be given while what it holds changes.
+    perform pg_advisory_xact_lock(hashtextextended('exam_plans', 24));
+
+    if not p_is_new then
+        select jsonb_build_object('name', p.name, 'summary', p.summary, 'price', p.price, 'onSale', p.is_on_sale,
+                                  'items', (select l.items::jsonb from fn_exam_plans_list(false) l where l.id = p.id))
+        into v_old
+        from exam_plans p where p.id = p_id;
+        if v_old is null then
+            return 'not_found';
+        end if;
+    end if;
+
+    if exists (select 1 from exam_plans p where lower(p.name) = lower(btrim(p_name)) and p.id <> p_id) then
+        return 'duplicate_name';
+    end if;
+
+    if exists (select 1
+               from jsonb_to_recordset(p_items) as x("examCode" text, "seriesId" uuid)
+               where (x."examCode" is null) = (x."seriesId" is null)
+                  or (x."examCode" is not null and not exists (select 1 from exams e where e.code = x."examCode"))
+                  or (x."seriesId" is not null and not exists (select 1 from test_series s
+                                                               where s.id = x."seriesId" and s.kind = 'test-series' and s.deleted_at is null))) then
+        return 'unknown_item';
+    end if;
+
+    if not p_is_new and exists (select 1 from student_plans sp where sp.plan_id = p_id) then
+        select string_agg(coalesce(i.exam_id::text, i.series_id::text), ',' order by coalesce(i.exam_id::text, i.series_id::text))
+        into v_held_before
+        from exam_plan_items i where i.plan_id = p_id;
+
+        select string_agg(coalesce(e.id::text, x."seriesId"::text), ',' order by coalesce(e.id::text, x."seriesId"::text))
+        into v_held_after
+        from jsonb_to_recordset(p_items) as x("examCode" text, "seriesId" uuid)
+        left join exams e on e.code = x."examCode";
+
+        if v_held_before is distinct from v_held_after then
+            return 'locked';
+        end if;
+    end if;
+
+    if p_is_new then
+        insert into exam_plans (id, name, summary, price, is_on_sale, created_by, updated_by)
+        values (p_id, btrim(p_name), p_summary, p_price, p_is_on_sale, p_user_id, p_user_id);
+    else
+        update exam_plans p
+        set name = btrim(p_name), summary = p_summary, price = p_price, is_on_sale = p_is_on_sale, updated_by = p_user_id
+        where p.id = p_id;
+
+        delete from exam_plan_items i where i.plan_id = p_id;
+    end if;
+
+    insert into exam_plan_items (plan_id, exam_id, series_id, free_tests, position)
+    select p_id, e.id, (x.item ->> 'seriesId')::uuid, (x.item ->> 'freeTests')::smallint, x.n::smallint
+    from jsonb_array_elements(p_items) with ordinality as x(item, n)
+    left join exams e on e.code = x.item ->> 'examCode';
+
+    insert into exam_plan_changes (action, plan_id, subject, old_value, new_value, changed_by)
+    values (case when p_is_new then 'plan-created' else 'plan-updated' end, p_id, btrim(p_name), v_old,
+            jsonb_build_object('name', btrim(p_name), 'summary', p_summary, 'price', p_price, 'onSale', p_is_on_sale,
+                               'items', (select l.items::jsonb from fn_exam_plans_list(false) l where l.id = p_id)),
+            p_user_id);
+
+    return 'ok';
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_exam_plans_set_free_tests.sql
+-- ---------------------------------------------------------------------------
+-- Changes how many tests of an exam are free, and logs it. Returns false for an unknown exam.
+do $$ begin perform app_drop_routine('fn_exam_plans_set_free_tests'); end $$;
+
+create function fn_exam_plans_set_free_tests(p_user_id uuid, p_exam_code text, p_count integer)
+returns boolean
+language plpgsql
+as $$
+#variable_conflict use_column
+declare
+    v_old integer;
+    v_name text;
+begin
+    -- Not "for update": the application may update this one column only, and the lock below is enough.
+    perform pg_advisory_xact_lock(hashtextextended('exam_plans', 24));
+
+    select e.free_test_count, e.short_name into v_old, v_name from exams e where e.code = p_exam_code;
+    if not found then
+        return false;
+    end if;
+
+    if v_old <> p_count then
+        update exams e set free_test_count = p_count where e.code = p_exam_code;
+
+        insert into exam_plan_changes (action, subject, old_value, new_value, changed_by)
+        values ('free-tests-changed', v_name, to_jsonb(v_old), to_jsonb(p_count), p_user_id);
+    end if;
+
+    return true;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- routines/fn_fees_allocate.sql
 -- ---------------------------------------------------------------------------
 -- Spreads an amount over the open instalments of a plan, oldest first, and writes which instalment got how much.
@@ -3755,7 +3998,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_me_series_subscriptions.sql
 -- ---------------------------------------------------------------------------
--- The series a student can use now: an active subscription that has started and has not run out.
+-- The series a student can use now: a subscription or a plan that has started and has not run out. A plan does not open a draft series.
 do $$ begin perform app_drop_routine('fn_me_series_subscriptions'); end $$;
 
 create function fn_me_series_subscriptions(p_student_id uuid, p_now timestamptz)
@@ -3766,22 +4009,29 @@ as $$
 #variable_conflict use_column
 begin
     return query
-    select s.id, s.name, u.valid_until
-    from series_subscriptions u
-    join test_series s on s.id = u.series_id
-    where u.student_id = p_student_id
-      and u.status = 'active'
-      and u.valid_from <= p_now
-      and u.valid_until > p_now
-      and s.deleted_at is null
-    order by u.valid_until, s.name, s.id;
+    with held as (
+        select s.id as held_id,
+               s.name as held_name,
+               greatest(
+                   (select max(u.valid_until)
+                    from series_subscriptions u
+                    where u.student_id = p_student_id and u.series_id = s.id and u.status = 'active'
+                      and u.valid_from <= p_now and u.valid_until > p_now),
+                   fn_student_plan_until(p_student_id, s.id, p_now)) as until_at
+        from test_series s
+        where s.deleted_at is null
+    )
+    select h.held_id, h.held_name, h.until_at
+    from held h
+    where h.until_at is not null
+    order by h.until_at, h.held_name, h.held_id;
 end;
 $$;
 
 -- ---------------------------------------------------------------------------
 -- routines/fn_me_tests.sql
 -- ---------------------------------------------------------------------------
--- The tests of one student, with their own state on each. A test is listed when it is in a series the student holds,
+-- The tests of one student, with their own state on each. A test is listed when it is in a series the student holds (a subscription or a plan),
 -- or when the student has an attempt on it (a free test, or a series that has since run out).
 --
 -- status: in-progress (an attempt is running), completed (an attempt is submitted), live (open now), upcoming (not open yet).
@@ -3841,6 +4091,7 @@ begin
                          and u.status = 'active'
                          and u.valid_from <= p_now
                          and u.valid_until > p_now)
+               or fn_student_plan_until(p_student_id, t.series_id, p_now) is not null
                or exists (select 1 from attempts a where a.test_id = t.id and a.student_id = p_student_id))
     )
     select m.test_id,
@@ -7249,7 +7500,10 @@ begin
            s.price,
            s.mrp,
            s.validity_months::integer,
-           s.free_test_count::integer,
+           (select count(*)::integer
+            from fn_exam_free_tests(s.exam_id) f
+            join tests ft on ft.id = f.test_id
+            where ft.series_id = s.id),
            coalesce(a.test_count, 0)::integer,
            (select count(*)::integer
             from series_subscriptions u
@@ -7352,7 +7606,8 @@ returns table (
     duration_minutes integer,
     closes_at timestamptz,
     exam_year integer,
-    paper_no integer)
+    paper_no integer,
+    is_free boolean)
 language plpgsql
 stable
 as $$
@@ -7360,8 +7615,10 @@ as $$
 begin
     return query
     select t.id, t.name, t.kind, t.opens_at, t.question_count::integer, t.duration_minutes::integer, t.closes_at,
-           t.exam_year::integer, t.paper_no::integer
+           t.exam_year::integer, t.paper_no::integer,
+           f.test_id is not null
     from tests t
+    left join fn_exam_free_tests((select s.exam_id from test_series s where s.id = p_series_id)) f on f.test_id = t.id
     where t.series_id = p_series_id
       and t.deleted_at is null
       and t.status in ('scheduled', 'live', 'closed')
@@ -7407,7 +7664,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_series_update_pricing.sql
 -- ---------------------------------------------------------------------------
--- Changes the price, MRP, validity and free tests. People who already bought keep what they paid,
+-- Changes the price, MRP and validity. People who already bought keep what they paid,
 -- because a subscription stores its own dates and amount. Returns false for an unknown series.
 do $$ begin perform app_drop_routine('fn_series_update_pricing'); end $$;
 
@@ -7416,8 +7673,7 @@ create function fn_series_update_pricing(
     p_id uuid,
     p_price numeric,
     p_mrp numeric,
-    p_validity_months integer,
-    p_free_test_count integer)
+    p_validity_months integer)
 returns boolean
 language plpgsql
 as $$
@@ -7427,7 +7683,6 @@ begin
     set price = p_price,
         mrp = p_mrp,
         validity_months = p_validity_months,
-        free_test_count = p_free_test_count,
         updated_by = p_user_id
     where s.id = p_id
       and s.deleted_at is null;
@@ -7630,6 +7885,149 @@ as $$
     from batch_students m
     join batches b on b.id = m.batch_id and b.deleted_at is null
     where m.student_id = p_student_id and m.left_on is null
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_student_plan_until.sql
+-- ---------------------------------------------------------------------------
+-- Until when a plan of the student opens this series, or null. A plan holds the series itself, or its exam. A whole exam covers its
+-- test series, also ones added after the student got the plan. Only a published series is opened: a draft one is not released yet.
+do $$ begin perform app_drop_routine('fn_student_plan_until'); end $$;
+
+create function fn_student_plan_until(p_student_id uuid, p_series_id uuid, p_now timestamptz)
+returns timestamptz
+language sql
+stable
+as $$
+    select max(sp.valid_until)
+    from student_plans sp
+    join exam_plan_items i on i.plan_id = sp.plan_id
+    join test_series s on s.id = p_series_id
+    where sp.student_id = p_student_id
+      and sp.status = 'active'
+      and sp.valid_from <= p_now
+      and sp.valid_until > p_now
+      and s.deleted_at is null
+      and s.status = 'published'
+      and (i.series_id = s.id or (i.exam_id = s.exam_id and s.kind = 'test-series'))
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_student_plans_give.sql
+-- ---------------------------------------------------------------------------
+-- Gives a student a plan by hand, with what they paid for it, and logs it. It runs for the plan's months from now, or, when the student
+-- already has this plan, from the day that one ends. Each time is its own row. Returns no row for an unknown plan or a person who is not
+-- a student.
+do $$ begin perform app_drop_routine('fn_student_plans_give'); end $$;
+
+create function fn_student_plans_give(
+    p_actor_id uuid,
+    p_student_id uuid,
+    p_plan_id uuid,
+    p_price_paid numeric,
+    p_now timestamptz)
+returns table (id uuid, valid_from timestamptz, valid_until timestamptz, extended boolean)
+language plpgsql
+as $$
+#variable_conflict use_column
+declare
+    v_plan record;
+    v_end timestamptz;
+    v_from timestamptz;
+    v_until timestamptz;
+    v_id uuid;
+begin
+    -- Also keeps what the plan holds still while it is given.
+    perform pg_advisory_xact_lock(hashtextextended('exam_plans', 24));
+
+    select p.name, p.validity_months into v_plan from exam_plans p where p.id = p_plan_id;
+    if not found
+       or not exists (select 1 from users u where u.id = p_student_id and u.role = 'Student' and u.deleted_at is null) then
+        return;
+    end if;
+
+    select max(sp.valid_until) into v_end
+    from student_plans sp
+    where sp.student_id = p_student_id and sp.plan_id = p_plan_id and sp.status = 'active' and sp.valid_until > p_now;
+
+    v_from := coalesce(v_end, p_now);
+    v_until := v_from + make_interval(months => v_plan.validity_months);
+
+    insert into student_plans (student_id, plan_id, source, price_paid, valid_from, valid_until, given_by)
+    values (p_student_id, p_plan_id, 'manual', p_price_paid, v_from, v_until, p_actor_id)
+    returning student_plans.id into v_id;
+
+    insert into exam_plan_changes (action, plan_id, student_id, subject, new_value, changed_by)
+    values ('plan-given', p_plan_id, p_student_id, v_plan.name,
+            jsonb_build_object('pricePaid', p_price_paid, 'validFrom', v_from, 'validUntil', v_until), p_actor_id);
+
+    return query select v_id, v_from, v_until, v_end is not null;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_student_plans_list.sql
+-- ---------------------------------------------------------------------------
+-- Who got one plan, the newest first, at most 500.
+do $$ begin perform app_drop_routine('fn_student_plans_list'); end $$;
+
+create function fn_student_plans_list(p_plan_id uuid)
+returns table (
+    id uuid,
+    student_name text,
+    student_email text,
+    price_paid numeric,
+    valid_from timestamptz,
+    valid_until timestamptz,
+    status text,
+    given_by_name text,
+    created_at timestamptz)
+language plpgsql
+stable
+as $$
+#variable_conflict use_column
+begin
+    return query
+    select sp.id, u.full_name, u.email, sp.price_paid, sp.valid_from, sp.valid_until, sp.status, g.full_name, sp.created_at
+    from student_plans sp
+    join users u on u.id = sp.student_id
+    left join users g on g.id = sp.given_by
+    where sp.plan_id = p_plan_id
+    order by sp.created_at desc, sp.id
+    limit 500;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_student_plans_revoke.sql
+-- ---------------------------------------------------------------------------
+-- Takes back one plan a student got, and logs it. Returns false when there is no such active record.
+do $$ begin perform app_drop_routine('fn_student_plans_revoke'); end $$;
+
+create function fn_student_plans_revoke(p_actor_id uuid, p_id uuid)
+returns boolean
+language plpgsql
+as $$
+#variable_conflict use_column
+declare
+    v_row record;
+begin
+    update student_plans sp
+    set status = 'revoked', revoked_by = p_actor_id, revoked_at = now()
+    where sp.id = p_id and sp.status = 'active'
+    returning sp.plan_id, sp.student_id, sp.price_paid, sp.valid_from, sp.valid_until into v_row;
+
+    if not found then
+        return false;
+    end if;
+
+    insert into exam_plan_changes (action, plan_id, student_id, subject, old_value, changed_by)
+    select 'plan-taken-away', p.id, v_row.student_id, p.name,
+           jsonb_build_object('pricePaid', v_row.price_paid, 'validFrom', v_row.valid_from, 'validUntil', v_row.valid_until), p_actor_id
+    from exam_plans p where p.id = v_row.plan_id;
+
+    return true;
+end;
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -8422,8 +8820,8 @@ $$;
 -- routines/fn_tests_access_context.sql
 -- ---------------------------------------------------------------------------
 -- Everything the service needs to decide whether a student may start a test now. Returns no row for an
--- unknown test. is_free is true for a free test, and for the first free_test_count tests of its series by
--- opening date, and for every test of a published previous-year series. subscription_valid_until is set when the student holds an active subscription to the series.
+-- unknown test. is_free is true for a free test, for the free tests of its exam (fn_exam_free_tests) and for every test of a published
+-- previous-year series. subscription_valid_until is set when the student holds the series, by a subscription or by a plan.
 do $$ begin perform app_drop_routine('fn_tests_access_context'); end $$;
 
 create function fn_tests_access_context(p_test_id uuid, p_student_id uuid)
@@ -8460,24 +8858,18 @@ begin
            (t.access_mode = 'free')
                or exists (select 1 from test_series py
                           where py.id = t.series_id and py.kind = 'previous-year' and py.status = 'published' and py.deleted_at is null)
-               or (t.series_id is not null
-                   and t.opens_at is not null
-                   and (select count(*)
-                        from tests t2
-                        where t2.series_id = t.series_id
-                          and t2.deleted_at is null
-                          and t2.status in ('scheduled', 'live', 'closed')
-                          and (t2.opens_at, t2.name, t2.id) < (t.opens_at, t.name, t.id))
-                       < coalesce((select s.free_test_count from test_series s where s.id = t.series_id), 0)),
-           (select u.valid_until
-            from series_subscriptions u
-            where u.student_id = p_student_id
-              and u.series_id = t.series_id
-              and u.status = 'active'
-              and u.valid_from <= now()
-              and u.valid_until > now()
-            order by u.valid_until desc
-            limit 1),
+               or exists (select 1 from fn_exam_free_tests(t.exam_id) f where f.test_id = t.id),
+           greatest(
+               (select u.valid_until
+                from series_subscriptions u
+                where u.student_id = p_student_id
+                  and u.series_id = t.series_id
+                  and u.status = 'active'
+                  and u.valid_from <= now()
+                  and u.valid_until > now()
+                order by u.valid_until desc
+                limit 1),
+               fn_student_plan_until(p_student_id, t.series_id, now())),
            fn_test_batch_access(t.id, p_student_id)
     from tests t
     where t.id = p_test_id

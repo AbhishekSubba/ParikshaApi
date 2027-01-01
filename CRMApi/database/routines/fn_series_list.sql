@@ -43,7 +43,10 @@ begin
            s.price,
            s.mrp,
            s.validity_months::integer,
-           s.free_test_count::integer,
+           (select count(*)::integer
+            from fn_exam_free_tests(s.exam_id) f
+            join tests ft on ft.id = f.test_id
+            where ft.series_id = s.id),
            coalesce(a.test_count, 0)::integer,
            (select count(*)::integer
             from series_subscriptions u

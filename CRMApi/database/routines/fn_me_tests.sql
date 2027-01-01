@@ -1,4 +1,4 @@
--- The tests of one student, with their own state on each. A test is listed when it is in a series the student holds,
+-- The tests of one student, with their own state on each. A test is listed when it is in a series the student holds (a subscription or a plan),
 -- or when the student has an attempt on it (a free test, or a series that has since run out).
 --
 -- status: in-progress (an attempt is running), completed (an attempt is submitted), live (open now), upcoming (not open yet).
@@ -58,6 +58,7 @@ begin
                          and u.status = 'active'
                          and u.valid_from <= p_now
                          and u.valid_until > p_now)
+               or fn_student_plan_until(p_student_id, t.series_id, p_now) is not null
                or exists (select 1 from attempts a where a.test_id = t.id and a.student_id = p_student_id))
     )
     select m.test_id,
