@@ -49,13 +49,17 @@ public sealed record AdminPricingPlanDto
     public IReadOnlyList<PlanFeatureDto> Features { get; init; } = [];
     public bool Highlighted { get; init; }
     public string Cta { get; init; } = string.Empty;
+
+    /// <summary>browse or buy.</summary>
+    public string Action { get; init; } = string.Empty;
+
     public bool Visible { get; init; }
 
     /// <summary>Any of tag, summary, price and button.</summary>
     public IReadOnlyList<string> HiddenParts { get; init; } = [];
 }
 
-public sealed record UpdatePricingPlanRequest
+public record UpdatePricingPlanRequest
 {
     public string Name { get; init; } = string.Empty;
     public string Tag { get; init; } = string.Empty;
@@ -67,4 +71,10 @@ public sealed record UpdatePricingPlanRequest
     public string Cta { get; init; } = string.Empty;
     public bool Visible { get; init; }
     public IReadOnlyList<string> HiddenParts { get; init; } = [];
+}
+
+public sealed record CreatePricingPlanRequest : UpdatePricingPlanRequest
+{
+    /// <summary>browse or buy.</summary>
+    public string Action { get; init; } = string.Empty;
 }

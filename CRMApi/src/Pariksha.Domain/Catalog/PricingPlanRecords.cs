@@ -40,8 +40,23 @@ public static class PlanParts
     public static bool IsValid(string? value) => value is Tag or Summary or Price or Button;
 }
 
+/// <summary>Where the button of a card leads. It is chosen when the card is made.</summary>
+public static class PlanActions
+{
+    /// <summary>To the list of series.</summary>
+    public const string Browse = "browse";
+
+    /// <summary>To sign-in.</summary>
+    public const string Buy = "buy";
+
+    public static bool IsValid(string? value) => value is Browse or Buy;
+}
+
 public static class PlanLimits
 {
+    /// <summary>Also counts the cards that are switched off.</summary>
+    public const int MaxCards = 12;
+
     public const int MaxNameLength = 60;
     public const int MaxTagLength = 30;
     public const int MaxSummaryLength = 200;

@@ -23,6 +23,11 @@ public sealed class AdminPricingPlansController : ApiControllerBase
     public async Task<IActionResult> List(CancellationToken cancellationToken) =>
         Respond(await _plans.ListAdminAsync(cancellationToken));
 
+    /// <summary>Adds a card at the end of the page.</summary>
+    [HttpPost]
+    public async Task<IActionResult> Create([FromBody] CreatePricingPlanRequest request, CancellationToken cancellationToken) =>
+        RespondCreated(await _plans.CreateAsync(request, cancellationToken), plan => $"/api/v1/admin/pricing-plans/{plan.Id}");
+
     /// <summary>Changes the text of a card and which parts of it visitors see.</summary>
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(string id, [FromBody] UpdatePricingPlanRequest request, CancellationToken cancellationToken) =>

@@ -370,3 +370,20 @@ begin
     assert false, 'the application cannot delete a card';
   exception when insufficient_privilege then null; end;
 end $$;
+
+-- A new card of the pricing page: last in the order, off until it is shown, and no more than the limit.
+do $$
+declare
+  u uuid := (select id from users order by created_at limit 1);
+begin
+  assert fn_pricing_plans_create(u,'plan-new','New','Tag','Sum',500,'once',array['A','B'],array['B'],false,'Go','browse',false,array['tag'],4), 'added';
+  assert (select (array_agg(id))[4] from fn_pricing_plans_list(false)) = 'plan-new', 'the new card is the last one';
+  assert (select action = 'browse' and hidden_parts = array['tag'] and hidden_features = array['B'] from fn_pricing_plans_list(false) where id = 'plan-new');
+  assert not exists (select 1 from fn_pricing_plans_list(true) where id = 'plan-new'), 'a new card that is off is not public';
+  assert not fn_pricing_plans_create(u,'plan-more','More','','',1,'','{}','{}',false,'','buy',true,'{}',4), 'the limit holds';
+  assert (select count(*) from fn_pricing_plans_list(false)) = 4, 'nothing was added past the limit';
+  begin
+    perform fn_pricing_plans_create(u,'plan-bad','Bad','','',1,'','{}','{}',false,'','other',true,'{}',9);
+    assert false, 'an unknown action must be refused';
+  exception when check_violation then null; end;
+end $$;

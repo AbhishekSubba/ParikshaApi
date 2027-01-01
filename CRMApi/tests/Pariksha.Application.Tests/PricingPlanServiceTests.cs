@@ -23,7 +23,7 @@ public sealed class PricingPlanServiceTests
         _tenantContext.TenantId.Returns(TestData.TenantId);
         _plans.UpdateAsync(TestData.TenantId, TestData.AdminId, Arg.Do<PricingPlanRecord>(plan => _saved = plan), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(call.Arg<PricingPlanRecord>().Id == "plan-single"));
-        _service = new PricingPlanService(_plans, _currentUser, _tenantContext, new UpdatePricingPlanRequestValidator());
+        _service = new PricingPlanService(_plans, _currentUser, _tenantContext, new CreatePricingPlanRequestValidator(), new UpdatePricingPlanRequestValidator());
     }
 
     private static UpdatePricingPlanRequest Request() => new()
@@ -87,6 +87,7 @@ public sealed class PricingPlanServiceTests
     [Fact]
     public async Task An_update_is_trimmed_and_saved()
     {
+        Stored("price");
         var result = await _service.UpdateAsync("plan-single", Request(), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
@@ -95,6 +96,7 @@ public sealed class PricingPlanServiceTests
         Assert.Equal(new[] { "Solutions" }, _saved.HiddenFeatures);
         Assert.Equal(new[] { "price" }, _saved.HiddenParts);
         Assert.True(_saved.IsVisible);
+        Assert.Equal("browse", result.Value.Action);
     }
 
     [Fact]
@@ -143,8 +145,56 @@ public sealed class PricingPlanServiceTests
     }
 
     [Fact]
+    public async Task A_new_card_is_saved_with_its_own_id_and_action()
+    {
+        PricingPlanRecord? created = null;
+        _plans.CreateAsync(TestData.TenantId, TestData.AdminId, Arg.Do<PricingPlanRecord>(plan => created = plan), Arg.Any<CancellationToken>()).Returns(true);
+
+        var result = await _service.CreateAsync(NewCard("buy"), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.StartsWith("plan-", created!.Id);
+        Assert.Equal(created.Id, result.Value.Id);
+        Assert.Equal(("Single series", "buy"), (created.Name, created.Action));
+        Assert.Equal("buy", result.Value.Action);
+    }
+
+    [Fact]
+    public async Task A_new_card_is_refused_when_the_page_is_full()
+    {
+        var result = await _service.CreateAsync(NewCard("browse"), CancellationToken.None);
+
+        Assert.Equal("PRICING_PLANS_FULL", result.Error.Code);
+    }
+
+    [Theory]
+    [InlineData("", "action")]
+    [InlineData("other", "action")]
+    public async Task A_new_card_needs_a_known_action(string action, string field)
+    {
+        var result = await _service.CreateAsync(NewCard(action), CancellationToken.None);
+
+        Assert.Equal(field, Assert.Single(result.Error.Details!).Key);
+        await _plans.DidNotReceiveWithAnyArgs().CreateAsync(default, default, default!, default);
+    }
+
+    [Fact]
+    public async Task A_new_card_follows_the_rules_of_an_update()
+    {
+        var result = await _service.CreateAsync(NewCard("buy") with { Name = " ", Price = 0 }, CancellationToken.None);
+
+        Assert.Equal(new[] { "name", "price" }, result.Error.Details!.Keys.Order().ToArray());
+    }
+
+    private static CreatePricingPlanRequest NewCard(string action) => new()
+    {
+        Name = " Single series ", Tag = "One exam", Summary = "For one year.", Price = 2999, Cta = "Choose", Visible = true, Action = action,
+    };
+
+    [Fact]
     public async Task A_hidden_part_may_be_empty()
     {
+        Stored();
         var result = await _service.UpdateAsync(
             "plan-single", Request() with { Tag = "", Summary = "", Cta = "", HiddenParts = ["tag", "summary", "button"] }, CancellationToken.None);
 

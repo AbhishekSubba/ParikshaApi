@@ -192,6 +192,9 @@ public static class Errors
     public static Error PricingPlanNotFound { get; } =
         new("PRICING_PLAN_NOT_FOUND", "We could not find this card of the pricing page.", ErrorType.NotFound);
 
+    public static Error PricingPlansFull { get; } =
+        new("PRICING_PLANS_FULL", "The pricing page has as many cards as it can hold. Change one that is switched off instead.", ErrorType.Conflict);
+
     public static Error CouponInvalid(string message) =>
         new("COUPON_INVALID", message, ErrorType.Validation, new Dictionary<string, string[]> { ["coupon"] = [message] });
 
