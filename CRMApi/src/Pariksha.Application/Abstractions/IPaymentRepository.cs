@@ -49,20 +49,4 @@ public interface IPaymentRepository
 
     /// <summary>Lets Razorpay's next retry of the event be handled again.</summary>
     Task ReleaseEventAsync(Guid tenantId, string eventId, CancellationToken cancellationToken);
-
-    // Keys
-
-    Task<PaymentSettingsRecord?> GetSettingsAsync(Guid tenantId, CancellationToken cancellationToken);
-
-    /// <summary>A null secret keeps the stored one. False when nothing is stored yet and a secret is missing.</summary>
-    Task<bool> SaveSettingsAsync(
-        Guid tenantId,
-        Guid actorId,
-        string keyId,
-        byte[]? keySecretEnc,
-        byte[]? webhookSecretEnc,
-        int keyVersion,
-        bool isLive,
-        bool enabled,
-        CancellationToken cancellationToken);
 }

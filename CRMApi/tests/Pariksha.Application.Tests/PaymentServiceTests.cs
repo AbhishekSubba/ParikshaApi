@@ -51,14 +51,15 @@ public sealed class PaymentServiceTests
         _tenants,
         _accounts,
         _gateway,
-        new FakeSecretProtector(),
+        _razorpay,
         CrmTestData.SignedIn(CrmTestData.StudentId, withTenant ? TestData.TenantId : null, Roles.Student),
         _clock,
         new CheckoutRequestValidator(),
         new VerifyPaymentRequestValidator());
 
-    private void SettingsAre(PaymentSettingsRecord? settings) =>
-        _payments.GetSettingsAsync(TestData.TenantId, Arg.Any<CancellationToken>()).Returns(Task.FromResult(settings));
+    private FakeRazorpaySettings _razorpay = new();
+
+    private void SettingsAre(FakeRazorpaySettings? settings) => _razorpay = settings ?? new FakeRazorpaySettings();
 
     // ================================================================== Checkout
 

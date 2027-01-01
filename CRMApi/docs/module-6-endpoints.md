@@ -28,12 +28,12 @@ The policy names are `view-students`, `view-leads`, `edit-leads`, `collect-fees`
 - **Course fee paid online.** The amount goes to the instalments in order, like a desk payment. `amount` is optional (the next instalment's open amount is used), has at most two decimals, and cannot be more than what is still due.
 - **GST.** The institute's GSTIN, address, state and SAC code are on its profile (Module 1). A GST-registered institute issues a **tax invoice**; the tax is taken out of the total (prices include GST) and split into CGST + SGST when the student's state is the institute's state, otherwise IGST. An institute without a GSTIN issues a plain **receipt**. A refund issues a **credit note** with its own number. Numbers run in a sequence per institute, per financial year (April to March) and per document type, for example `R/2627/000042` (receipt), `INV/2627/000042` (tax invoice) and `CN/2627/000003` (credit note); `2627` is April 2026 to March 2027, and the count starts again at 1 each year.
 - **Refunds.** A whole payment is given back. An online payment is returned through Razorpay first, then the books are updated and the credit note issued. A desk payment is only recorded (the cash is returned at the desk). A refunded fee payment re-opens its instalments; a refunded series payment removes the student's access to the series.
-- **Razorpay keys.** Each institute enters its own key id, key secret and webhook secret. The secrets are encrypted with AES-256-GCM using a key that is **not in the database or in code**: it is `Payments__Keys__1` in the environment (or a user secret). They are never sent back, only `keySecretSet` and `webhookSecretSet`. Saving them asks Razorpay to accept them first.
+- **Razorpay keys.** They are in the server's configuration, not in the database: `Payments:Razorpay:KeyId`, `Payments:Razorpay:KeySecret` and `Payments:Razorpay:WebhookSecret` (an environment variable uses `__` for `:`). They are never sent back, only `keysSet` and `webhookSecretSet`.
 
-### Setting up online payments for an institute
+### Setting up online payments
 
-1. The platform operator sets `Payments__Keys__1` (`openssl rand -base64 32`), `Payments__CurrentKeyVersion=1` and `Payments__PublicApiUrl=https://api.example.com` (no slash at the end).
-2. The institute admin calls `PUT /crm/payment-settings` with their Razorpay key id and secrets, with `enabled: true`.
+1. Set `Payments:Razorpay:KeyId`, `Payments:Razorpay:KeySecret` and `Payments:Razorpay:WebhookSecret` with `dotnet user-secrets` or environment variables, and `Payments:PublicApiUrl` (no slash at the end).
+2. Restart the API. `GET /crm/payment-settings` shows `enabled: true`.
 3. In Razorpay's dashboard, under Webhooks, the admin pastes the `webhookUrl` from `GET /crm/payment-settings`, uses the same webhook secret, and turns on **payment.captured**, **order.paid** and **payment.failed**.
 
 ## Errors
@@ -330,18 +330,17 @@ A credit note has `docType: "credit-note"` and `relatedNumber` (the invoice it t
 - When Razorpay accepts the refund but saving it in our database then fails, the books are not updated, and trying again finds Razorpay answering that the payment is already refunded. Look in Razorpay's dashboard, and ask support to fix the books; this is rare and is logged.
 - A refund made in Razorpay's dashboard (not through this API) is **not** synced: the webhook ignores refund events. Refund from here.
 
-## Institute payment settings (Admin)
+## Payment settings (Admin, read only)
 
 | Method and route | Body | Answer |
 |---|---|---|
 | `GET /crm/payment-settings` | | `200` PaymentSettings |
-| `PUT /crm/payment-settings` | `{ keyId, keySecret?, webhookSecret?, enabled }` | `200` PaymentSettings |
 
-`keySecret` and `webhookSecret` may be left out to keep what is saved; the first time, both are needed to enable payments. `keyId` starts `rzp_test_` or `rzp_live_`. Razorpay is asked to accept the keys before anything is saved (`422 RAZORPAY_KEYS_INVALID` on `keySecret`). A missing encryption key on the server shows as `500` with the cause in the logs, never in the answer.
+The keys are set in the server's configuration. `enabled` is true when the key id and its secret are set and `Payments:Razorpay:Enabled` is not false. `configured` also needs the webhook secret. Wrong keys show up as `422 RAZORPAY_KEYS_INVALID` at checkout.
 
 ```json
-{ "keyId": "rzp_test_AbCdEfGh123456", "keySecretSet": true, "webhookSecretSet": true, "isLive": false, "enabled": true,
-  "webhookUrl": "https://api.example.com/api/v1/webhooks/razorpay/bright-future", "configured": true, "updatedAt": "2026-12-05T10:00:00+00:00" }
+{ "keyId": "rzp_test_AbCdEfGh123456", "keysSet": true, "webhookSecretSet": true, "isLive": false, "enabled": true,
+  "webhookUrl": "https://api.example.com/api/v1/webhooks/razorpay/bright-future", "configured": true }
 ```
 
 ## Razorpay webhook (no sign-in)
@@ -351,7 +350,7 @@ A credit note has `docType: "credit-note"` and `relatedNumber` (the invoice it t
 | Answer | When |
 |---|---|
 | `204` | handled, handled before (Razorpay's `X-Razorpay-Event-Id` is remembered), or an event we do not use |
-| `401 WEBHOOK_SIGNATURE_INVALID` | wrong or missing signature, or the institute has not saved a webhook secret |
+| `401 WEBHOOK_SIGNATURE_INVALID` | wrong or missing signature, or `Payments:Razorpay:WebhookSecret` is not set |
 | `404 INSTITUTE_NOT_FOUND` | no institute with this slug |
 | `5xx` | a failure on our side: Razorpay retries later, and the event is not marked as handled |
 
@@ -368,8 +367,10 @@ Both use the Module 2 routes: `GET /admin/imports/template?kind=students|leads&f
 
 | Setting | What |
 |---|---|
-| `Payments__Keys__1` | base64 of 32 random bytes; **env or user-secrets only**. Make one with `openssl rand -base64 32`. |
-| `Payments__CurrentKeyVersion` | the version used to encrypt new secrets (default 1). To rotate: add `Payments__Keys__2`, set the current version to 2, and keep key 1 until every institute has saved its keys again. |
+| `Payments__Razorpay__KeyId` | Razorpay's key id. |
+| `Payments__Razorpay__KeySecret` | the secret of that key; **env or user-secrets only**. |
+| `Payments__Razorpay__WebhookSecret` | the webhook secret; **env or user-secrets only**. |
+| `Payments__Razorpay__Enabled` | `false` stops new online payments. Default `true`. |
 | `Payments__PublicApiUrl` | the public address of this API, for the webhook address. No slash at the end. |
 | `Payments__RazorpayApiUrl` | Razorpay's API, `https://api.razorpay.com/v1/` by default. Changed only in tests. |
 

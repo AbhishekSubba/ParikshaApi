@@ -23,7 +23,7 @@ public sealed class PaymentService : IPaymentService
     private readonly ITenantRepository _tenants;
     private readonly IAccountRepository _accounts;
     private readonly IRazorpayGateway _gateway;
-    private readonly ISecretProtector _secrets;
+    private readonly IRazorpaySettings _razorpay;
     private readonly ICurrentUser _currentUser;
     private readonly IClock _clock;
     private readonly IValidator<CheckoutRequest> _checkoutValidator;
@@ -38,7 +38,7 @@ public sealed class PaymentService : IPaymentService
         ITenantRepository tenants,
         IAccountRepository accounts,
         IRazorpayGateway gateway,
-        ISecretProtector secrets,
+        IRazorpaySettings razorpay,
         ICurrentUser currentUser,
         IClock clock,
         IValidator<CheckoutRequest> checkoutValidator,
@@ -52,7 +52,7 @@ public sealed class PaymentService : IPaymentService
         _tenants = tenants;
         _accounts = accounts;
         _gateway = gateway;
-        _secrets = secrets;
+        _razorpay = razorpay;
         _currentUser = currentUser;
         _clock = clock;
         _checkoutValidator = checkoutValidator;
@@ -80,13 +80,10 @@ public sealed class PaymentService : IPaymentService
             return invalid;
         }
 
-        var settings = await _payments.GetSettingsAsync(tenantId, cancellationToken);
-        if (settings is null || !settings.Enabled)
+        if (!_razorpay.Enabled || _razorpay.Credentials is not { } credentials)
         {
             return Errors.PaymentsNotEnabled;
         }
-
-        var credentials = new RazorpayCredentials(settings.RazorpayKeyId, _secrets.Unprotect(settings.RazorpayKeySecretEnc, settings.KeyVersion));
 
         var what = request.Kind switch
         {
@@ -150,7 +147,7 @@ public sealed class PaymentService : IPaymentService
         {
             PaymentId = paymentId,
             OrderId = order.Value.Id,
-            KeyId = settings.RazorpayKeyId,
+            KeyId = credentials.KeyId,
             Amount = item.Amount,
             AmountPaise = paise,
             Currency = order.Value.Currency,
@@ -190,14 +187,12 @@ public sealed class PaymentService : IPaymentService
             return Errors.PaymentSignatureInvalid;
         }
 
-        var settings = await _payments.GetSettingsAsync(tenantId, cancellationToken);
-        if (settings is null)
+        if (_razorpay.Credentials is not { } credentials)
         {
             return Errors.PaymentsNotEnabled;
         }
 
-        var secret = _secrets.Unprotect(settings.RazorpayKeySecretEnc, settings.KeyVersion);
-        if (!RazorpaySignatures.VerifyCheckout(request.RazorpayOrderId, request.RazorpayPaymentId, request.RazorpaySignature, secret))
+        if (!RazorpaySignatures.VerifyCheckout(request.RazorpayOrderId, request.RazorpayPaymentId, request.RazorpaySignature, credentials.KeySecret))
         {
             return Errors.PaymentSignatureInvalid;
         }
@@ -269,14 +264,12 @@ public sealed class PaymentService : IPaymentService
             return Errors.InstituteNotFound;
         }
 
-        var settings = await _payments.GetSettingsAsync(tenant.Id, cancellationToken);
-        if (settings is null || settings.RazorpayWebhookSecretEnc.Length == 0)
+        if (_razorpay.WebhookSecret.Length == 0)
         {
             return Errors.WebhookSignatureInvalid;
         }
 
-        var webhookSecret = _secrets.Unprotect(settings.RazorpayWebhookSecretEnc, settings.KeyVersion);
-        if (!RazorpaySignatures.VerifyWebhook(body ?? string.Empty, signature, webhookSecret))
+        if (!RazorpaySignatures.VerifyWebhook(body ?? string.Empty, signature, _razorpay.WebhookSecret))
         {
             return Errors.WebhookSignatureInvalid;
         }

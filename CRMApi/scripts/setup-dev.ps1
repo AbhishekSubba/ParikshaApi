@@ -47,14 +47,6 @@ function New-Secret([int] $length) {
     return $text.Substring(0, $length)
 }
 
-function New-PaymentsKey() {
-    # 32 random bytes as base64: the encryption key for the institutes' Razorpay secrets.
-    $bytes = New-Object byte[] 32
-    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    $rng.GetBytes($bytes)
-    return [Convert]::ToBase64String($bytes)
-}
-
 function New-WebhookSecret() {
     # 32 random bytes as hex: the secret that signs WhatsApp delivery reports.
     $bytes = New-Object byte[] 32
@@ -74,12 +66,6 @@ function Read-EnvFile([string] $path) {
 if (Test-Path $envFile) {
     Write-Host ".env already exists. Keeping it and reusing its values."
     $values = Read-EnvFile $envFile
-    if ([string]::IsNullOrWhiteSpace($values.PAYMENTS_KEY_1)) {
-        # An .env from before online payments: add the key and leave every other line alone.
-        $values.PAYMENTS_KEY_1 = New-PaymentsKey
-        Add-Content -Path $envFile -Value @("PAYMENTS_KEY_1=$($values.PAYMENTS_KEY_1)", "PAYMENTS_CURRENT_KEY_VERSION=1", "PAYMENTS_PUBLIC_API_URL=http://localhost:5001") -Encoding ascii
-        Write-Host "Added PAYMENTS_KEY_1 to .env. Keep a copy: without it the saved Razorpay secrets cannot be read."
-    }
     if ([string]::IsNullOrWhiteSpace($values.WHATSAPP_WEBHOOK_SECRET)) {
         # An .env from before WhatsApp messaging: add the secret and leave every other line alone.
         $values.WHATSAPP_WEBHOOK_SECRET = New-WebhookSecret
@@ -93,7 +79,6 @@ else {
         PARIKSHA_MIGRATOR_PASSWORD = New-Secret 24
         PARIKSHA_APP_PASSWORD      = New-Secret 24
         JWT_SIGNING_KEY            = New-Secret 48
-        PAYMENTS_KEY_1             = New-PaymentsKey
         WHATSAPP_WEBHOOK_SECRET    = New-WebhookSecret
         GOOGLE_CLIENT_ID           = $GoogleClientId
         SEED_SUPERADMIN_EMAIL      = $SuperAdminEmail
@@ -110,8 +95,6 @@ else {
         "PARIKSHA_MIGRATOR_PASSWORD=$($values.PARIKSHA_MIGRATOR_PASSWORD)",
         "PARIKSHA_APP_PASSWORD=$($values.PARIKSHA_APP_PASSWORD)",
         "JWT_SIGNING_KEY=$($values.JWT_SIGNING_KEY)",
-        "PAYMENTS_KEY_1=$($values.PAYMENTS_KEY_1)",
-        "PAYMENTS_CURRENT_KEY_VERSION=1",
         "PAYMENTS_PUBLIC_API_URL=http://localhost:5001",
         "WHATSAPP_WEBHOOK_SECRET=$($values.WHATSAPP_WEBHOOK_SECRET)",
         "GOOGLE_CLIENT_ID=$($values.GOOGLE_CLIENT_ID)",
@@ -138,7 +121,6 @@ function Set-Secret([string] $name, [string] $value) {
 dotnet user-secrets init --project $apiProject | Out-Null
 Set-Secret "Database:ConnectionString" "Host=localhost;Port=5432;Database=pariksha;Username=pariksha_app;Password=$appPassword"
 Set-Secret "Jwt:SigningKey" $values.JWT_SIGNING_KEY
-Set-Secret "Payments:Keys:1" $values.PAYMENTS_KEY_1
 Set-Secret "WhatsApp:WebhookSecret" $values.WHATSAPP_WEBHOOK_SECRET
 Set-Secret "Google:ClientId" $values.GOOGLE_CLIENT_ID
 Set-Secret "Seed:SuperAdminEmail" $values.SEED_SUPERADMIN_EMAIL

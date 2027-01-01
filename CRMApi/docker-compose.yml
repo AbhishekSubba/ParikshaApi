@@ -65,11 +65,10 @@ services:
       Cors__AllowedOrigins__0: ${CORS_ORIGIN:-http://localhost:5173}
       Redis__Enabled: "true"
       Redis__ConnectionString: redis:6379
-      # Online payments. The key encrypts the Razorpay secrets each institute saves: make one with  openssl rand -base64 32
-      # and keep a copy, because a lost key makes the saved secrets unreadable. Empty = online payments cannot be set up.
-      Payments__Keys__1: ${PAYMENTS_KEY_1:-}
-      Payments__Keys__2: ${PAYMENTS_KEY_2:-}
-      Payments__CurrentKeyVersion: ${PAYMENTS_CURRENT_KEY_VERSION:-1}
+      # Online payments. The keys come from Razorpay's dashboard. Empty = online payments are off.
+      Payments__Razorpay__KeyId: ${RAZORPAY_KEY_ID:-}
+      Payments__Razorpay__KeySecret: ${RAZORPAY_KEY_SECRET:-}
+      Payments__Razorpay__WebhookSecret: ${RAZORPAY_WEBHOOK_SECRET:-}
       Payments__PublicApiUrl: ${PAYMENTS_PUBLIC_API_URL:-http://localhost:5001}
       # WhatsApp. The built-in provider only logs messages. The secret signs the delivery reports a real provider would send.
       WhatsApp__WebhookSecret: ${WHATSAPP_WEBHOOK_SECRET:-}

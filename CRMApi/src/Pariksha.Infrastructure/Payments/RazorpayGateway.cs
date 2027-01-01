@@ -86,19 +86,6 @@ public sealed class RazorpayGateway : IRazorpayGateway
         return new RazorpayRefund(id);
     }
 
-    public async Task<Result> CheckCredentialsAsync(RazorpayCredentials credentials, CancellationToken cancellationToken)
-    {
-        // The cheapest call that needs a valid key: the newest order, which may be none.
-        var response = await SendAsync(credentials, HttpMethod.Get, "orders?count=1", null, cancellationToken);
-        if (response.IsFailure)
-        {
-            return response.Error;
-        }
-
-        response.Value.Dispose();
-        return Result.Success();
-    }
-
     private async Task<Result<JsonDocument>> SendAsync(
         RazorpayCredentials credentials,
         HttpMethod method,

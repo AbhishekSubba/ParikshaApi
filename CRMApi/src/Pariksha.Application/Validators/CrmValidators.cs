@@ -291,24 +291,3 @@ public sealed class VerifyPaymentRequestValidator : AbstractValidator<VerifyPaym
             .Must(signature => CrmCheck.Length(signature) is > 0 and <= 128).WithMessage("The signature is missing.");
     }
 }
-
-public sealed partial class UpdatePaymentSettingsRequestValidator : AbstractValidator<UpdatePaymentSettingsRequest>
-{
-    [GeneratedRegex("^rzp_(test|live)_[A-Za-z0-9]{8,32}$")]
-    private static partial Regex KeyIdPattern();
-
-    public UpdatePaymentSettingsRequestValidator()
-    {
-        RuleFor(request => request.KeyId)
-            .Must(keyId => KeyIdPattern().IsMatch((keyId ?? string.Empty).Trim()))
-            .WithMessage("The key id starts with rzp_test_ or rzp_live_. Copy it from Razorpay's dashboard.");
-
-        RuleFor(request => request.KeySecret)
-            .Must(secret => secret is null || secret.Trim().Length is >= 8 and <= 128)
-            .WithMessage("Paste the key secret from Razorpay's dashboard.");
-
-        RuleFor(request => request.WebhookSecret)
-            .Must(secret => secret is null || secret.Trim().Length is >= 8 and <= 128)
-            .WithMessage("Use 8 to 128 characters. The same text goes into Razorpay's webhook settings.");
-    }
-}

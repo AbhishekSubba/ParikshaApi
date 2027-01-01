@@ -162,12 +162,16 @@ read -s -p "pariksha_app password (from step 6): " APPPW; echo
 az keyvault secret set --vault-name $KV --name database-connection-string -o none \
   --value "Host=$PG.postgres.database.azure.com;Port=5432;Database=pariksha;Username=pariksha_app;Password=$APPPW;SSL Mode=VerifyFull"
 az keyvault secret set --vault-name $KV --name jwt-signing-key -o none --value "$(openssl rand -base64 48)"
-az keyvault secret set --vault-name $KV --name payments-key-1 -o none --value "$(openssl rand -base64 32)"
+read -rs -p "Razorpay key secret: " RZPSECRET; echo
+az keyvault secret set --vault-name $KV --name razorpay-key-secret -o none --value "$RZPSECRET"
+read -rs -p "Razorpay webhook secret: " RZPHOOK; echo
+az keyvault secret set --vault-name $KV --name razorpay-webhook-secret -o none --value "$RZPHOOK"
+unset RZPSECRET RZPHOOK
 az keyvault secret set --vault-name $KV --name whatsapp-webhook-secret -o none --value "$(openssl rand -hex 32)"
 unset APPPW
 ```
 
-- **Keep a copy of `payments-key-1`** in your password manager (`az keyvault secret show --vault-name $KV --name payments-key-1 --query value -o tsv`). It encrypts the Razorpay secrets that institutes save. If it is lost, those secrets cannot be read again and every institute must enter them again.
+- The Razorpay secrets come from Razorpay's dashboard: the key secret (API Keys) and the webhook secret (Webhooks).
 - If the API later says it cannot verify the database's certificate, the quick fix is to change `SSL Mode=VerifyFull` to `SSL Mode=Require;Trust Server Certificate=true` in that secret. It still encrypts the connection but no longer checks who is on the other end.
 
 ## 8. The React app's host
@@ -194,8 +198,9 @@ az webapp config appsettings set --resource-group $RG --name $API -o none --sett
   ASPNETCORE_FORWARDEDHEADERS_ENABLED=true \
   Database__ConnectionString="@Microsoft.KeyVault(SecretUri=$KVURI/database-connection-string/)" \
   Jwt__SigningKey="@Microsoft.KeyVault(SecretUri=$KVURI/jwt-signing-key/)" \
-  Payments__Keys__1="@Microsoft.KeyVault(SecretUri=$KVURI/payments-key-1/)" \
-  Payments__CurrentKeyVersion=1 \
+  Payments__Razorpay__KeyId="<rzp_live_... from Razorpay's dashboard>" \
+  Payments__Razorpay__KeySecret="@Microsoft.KeyVault(SecretUri=$KVURI/razorpay-key-secret/)" \
+  Payments__Razorpay__WebhookSecret="@Microsoft.KeyVault(SecretUri=$KVURI/razorpay-webhook-secret/)" \
   Payments__PublicApiUrl="https://$API.azurewebsites.net" \
   WhatsApp__WebhookSecret="@Microsoft.KeyVault(SecretUri=$KVURI/whatsapp-webhook-secret/)" \
   Cors__AllowedOrigins__0="https://$WEB_HOST" \
@@ -212,7 +217,7 @@ What the less obvious ones do:
 
 - `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` makes the API see the visitor's real address and `https`, not the address of Azure's front door. The rate limiter and the audit log need that.
 - `Cors__AllowedOrigins__0` is the only address allowed to call the API from a browser. It must match the address in the browser exactly: `https`, no slash at the end. When you add a custom domain (step 12), change it.
-- `Payments__PublicApiUrl` is the first part of the webhook address shown to each institute admin for Razorpay.
+- `Payments__PublicApiUrl` is the first part of the webhook address for Razorpay.
 - Add `Google__ClientId` here once you have the OAuth client id from the Google Cloud console.
 
 In the portal, **App Service > Settings > Environment variables** shows each Key Vault reference with a green tick when it resolves. A red cross means the role assignment from step 7 has not arrived yet, or the secret name is wrong.
@@ -286,12 +291,11 @@ Do this in the portal. Azure shows the DNS records to add at your domain provide
 
 - [ ] The Google sign-in button, in the React app. Without it nobody can sign in.
 - [ ] A Google OAuth client for your real domain, and `Google__ClientId` set.
-- [ ] Razorpay: each institute's admin enters its own keys on the payment settings screen. Live webhook address: `Payments__PublicApiUrl` plus the path the screen shows.
+- [ ] Razorpay: the live key id, key secret and webhook secret are set (`Payments__Razorpay__...`). `GET /api/v1/crm/payment-settings`, signed in as an Admin, shows the webhook address.
 - [ ] `Seed__DemoData` and `Auth__EnableDevLogin` are `false` (step 9 does it). Never set `ASPNETCORE_ENVIRONMENT` to Development here.
 - [ ] Backups: retention raised (step 3), and one restore tried: `az postgres flexible-server restore` into a new server, then delete the new server.
 - [ ] A budget alert: portal > Cost Management > Budgets.
 - [ ] Remove the `my-pc` database firewall rule.
-- [ ] A copy of `payments-key-1` outside Azure (step 7).
 - [ ] QuestPDF licence check for your kind of use (it makes the PDF receipts).
 
 ## Running it

@@ -270,11 +270,13 @@ public sealed record RefundResultDto
 
 // ------------------------------------------------------------------ The institute's Razorpay keys
 
-/// <summary>GET and PUT /crm/payment-settings. The secrets are never sent back: only whether they are set.</summary>
+/// <summary>GET /crm/payment-settings. The keys are in the server's configuration. The secrets are never sent: only whether they are set.</summary>
 public sealed record PaymentSettingsDto
 {
     public string KeyId { get; init; } = string.Empty;
-    public bool KeySecretSet { get; init; }
+
+    /// <summary>Whether both the key id and its secret are set.</summary>
+    public bool KeysSet { get; init; }
     public bool WebhookSecretSet { get; init; }
 
     /// <summary>True for a live key (rzp_live_...), false for a test key.</summary>
@@ -287,20 +289,4 @@ public sealed record PaymentSettingsDto
     public string WebhookUrl { get; init; } = string.Empty;
 
     public bool Configured { get; init; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DateTimeOffset? UpdatedAt { get; init; }
-}
-
-public sealed record UpdatePaymentSettingsRequest
-{
-    public string KeyId { get; init; } = string.Empty;
-
-    /// <summary>Leave out to keep the saved secret.</summary>
-    public string? KeySecret { get; init; }
-
-    /// <summary>Leave out to keep the saved secret.</summary>
-    public string? WebhookSecret { get; init; }
-
-    public bool Enabled { get; init; }
 }
