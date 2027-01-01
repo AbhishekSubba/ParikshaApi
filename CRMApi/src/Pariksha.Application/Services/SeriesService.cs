@@ -428,7 +428,7 @@ public sealed class SeriesService : ISeriesService
         var problem = Pricing.Check(terms, series.Id, _clock.UtcNow);
         if (problem != CouponProblem.None)
         {
-            return Errors.CouponInvalid(MessageFor(problem));
+            return Errors.CouponInvalid(CouponMessage(problem, "series"));
         }
 
         var quote = Pricing.Quote(series.Price, terms);
@@ -483,9 +483,9 @@ public sealed class SeriesService : ISeriesService
         }
     }
 
-    private static string MessageFor(CouponProblem problem) => problem switch
+    internal static string CouponMessage(CouponProblem problem, string item) => problem switch
     {
-        CouponProblem.WrongSeries => "This coupon is not valid for this series.",
+        CouponProblem.WrongItem => $"This coupon is not valid for this {item}.",
         CouponProblem.Inactive => "This coupon is no longer active.",
         CouponProblem.NotStarted => "This coupon is not active yet.",
         CouponProblem.Expired => "This coupon has expired.",

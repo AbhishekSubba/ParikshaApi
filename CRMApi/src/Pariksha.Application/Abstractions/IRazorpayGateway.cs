@@ -27,7 +27,4 @@ public interface IRazorpayGateway
         long amountPaise,
         string reason,
         CancellationToken cancellationToken);
-
-    /// <summary>Whether Razorpay accepts these keys. Used when the admin saves them.</summary>
-    Task<Result> CheckCredentialsAsync(RazorpayCredentials credentials, CancellationToken cancellationToken);
 }

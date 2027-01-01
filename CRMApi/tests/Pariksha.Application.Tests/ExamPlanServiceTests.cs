@@ -1,5 +1,6 @@
 using NSubstitute;
 using Pariksha.Application.Abstractions;
+using Pariksha.Application.Common;
 using Pariksha.Application.Dtos;
 using Pariksha.Application.Services;
 using Pariksha.Application.Validators;
@@ -14,6 +15,7 @@ public sealed class ExamPlanServiceTests
 
     private readonly IExamPlanRepository _plans = Substitute.For<IExamPlanRepository>();
     private readonly ISubscriptionRepository _students = Substitute.For<ISubscriptionRepository>();
+    private readonly ISeriesRepository _coupons = Substitute.For<ISeriesRepository>();
     private readonly ICurrentUser _currentUser = Substitute.For<ICurrentUser>();
     private readonly ITenantContext _tenantContext = Substitute.For<ITenantContext>();
     private readonly IClock _clock = Substitute.For<IClock>();
@@ -34,8 +36,10 @@ public sealed class ExamPlanServiceTests
             new ExamFreeTests { Code = "ssc-cgl", Name = "SSC CGL", FreeTestCount = 5 },
             new ExamFreeTests { Code = "ssc-chsl", Name = "SSC CHSL", FreeTestCount = 1 },
         ]));
-        _service = new ExamPlanService(_plans, _students, _currentUser, _tenantContext, _clock,
-            new SaveExamPlanRequestValidator(), new SetFreeTestsRequestValidator(), new GivePlanRequestValidator());
+        _service = new ExamPlanService(_plans, _students, _coupons, _currentUser, _tenantContext, _clock,
+            new SaveExamPlanRequestValidator(), new SetFreeTestsRequestValidator(), new GivePlanRequestValidator(), new CreateCouponRequestValidator());
+        _coupons.ListPlanCouponsAsync(TestData.TenantId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<CouponRecord>>([]));
     }
 
     private void Stored(params ExamPlanRecord[] plans) =>
@@ -97,6 +101,57 @@ public sealed class ExamPlanServiceTests
         var plan = Assert.Single(result.Value.Plans);
         Assert.Equal(new int?[] { 2, 1 }, plan.Items.Select(item => item.FreeTests).ToArray());
         await _plans.Received(1).ListAsync(TestData.TenantId, true, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "COUPON_INVALID")]
+    public async Task A_plan_takes_only_its_own_coupon(bool own, string? error)
+    {
+        Stored(new ExamPlanRecord { Id = PlanId, Name = "SSC year", Price = 500, IsOnSale = true });
+        _coupons.FindCouponAsync(TestData.TenantId, "YEAR20", Arg.Any<CancellationToken>()).Returns(Task.FromResult<CouponRecord?>(
+            new CouponRecord { Code = "YEAR20", Kind = CouponKinds.Percent, Value = 20, Active = true, ExamPlanId = own ? PlanId : null }));
+
+        var result = await _service.QuoteAsync(PlanId, "year20", CancellationToken.None);
+
+        if (error is null)
+        {
+            Assert.Equal((500m, 100m, 400m, "YEAR20"), (result.Value.Price, result.Value.Discount, result.Value.Payable, result.Value.CouponCode));
+        }
+        else
+        {
+            Assert.Equal(error, result.Error.Code);
+        }
+    }
+
+    [Theory]
+    [InlineData("amount", 500, null, "value")]
+    [InlineData("percent", 95, null, "value")]
+    [InlineData("percent", 10, "2026-12-31", "endsOn")]
+    public async Task A_plan_coupon_that_breaks_a_rule_is_not_saved(string kind, int value, string? endsOn, string field)
+    {
+        Stored(new ExamPlanRecord { Id = PlanId, Name = "SSC year", Price = 500 });
+
+        var result = await _service.CreateCouponAsync(
+            PlanId,
+            new CreateCouponRequest { Code = "YEAR20", Kind = kind, Value = value, EndsOn = endsOn is null ? null : DateOnly.Parse(endsOn, System.Globalization.CultureInfo.InvariantCulture) },
+            CancellationToken.None);
+
+        Assert.Contains(field, result.Error.Details!.Keys);
+        await _coupons.DidNotReceiveWithAnyArgs().CreateCouponAsync(default, default, default!, default);
+    }
+
+    [Fact]
+    public async Task A_plan_coupon_is_saved_for_that_plan_only()
+    {
+        Stored(new ExamPlanRecord { Id = PlanId, Name = "SSC year", Price = 500 });
+        CouponWrite? saved = null;
+        _coupons.CreateCouponAsync(TestData.TenantId, TestData.AdminId, Arg.Do<CouponWrite>(coupon => saved = coupon), Arg.Any<CancellationToken>()).Returns(Result.Success());
+
+        var result = await _service.CreateCouponAsync(PlanId, new CreateCouponRequest { Code = "year20", Kind = "percent", Value = 20 }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(("YEAR20", (Guid?)PlanId, (Guid?)null), (saved!.Code, saved.ExamPlanId, saved.SeriesId));
     }
 
     [Fact]

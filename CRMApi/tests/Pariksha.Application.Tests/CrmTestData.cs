@@ -23,16 +23,12 @@ internal static class CrmTestData
     public const string KeySecret = "key-secret-value";
     public const string WebhookSecret = "webhook-secret-value";
 
-    /// <summary>The institute's Razorpay settings, with the secrets "locked" by <see cref="FakeSecretProtector"/>.</summary>
-    public static PaymentSettingsRecord PaymentSettings(bool enabled = true, bool withWebhookSecret = true, int keyVersion = 1) => new()
+    /// <summary>The platform's Razorpay settings, as the configuration would give them.</summary>
+    public static FakeRazorpaySettings PaymentSettings(bool enabled = true, bool withWebhookSecret = true) => new()
     {
-        RazorpayKeyId = KeyId,
-        RazorpayKeySecretEnc = Encoding.UTF8.GetBytes(KeySecret),
-        RazorpayWebhookSecretEnc = withWebhookSecret ? Encoding.UTF8.GetBytes(WebhookSecret) : Array.Empty<byte>(),
-        KeyVersion = keyVersion,
-        IsLive = false,
+        Credentials = new RazorpayCredentials(KeyId, KeySecret),
+        WebhookSecret = withWebhookSecret ? WebhookSecret : string.Empty,
         Enabled = enabled,
-        UpdatedAt = new DateTimeOffset(2026, 12, 1, 6, 0, 0, TimeSpan.Zero),
     };
 
     public static ICurrentUser SignedIn(Guid userId, Guid? tenantId, string role = Roles.Counsellor)
@@ -143,11 +139,13 @@ internal static class CrmTestData
 }
 
 /// <summary>A protector that "locks" a secret by turning it into bytes. The real one is tested with its own keys.</summary>
-internal sealed class FakeSecretProtector : ISecretProtector
+internal sealed class FakeRazorpaySettings : IRazorpaySettings
 {
-    public int CurrentVersion { get; set; } = 1;
+    public string KeyId => Credentials?.KeyId ?? string.Empty;
 
-    public byte[] Protect(string plain) => Encoding.UTF8.GetBytes(plain);
+    public RazorpayCredentials? Credentials { get; init; }
 
-    public string Unprotect(byte[] protectedBytes, int keyVersion) => Encoding.UTF8.GetString(protectedBytes);
+    public string WebhookSecret { get; init; } = string.Empty;
+
+    public bool Enabled { get; init; }
 }

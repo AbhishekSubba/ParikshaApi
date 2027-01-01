@@ -71,6 +71,7 @@ begin
 
     select case v_pay.kind
                when 'series' then 'Test series: ' || (select s.name from test_series s where s.id = v_pay.series_id)
+               when 'plan' then 'Yearly plan: ' || (select ep.name from exam_plans ep where ep.id = v_pay.exam_plan_id)
                else 'Course fee instalment' end
     into v_desc;
 

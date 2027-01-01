@@ -28,6 +28,7 @@ public sealed class PaymentRepository : IPaymentRepository
                 discount = payment.Discount,
                 amount = payment.Amount,
                 orderId = payment.OrderId,
+                examPlanId = payment.ExamPlanId,
             },
             cancellationToken);
 
@@ -90,30 +91,5 @@ public sealed class PaymentRepository : IPaymentRepository
             DbScope.ForTenant(tenantId),
             "fn_razorpay_events_release",
             new { tenantId, eventId },
-            cancellationToken);
-
-    // ------------------------------------------------------------------ The institute's keys
-
-    public Task<PaymentSettingsRecord?> GetSettingsAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        _db.QueryFirstOrDefaultAsync<PaymentSettingsRecord>(
-            DbScope.ForTenant(tenantId),
-            "fn_payment_settings_get",
-            new { tenantId },
-            cancellationToken);
-
-    public Task<bool> SaveSettingsAsync(
-        Guid tenantId,
-        Guid actorId,
-        string keyId,
-        byte[]? keySecretEnc,
-        byte[]? webhookSecretEnc,
-        int keyVersion,
-        bool isLive,
-        bool enabled,
-        CancellationToken cancellationToken) =>
-        _db.ScalarAsync<bool>(
-            DbScope.ForTenant(tenantId),
-            "fn_payment_settings_save",
-            new { tenantId, actorId, keyId, keySecretEnc, webhookSecretEnc, keyVersion, isLive, enabled },
             cancellationToken);
 }

@@ -7,12 +7,16 @@ namespace Pariksha.Application.Dtos;
 /// <summary>POST /me/checkout: what the student wants to pay for.</summary>
 public sealed record CheckoutRequest
 {
-    /// <summary>series or fee.</summary>
+    /// <summary>series, fee or plan.</summary>
     public string Kind { get; init; } = string.Empty;
 
     /// <summary>For a series: its address.</summary>
     public string? SeriesSlug { get; init; }
 
+    /// <summary>For a yearly exam plan: its id.</summary>
+    public Guid? PlanId { get; init; }
+
+    /// <summary>For a series or a yearly plan.</summary>
     public string? CouponCode { get; init; }
 
     /// <summary>For the course fee: how much to pay now, up to the balance. Left out for the next instalment.</summary>
@@ -100,6 +104,10 @@ public sealed record PaymentDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SeriesSlug { get; init; }
 
+    /// <summary>For a yearly exam plan.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ExamPlanId { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ReceiptId { get; init; }
 
@@ -173,7 +181,7 @@ public sealed record LedgerEntryDto
 
     public string StudentName { get; init; } = string.Empty;
 
-    /// <summary>series or fee.</summary>
+    /// <summary>series, fee or plan.</summary>
     public string Kind { get; init; } = string.Empty;
 
     public string Description { get; init; } = string.Empty;
@@ -216,7 +224,7 @@ public sealed class LedgerQuery
     /// <summary>The last day, inclusive. Today when left out.</summary>
     public DateOnly? To { get; set; }
 
-    /// <summary>series or fee.</summary>
+    /// <summary>series, fee or plan.</summary>
     public string? Kind { get; set; }
 
     /// <summary>paid or refunded.</summary>
@@ -262,11 +270,13 @@ public sealed record RefundResultDto
 
 // ------------------------------------------------------------------ The institute's Razorpay keys
 
-/// <summary>GET and PUT /crm/payment-settings. The secrets are never sent back: only whether they are set.</summary>
+/// <summary>GET /crm/payment-settings. The keys are in the server's configuration. The secrets are never sent: only whether they are set.</summary>
 public sealed record PaymentSettingsDto
 {
     public string KeyId { get; init; } = string.Empty;
-    public bool KeySecretSet { get; init; }
+
+    /// <summary>Whether both the key id and its secret are set.</summary>
+    public bool KeysSet { get; init; }
     public bool WebhookSecretSet { get; init; }
 
     /// <summary>True for a live key (rzp_live_...), false for a test key.</summary>
@@ -279,20 +289,4 @@ public sealed record PaymentSettingsDto
     public string WebhookUrl { get; init; } = string.Empty;
 
     public bool Configured { get; init; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DateTimeOffset? UpdatedAt { get; init; }
-}
-
-public sealed record UpdatePaymentSettingsRequest
-{
-    public string KeyId { get; init; } = string.Empty;
-
-    /// <summary>Leave out to keep the saved secret.</summary>
-    public string? KeySecret { get; init; }
-
-    /// <summary>Leave out to keep the saved secret.</summary>
-    public string? WebhookSecret { get; init; }
-
-    public bool Enabled { get; init; }
 }

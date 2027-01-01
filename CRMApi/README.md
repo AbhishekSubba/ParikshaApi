@@ -93,8 +93,10 @@ Secrets are never in code or in git. They come from environment variables (Docke
 | `Hangfire:Enabled` / `WorkerCount` | `Hangfire__Enabled` | | background jobs on or off (default on, 4 workers). Turn off for a copy of the API that only answers requests. |
 | `Redis:Enabled` | `Redis__Enabled` | | `true` keeps the leaderboard cache in Redis and lets several API instances share live leaderboard updates. Default `false` (cache inside the process; fine for one instance). |
 | `Redis:ConnectionString` | `Redis__ConnectionString` | when enabled | for example `localhost:6379`. Set it with user-secrets or an environment variable. |
-| `Payments:Keys:1` | `Payments__Keys__1` | for online payments | **a secret.** 32 random bytes as base64 (`openssl rand -base64 32`). It encrypts the Razorpay keys each institute saves. Environment or user-secrets only. **Keep a copy**: with a lost key the saved Razorpay secrets cannot be read and each institute must enter them again. `scripts/setup-dev.ps1` makes one. |
-| `Payments:CurrentKeyVersion` | `Payments__CurrentKeyVersion` | | which key encrypts new secrets. Default 1. To rotate, add `Payments__Keys__2`, set this to 2, and keep key 1 until every institute has saved its keys again. |
+| `Payments:Razorpay:KeyId` | `Payments__Razorpay__KeyId` | for online payments | the key id from Razorpay's dashboard, `rzp_test_...` or `rzp_live_...`. |
+| `Payments:Razorpay:KeySecret` | `Payments__Razorpay__KeySecret` | for online payments | **a secret.** The key secret that goes with the key id. Environment or user-secrets only. |
+| `Payments:Razorpay:WebhookSecret` | `Payments__Razorpay__WebhookSecret` | for webhooks | **a secret.** The same text as in Razorpay's webhook settings. Empty refuses every webhook. Environment or user-secrets only. |
+| `Payments:Razorpay:Enabled` | `Payments__Razorpay__Enabled` | | `false` stops new online payments but keeps the keys for refunds. Default `true`. |
 | `Payments:PublicApiUrl` | `Payments__PublicApiUrl` | for webhooks | the public address of this API, no slash at the end. It is the first part of the webhook address shown to the institute admin. |
 | `WhatsApp:WebhookSecret` | `WhatsApp__WebhookSecret` | for delivery reports | **a secret.** `openssl rand -hex 32`. The WhatsApp provider signs each report with it (`X-Pariksha-Signature`). Empty refuses every report. Environment or user-secrets only. `scripts/setup-dev.ps1` makes one. |
 | `WhatsApp:Provider` | `WhatsApp__Provider` | | only `fake` is built in: it writes messages to the log and sends nothing. A real provider is another `IWhatsAppProvider`. |
@@ -220,14 +222,14 @@ The endpoints, with example JSON, are in `docs/module-5-endpoints.md`.
 Leads, follow-ups, batches, students, fee plans, receipts and the accountant's ledger. The endpoints, with example JSON, are in `docs/module-6-endpoints.md`.
 
 - **Leads to students.** Moving a lead to `admitted` makes the student account (signing in with the lead's Gmail), puts them in a batch, gives them the batch's series and builds their **fee plan** from the quote, all in one database transaction. A phone number is stored as 10 digits, shown masked, and every full look is written down.
-- **Each institute is paid straight into its own Razorpay account.** The platform never holds the money. An institute saves its key id, key secret and webhook secret on the payment settings screen; Razorpay is asked to accept them first, and the secrets are stored **encrypted** (AES-256-GCM) with `Payments__Keys__1`, never sent back to any screen and never logged.
+- **Payments go straight into the platform's own Razorpay account.** The key id, key secret and webhook secret come from the server's configuration (`Payments:Razorpay:KeyId`, `Payments:Razorpay:KeySecret` and `Payments:Razorpay:WebhookSecret`), never from the database. They are never sent to any screen and never logged.
 - **A payment is applied once, whichever way the news arrives.** The checkout window's signature is checked by the server (`/me/checkout/verify`), and Razorpay's webhook says the same a moment later. Razorpay's event ids are remembered, so a repeated event does nothing, and a payment that arrives after the checkout was marked abandoned is still accepted.
 - **GST.** An institute with a GSTIN issues tax invoices (the price includes GST; the tax is split into CGST and SGST in the institute's own state, IGST elsewhere). One without issues receipts. A refund issues a credit note. Numbers have no gaps: `R/2627/000001`, `INV/2627/000001`, `CN/2627/000001`. Receipts, payment allocations, lead events and the record of who looked at a phone number can only be added to: the application's database login cannot change or delete them.
 
-**Turning on online payments for an institute**
+**Turning on online payments**
 
-1. Set `Payments__Keys__1` (and `Payments__PublicApiUrl`). Local development: `scripts/setup-dev.ps1` does it.
-2. As the institute admin, `PUT /api/v1/crm/payment-settings` with the Razorpay key id, key secret and webhook secret, and `enabled: true`. Start with Razorpay's **test** keys (`rzp_test_...`).
+1. Set `Payments:Razorpay:KeyId`, `Payments:Razorpay:KeySecret` and `Payments:Razorpay:WebhookSecret`, and `Payments:PublicApiUrl` for the webhook address. Start with Razorpay's **test** keys.
+2. Restart the API. `GET /api/v1/crm/payment-settings` (Admin) shows `enabled: true`.
 3. In Razorpay's dashboard, under Webhooks, add the `webhookUrl` that `GET /api/v1/crm/payment-settings` returns, with the same webhook secret, and turn on `payment.captured`, `order.paid` and `payment.failed`.
 
 Razorpay cannot reach `localhost`. While developing, either use a tunnel and put its address in `Payments__PublicApiUrl`, or skip the webhook: the student's browser still calls `/me/checkout/verify` after paying.
@@ -363,10 +365,9 @@ See `tests/sql/README.md`. An automated integration suite with Testcontainers is
 | `QUESTION_LOCKED` | Students have attempted a test that uses this question. Save it again from the editor: it is saved as a new question. |
 | `ATTEMPT_ENDED` or `ATTEMPT_SUBMITTED` while a student is still typing | The clock ran out. The attempt was submitted with what was saved. Send the student to the result. |
 | The question bank is empty in the demo institute | Sample questions are added once, when `Seed:DemoData` is on and the institute has none. Start the API again after turning it on. |
-| `Payments:Keys:1 is not set` (500 when saving payment settings or taking a payment) | Set `Payments__Keys__1` to `openssl rand -base64 32` (or run `scripts/setup-dev.ps1`), then restart the API. |
 | `RAZORPAY_KEYS_INVALID` | Razorpay did not accept the key id and secret. Copy them again from Razorpay's dashboard (API Keys). A test key needs a test-mode webhook. |
-| `PAYMENTS_NOT_ENABLED` | The institute has not saved its Razorpay keys, or `enabled` is false. |
-| Razorpay says the webhook failed | Check the webhook address, the slug at its end and that the webhook secret is the same one saved in payment settings. A wrong secret answers `401 WEBHOOK_SIGNATURE_INVALID`. |
+| `PAYMENTS_NOT_ENABLED` | `Payments:Razorpay:KeyId` or `Payments:Razorpay:KeySecret` is not set, `Payments:Razorpay:Enabled` is false, or the API was not restarted. |
+| Razorpay says the webhook failed | Check the webhook address, the slug at its end and that the webhook secret is the same one as in `Payments:Razorpay:WebhookSecret`. A wrong secret answers `401 WEBHOOK_SIGNATURE_INVALID`. |
 | A campaign stays `scheduled` and nothing is sent | Hangfire is off (`Hangfire__Enabled=false`) or the API is not running. The jobs send the queue every minute. |
 | `TEMPLATE_NOT_APPROVED` | The template is still `in-review` (45 seconds with the built-in provider) or was `rejected`; change it and save it again. |
 | `NO_CONSENT`, `NO_PHONE`, `NOTHING_DUE`, `DETAILS_MISSING` | The person switched WhatsApp off, has no 10-digit number, owes nothing, or lacks a detail the template needs (the message names it). |

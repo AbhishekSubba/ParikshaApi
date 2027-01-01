@@ -19,12 +19,13 @@ public sealed record SeriesWrite(
 
 public sealed record CouponWrite(
     Guid Id,
-    Guid SeriesId,
+    Guid? SeriesId,
     string Code,
     string Kind,
     decimal Value,
     DateTimeOffset? EndsAt,
-    int? MaxUses);
+    int? MaxUses,
+    Guid? ExamPlanId = null);
 
 public interface ISeriesRepository
 {
@@ -53,6 +54,9 @@ public interface ISeriesRepository
     Task<bool> UpdatePricingAsync(Guid tenantId, Guid userId, Guid id, decimal price, decimal mrp, int validityMonths, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<CouponRecord>> ListCouponsAsync(Guid tenantId, IReadOnlyCollection<Guid> seriesIds, CancellationToken cancellationToken);
+
+    /// <summary>The coupons of some yearly exam plans.</summary>
+    Task<IReadOnlyList<CouponRecord>> ListPlanCouponsAsync(Guid tenantId, IReadOnlyCollection<Guid> examPlanIds, CancellationToken cancellationToken);
 
     Task<CouponRecord?> FindCouponAsync(Guid tenantId, string code, CancellationToken cancellationToken);
 

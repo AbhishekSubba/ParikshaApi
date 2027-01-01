@@ -1,25 +1,33 @@
 namespace Pariksha.Infrastructure.Payments;
 
-/// <summary>
-/// Settings for online payments. Each institute has its own Razorpay keys, stored in the database encrypted. The key that encrypts
-/// them is not in the database and not in code: it comes from an environment variable or a user secret.
-/// </summary>
+/// <summary>Settings for online payments.</summary>
 public sealed class PaymentsOptions
 {
     public const string SectionName = "Payments";
 
-    /// <summary>
-    /// The encryption keys by version, each 32 random bytes written as base64. Set one with the environment variable
-    /// Payments__Keys__1, or with dotnet user-secrets. To replace a key, add version 2, set CurrentKeyVersion to 2, and keep version 1
-    /// until every institute has saved its keys again.
-    /// </summary>
-    public Dictionary<string, string> Keys { get; set; } = new();
+    public RazorpayOptions Razorpay { get; set; } = new();
 
-    public int CurrentKeyVersion { get; set; } = 1;
-
-    /// <summary>The address of this API on the internet, for the webhook address an institute pastes into Razorpay. No slash at the end.</summary>
+    /// <summary>The address of this API on the internet, for the webhook address the Admin pastes into Razorpay. No slash at the end.</summary>
     public string PublicApiUrl { get; set; } = string.Empty;
 
     /// <summary>Razorpay's API. Changed only in tests.</summary>
     public string RazorpayApiUrl { get; set; } = "https://api.razorpay.com/v1/";
+}
+
+/// <summary>
+/// The Razorpay keys. Secrets: set them with dotnet user-secrets (Payments:Razorpay:KeyId) or an environment variable
+/// (Payments__Razorpay__KeyId), never in appsettings.json.
+/// </summary>
+public sealed class RazorpayOptions
+{
+    /// <summary>Starts with rzp_test_ or rzp_live_.</summary>
+    public string KeyId { get; set; } = string.Empty;
+
+    public string KeySecret { get; set; } = string.Empty;
+
+    /// <summary>The same text as in Razorpay's webhook settings. Without it every webhook is refused.</summary>
+    public string WebhookSecret { get; set; } = string.Empty;
+
+    /// <summary>False stops new online payments. Payments already made can still be confirmed and refunded.</summary>
+    public bool Enabled { get; set; } = true;
 }

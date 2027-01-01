@@ -34,6 +34,11 @@ public sealed class AdminExamPlansController : ApiControllerBase
     public async Task<IActionResult> SetFreeTests(string examCode, [FromBody] SetFreeTestsRequest request, CancellationToken cancellationToken) =>
         RespondNoContent(await _plans.SetFreeTestsAsync(examCode, request, cancellationToken));
 
+    /// <summary>Adds a coupon code to a plan. Returns the plan with its coupons.</summary>
+    [HttpPost("{id:guid}/coupons")]
+    public async Task<IActionResult> CreateCoupon(Guid id, [FromBody] CreateCouponRequest request, CancellationToken cancellationToken) =>
+        Respond(await _plans.CreateCouponAsync(id, request, cancellationToken));
+
     /// <summary>Gives students the plan, by email.</summary>
     [HttpPost("{id:guid}/students")]
     public async Task<IActionResult> Give(Guid id, [FromBody] GivePlanRequest request, CancellationToken cancellationToken) =>

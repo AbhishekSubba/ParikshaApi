@@ -22,6 +22,7 @@ public sealed class PaymentServiceTests
     private readonly IFeeRepository _fees = Substitute.For<IFeeRepository>();
     private readonly ISeriesRepository _seriesRepository = Substitute.For<ISeriesRepository>();
     private readonly ISeriesService _seriesService = Substitute.For<ISeriesService>();
+    private readonly IExamPlanService _examPlans = Substitute.For<IExamPlanService>();
     private readonly ITenantRepository _tenants = Substitute.For<ITenantRepository>();
     private readonly IAccountRepository _accounts = Substitute.For<IAccountRepository>();
     private readonly IRazorpayGateway _gateway = Substitute.For<IRazorpayGateway>();
@@ -46,17 +47,19 @@ public sealed class PaymentServiceTests
         _fees,
         _seriesRepository,
         _seriesService,
+        _examPlans,
         _tenants,
         _accounts,
         _gateway,
-        new FakeSecretProtector(),
+        _razorpay,
         CrmTestData.SignedIn(CrmTestData.StudentId, withTenant ? TestData.TenantId : null, Roles.Student),
         _clock,
         new CheckoutRequestValidator(),
         new VerifyPaymentRequestValidator());
 
-    private void SettingsAre(PaymentSettingsRecord? settings) =>
-        _payments.GetSettingsAsync(TestData.TenantId, Arg.Any<CancellationToken>()).Returns(Task.FromResult(settings));
+    private FakeRazorpaySettings _razorpay = new();
+
+    private void SettingsAre(FakeRazorpaySettings? settings) => _razorpay = settings ?? new FakeRazorpaySettings();
 
     // ================================================================== Checkout
 
@@ -112,6 +115,41 @@ public sealed class PaymentServiceTests
 
         Assert.Equal("PAYMENTS_NOT_ENABLED", result.Error.Code);
         Assert.Equal(ErrorType.Conflict, result.Error.Type);
+        await _gateway.DidNotReceiveWithAnyArgs().CreateOrderAsync(default!, default, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task A_yearly_plan_is_bought_at_the_quoted_price_with_its_coupon()
+    {
+        var planId = Guid.NewGuid();
+        var couponId = Guid.NewGuid();
+        SettingsAre(CrmTestData.PaymentSettings());
+        _examPlans.QuoteAsync(planId, "YEAR20", Arg.Any<CancellationToken>()).Returns(Result<ExamPlanQuoteDto>.Success(
+            new ExamPlanQuoteDto { PlanId = planId, Name = "SSC year", Price = 500m, Discount = 100m, Payable = 400m, CouponCode = "YEAR20" }));
+        _seriesRepository.FindCouponAsync(TestData.TenantId, "YEAR20", Arg.Any<CancellationToken>()).Returns(new CouponRecord { Id = couponId, Code = "YEAR20" });
+        GatewayCreatesOrder(40000);
+        CreateWillAnswer("ok");
+
+        var result = await Service().CheckoutAsync(new CheckoutRequest { Kind = "plan", PlanId = planId, CouponCode = " YEAR20 " }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(40000, result.Value.AmountPaise);
+        Assert.Equal("SSC year", result.Value.Description);
+        Assert.Equal((planId, couponId, 500m, 100m, 400m), (_saved!.ExamPlanId, _saved.CouponId, _saved.ListPrice, _saved.Discount, _saved.Amount));
+        Assert.Null(_saved.SeriesId);
+    }
+
+    [Fact]
+    public async Task A_yearly_plan_that_cannot_be_quoted_never_reaches_razorpay()
+    {
+        SettingsAre(CrmTestData.PaymentSettings());
+        _examPlans.QuoteAsync(Arg.Any<Guid>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Result<ExamPlanQuoteDto>.Failure(Errors.ExamPlanNotFound));
+
+        var missing = await Service().CheckoutAsync(new CheckoutRequest { Kind = "plan" }, CancellationToken.None);
+        var offSale = await Service().CheckoutAsync(new CheckoutRequest { Kind = "plan", PlanId = Guid.NewGuid() }, CancellationToken.None);
+
+        Assert.Contains("planId", missing.Error.Details!.Keys);
+        Assert.Equal("EXAM_PLAN_NOT_FOUND", offSale.Error.Code);
         await _gateway.DidNotReceiveWithAnyArgs().CreateOrderAsync(default!, default, default!, default!, default);
     }
 

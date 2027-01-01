@@ -93,7 +93,7 @@ public static class DependencyInjection
         // The key that encrypts the institutes' Razorpay secrets is checked when it is first used, not at start, so the API runs
         // without it for people who do not use online payments.
         services.AddOptions<PaymentsOptions>().Bind(configuration.GetSection(PaymentsOptions.SectionName));
-        services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
+        services.AddSingleton<IRazorpaySettings, RazorpaySettings>();
         services.AddSingleton<IWebhookUrls, WebhookUrls>();
         services.AddHttpClient<IRazorpayGateway, RazorpayGateway>((provider, client) =>
         {

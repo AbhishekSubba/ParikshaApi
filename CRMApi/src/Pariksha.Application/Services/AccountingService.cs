@@ -15,7 +15,7 @@ public sealed class AccountingService : IAccountingService
     private readonly IFeeRepository _fees;
     private readonly IPaymentRepository _payments;
     private readonly IRazorpayGateway _gateway;
-    private readonly ISecretProtector _secrets;
+    private readonly IRazorpaySettings _razorpay;
     private readonly ICurrentUser _currentUser;
     private readonly IClock _clock;
     private readonly IValidator<RefundRequest> _refundValidator;
@@ -24,7 +24,7 @@ public sealed class AccountingService : IAccountingService
         IFeeRepository fees,
         IPaymentRepository payments,
         IRazorpayGateway gateway,
-        ISecretProtector secrets,
+        IRazorpaySettings razorpay,
         ICurrentUser currentUser,
         IClock clock,
         IValidator<RefundRequest> refundValidator)
@@ -32,7 +32,7 @@ public sealed class AccountingService : IAccountingService
         _fees = fees;
         _payments = payments;
         _gateway = gateway;
-        _secrets = secrets;
+        _razorpay = razorpay;
         _currentUser = currentUser;
         _clock = clock;
         _refundValidator = refundValidator;
@@ -173,13 +173,11 @@ public sealed class AccountingService : IAccountingService
         string? razorpayRefundId = null;
         if (payment.Mode == PaymentModes.Online)
         {
-            var settings = await _payments.GetSettingsAsync(tenantId, cancellationToken);
-            if (settings is null || string.IsNullOrEmpty(payment.RazorpayPaymentId))
+            if (_razorpay.Credentials is not { } credentials || string.IsNullOrEmpty(payment.RazorpayPaymentId))
             {
                 return Errors.PaymentsNotEnabled;
             }
 
-            var credentials = new RazorpayCredentials(settings.RazorpayKeyId, _secrets.Unprotect(settings.RazorpayKeySecretEnc, settings.KeyVersion));
             var paise = decimal.ToInt64(decimal.Round(payment.Amount * 100m, 0, MidpointRounding.AwayFromZero));
             var refund = await _gateway.RefundAsync(credentials, payment.RazorpayPaymentId, paise, request.Reason ?? "Refund", cancellationToken);
             if (refund.IsFailure)
@@ -218,7 +216,7 @@ public sealed class AccountingService : IAccountingService
 
     private static LedgerFilter ToFilter(LedgerQuery? query, (DateOnly From, DateOnly To) window, int offset, int? limit)
     {
-        var kind = query?.Kind is PaymentKinds.Series or PaymentKinds.Fee ? query.Kind : null;
+        var kind = query?.Kind is PaymentKinds.Series or PaymentKinds.Fee or PaymentKinds.Plan ? query.Kind : null;
         var status = query?.Status is PaymentStatuses.Paid or PaymentStatuses.Refunded ? query.Status : null;
         var search = string.IsNullOrWhiteSpace(query?.Search) ? null : query!.Search!.Trim();
         return new LedgerFilter(window.From, window.To, kind, status, search, offset, limit);

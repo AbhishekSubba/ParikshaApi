@@ -16,11 +16,13 @@ public sealed class AccountingServiceTests
     private readonly IRazorpayGateway _gateway = Substitute.For<IRazorpayGateway>();
     private readonly FakeClock _clock = new();
 
+    private FakeRazorpaySettings _razorpay = CrmTestData.PaymentSettings();
+
     private AccountingService Service(bool withTenant = true) => new(
         _fees,
         _payments,
         _gateway,
-        new FakeSecretProtector(),
+        _razorpay,
         CrmTestData.SignedIn(TestData.AdminId, withTenant ? TestData.TenantId : null, Roles.Accounts),
         _clock,
         new RefundRequestValidator());
@@ -356,7 +358,6 @@ public sealed class AccountingServiceTests
     public async Task An_online_payment_is_refunded_at_razorpay_first_and_then_in_the_books()
     {
         PaymentIs(CrmTestData.PaymentRow(status: PaymentStatuses.Paid, amount: 1180m, razorpayPaymentId: "pay_Nx1"));
-        _payments.GetSettingsAsync(TestData.TenantId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<PaymentSettingsRecord?>(CrmTestData.PaymentSettings()));
         _gateway.RefundAsync(Arg.Any<RazorpayCredentials>(), "pay_Nx1", 118000L, "Student left the city", Arg.Any<CancellationToken>())
             .Returns(Result<RazorpayRefund>.Success(new RazorpayRefund("rfnd_1")));
         _payments.RefundAsync(TestData.TenantId, CrmTestData.PaymentId, TestData.AdminId, "Student left the city", "rfnd_1", CancellationToken.None)
@@ -378,7 +379,6 @@ public sealed class AccountingServiceTests
     public async Task A_refund_with_no_reason_is_sent_to_razorpay_with_a_plain_one()
     {
         PaymentIs(CrmTestData.PaymentRow(status: PaymentStatuses.Paid, amount: 1180m, razorpayPaymentId: "pay_Nx1"));
-        _payments.GetSettingsAsync(TestData.TenantId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<PaymentSettingsRecord?>(CrmTestData.PaymentSettings()));
         _gateway.RefundAsync(Arg.Any<RazorpayCredentials>(), "pay_Nx1", 118000L, "Refund", Arg.Any<CancellationToken>())
             .Returns(Result<RazorpayRefund>.Success(new RazorpayRefund("rfnd_1")));
         _payments.RefundAsync(TestData.TenantId, CrmTestData.PaymentId, TestData.AdminId, null, "rfnd_1", CancellationToken.None)
@@ -393,7 +393,6 @@ public sealed class AccountingServiceTests
     public async Task When_razorpay_refuses_the_refund_the_books_are_left_alone()
     {
         PaymentIs(CrmTestData.PaymentRow(status: PaymentStatuses.Paid, razorpayPaymentId: "pay_Nx1"));
-        _payments.GetSettingsAsync(TestData.TenantId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<PaymentSettingsRecord?>(CrmTestData.PaymentSettings()));
         _gateway.RefundAsync(Arg.Any<RazorpayCredentials>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result<RazorpayRefund>.Failure(Errors.GatewayFailed("The payment has already been fully refunded.")));
 
@@ -409,8 +408,7 @@ public sealed class AccountingServiceTests
     public async Task An_online_refund_needs_the_keys_and_the_razorpay_payment(bool hasSettings)
     {
         PaymentIs(CrmTestData.PaymentRow(status: PaymentStatuses.Paid, razorpayPaymentId: hasSettings ? null : "pay_Nx1"));
-        _payments.GetSettingsAsync(TestData.TenantId, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<PaymentSettingsRecord?>(hasSettings ? CrmTestData.PaymentSettings() : null));
+        _razorpay = hasSettings ? CrmTestData.PaymentSettings() : new FakeRazorpaySettings();
 
         var result = await Service().RefundAsync(CrmTestData.PaymentId, new RefundRequest(), CancellationToken.None);
 

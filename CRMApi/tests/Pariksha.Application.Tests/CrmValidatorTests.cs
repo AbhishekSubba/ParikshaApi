@@ -381,32 +381,4 @@ public sealed class CrmValidatorTests
         Assert.True(Fails(validator, good with { RazorpayPaymentId = "" }, "RazorpayPaymentId"));
         Assert.True(Fails(validator, good with { RazorpaySignature = "" }, "RazorpaySignature"));
     }
-
-    // ---- Razorpay keys ----
-
-    [Theory]
-    [InlineData("rzp_test_AbCdEfGh123456", true)]
-    [InlineData("rzp_live_AbCdEfGh123456", true)]
-    [InlineData("rzp_prod_AbCdEfGh123456", false)]
-    [InlineData("AbCdEfGh123456", false)]
-    [InlineData("rzp_test_short", false)]
-    [InlineData("", false)]
-    public void The_key_id_has_the_shape_razorpay_gives(string keyId, bool valid)
-    {
-        var request = new UpdatePaymentSettingsRequest { KeyId = keyId };
-
-        Assert.Equal(valid, Passes(new UpdatePaymentSettingsRequestValidator(), request));
-    }
-
-    [Fact]
-    public void The_secrets_may_be_left_out_but_not_left_too_short()
-    {
-        var validator = new UpdatePaymentSettingsRequestValidator();
-        var good = new UpdatePaymentSettingsRequest { KeyId = "rzp_test_AbCdEfGh123456" };
-
-        Assert.True(Passes(validator, good));
-        Assert.True(Passes(validator, good with { KeySecret = "s3cr3t-key-value", WebhookSecret = "whsec-1234567890" }));
-        Assert.True(Fails(validator, good with { KeySecret = "short" }, "KeySecret"));
-        Assert.True(Fails(validator, good with { WebhookSecret = "short" }, "WebhookSecret"));
-    }
 }

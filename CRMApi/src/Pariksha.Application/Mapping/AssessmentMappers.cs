@@ -306,7 +306,8 @@ public static class AssessmentMappers
         coupon.MaxUses,
         coupon.Active,
         coupon.StartsAt,
-        coupon.EndsAt);
+        coupon.EndsAt,
+        coupon.ExamPlanId);
 
     /// <summary>A series with no tests yet has no languages of its own, so it shows the ones its exam is held in.</summary>
     private static IReadOnlyList<string> LanguagesOf(SeriesRecord series) =>

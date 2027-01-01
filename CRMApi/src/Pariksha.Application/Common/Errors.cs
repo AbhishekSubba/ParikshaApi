@@ -337,7 +337,7 @@ public static class Errors
         new("RECEIPT_NOT_FOUND", "We could not find this receipt.", ErrorType.NotFound);
 
     public static Error PaymentsNotEnabled { get; } =
-        new("PAYMENTS_NOT_ENABLED", "This institute has not turned on online payments yet. Please pay at the institute.", ErrorType.Conflict);
+        new("PAYMENTS_NOT_ENABLED", "Online payment is not available right now. Please contact us.", ErrorType.Conflict);
 
     public static Error PaymentSignatureInvalid { get; } =
         new("PAYMENT_SIGNATURE_INVALID", "We could not confirm this payment with Razorpay. If money was taken from your account, it will be matched automatically.", ErrorType.BadRequest);
@@ -352,7 +352,7 @@ public static class Errors
         new("PAYMENT_GATEWAY_ERROR", message, ErrorType.BadGateway);
 
     public static Error RazorpayKeysInvalid { get; } =
-        new("RAZORPAY_KEYS_INVALID", "Razorpay did not accept these keys. Check the key id and the secret.", ErrorType.Validation,
+        new("RAZORPAY_KEYS_INVALID", "Online payment is not set up correctly on our side. No money was taken. Please contact us.", ErrorType.Validation,
             new Dictionary<string, string[]> { ["keySecret"] = ["Razorpay did not accept these keys."] });
 
     public static Error WebhookSignatureInvalid { get; } =

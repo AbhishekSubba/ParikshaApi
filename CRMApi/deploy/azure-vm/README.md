@@ -568,12 +568,16 @@ read -rs -p "pariksha_app password (from part 9): " APPPW; echo
 az keyvault secret set --vault-name $KV --name database-connection-string -o none \
   --value "Host=$DB_IP;Port=5432;Database=pariksha;Username=pariksha_app;Password=$APPPW;SSL Mode=Require;Trust Server Certificate=true;Maximum Pool Size=50"
 az keyvault secret set --vault-name $KV --name jwt-signing-key -o none --value "$(openssl rand -base64 48)"
-az keyvault secret set --vault-name $KV --name payments-key-1 -o none --value "$(openssl rand -base64 32)"
+read -rs -p "Razorpay key secret: " RZPSECRET; echo
+az keyvault secret set --vault-name $KV --name razorpay-key-secret -o none --value "$RZPSECRET"
+read -rs -p "Razorpay webhook secret: " RZPHOOK; echo
+az keyvault secret set --vault-name $KV --name razorpay-webhook-secret -o none --value "$RZPHOOK"
+unset RZPSECRET RZPHOOK
 az keyvault secret set --vault-name $KV --name whatsapp-webhook-secret -o none --value "$(openssl rand -hex 32)"
 unset APPPW
 ```
 
-**Keep a copy of `payments-key-1`** in your password manager: `az keyvault secret show --vault-name $KV --name payments-key-1 --query value -o tsv`. It encrypts the Razorpay secrets that institutes save. If it is lost, those secrets can never be read again and every institute must enter them again.
+The Razorpay secrets come from Razorpay's dashboard: the key secret (API Keys) and the webhook secret (Webhooks).
 
 `Maximum Pool Size=50` caps how many database connections one API instance may hold, so that the database's 200 connections are never used up.
 
@@ -589,8 +593,9 @@ az webapp config appsettings set --resource-group $RG --name $API -o none --sett
   ASPNETCORE_FORWARDEDHEADERS_ENABLED=true \
   Database__ConnectionString="@Microsoft.KeyVault(SecretUri=$KVURI/database-connection-string/)" \
   Jwt__SigningKey="@Microsoft.KeyVault(SecretUri=$KVURI/jwt-signing-key/)" \
-  Payments__Keys__1="@Microsoft.KeyVault(SecretUri=$KVURI/payments-key-1/)" \
-  Payments__CurrentKeyVersion=1 \
+  Payments__Razorpay__KeyId="<rzp_live_... from Razorpay's dashboard>" \
+  Payments__Razorpay__KeySecret="@Microsoft.KeyVault(SecretUri=$KVURI/razorpay-key-secret/)" \
+  Payments__Razorpay__WebhookSecret="@Microsoft.KeyVault(SecretUri=$KVURI/razorpay-webhook-secret/)" \
   Payments__PublicApiUrl="https://$API.azurewebsites.net" \
   WhatsApp__WebhookSecret="@Microsoft.KeyVault(SecretUri=$KVURI/whatsapp-webhook-secret/)" \
   Cors__AllowedOrigins__0="https://$UI.azurewebsites.net" \
@@ -605,7 +610,7 @@ What the less obvious ones do:
 
 - `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` makes the API see each visitor's real address and `https`, not the address of Azure's front door. The rate limiter and the audit log need that.
 - `Cors__AllowedOrigins__0` is the only address allowed to call the API from a browser. It must equal the address in the browser's bar exactly: `https`, no slash at the end. Change it when you add a domain (part 15).
-- `Payments__PublicApiUrl` is the first part of the webhook address shown to each institute admin for Razorpay.
+- `Payments__PublicApiUrl` is the first part of the webhook address for Razorpay.
 - Add `Google__ClientId` here once you have the OAuth client id from the Google Cloud console.
 - `Seed__DemoData=false` and `Auth__EnableDevLogin=false` keep demo data and the developer login out of production.
 
@@ -763,13 +768,13 @@ Google sign-in and real users both want addresses like `app.yourdomain.in` and `
 - [ ] The Google sign-in button, in the React app. Without it nobody can sign in.
 - [ ] A Google OAuth client for your real domain, and `Google__ClientId` set on the API.
 - [ ] The sign-in limit and the sign-out on "too many requests" (part 1, point 3), fixed, and a load test with as many students as you expect.
-- [ ] Razorpay: each institute's admin enters its own keys on the payment settings screen. The live webhook address is `Payments__PublicApiUrl` plus the path that screen shows.
+- [ ] Razorpay: the live key id, key secret and webhook secret are set (`Payments__Razorpay__...`). `GET /api/v1/crm/payment-settings`, signed in as an Admin, shows the webhook address.
 - [ ] `Seed__DemoData` and `Auth__EnableDevLogin` are `false` (part 12 does it). Never set `ASPNETCORE_ENVIRONMENT` to Development here.
-- [ ] The restore drill (10.4) done once, with the encryption passphrase and `payments-key-1` saved outside Azure.
+- [ ] The restore drill (10.4) done once, with the encryption passphrase saved outside Azure.
 - [ ] A reboot test: restart the VM (`sudo reboot`) and check that the disk is mounted and `pg_lsclusters` says `online` again.
 - [ ] The budget alert and your GSTIN (part 2).
 - [ ] The SSH rule allows only your own address, and the VM has no password login (it was made with a key only).
-- [ ] A written note of where each secret lives: the two database passwords, the backup passphrase, the storage key, `payments-key-1`.
+- [ ] A written note of where each secret lives: the two database passwords, the backup passphrase, the storage key, the two Razorpay secrets.
 - [ ] QuestPDF licence check for your kind of use (it makes the PDF receipts).
 
 ## 17. Running it

@@ -16,7 +16,7 @@ Never open `.env*`, key, certificate or user-secrets files, and never repeat a s
 
 1. **Access.** Every controller action has `[Authorize]` or a justified `[AllowAnonymous]`: there is no fallback policy. The role or permission fits the action. Ids from the caller are checked for ownership, such as a student's own receipt or attempt.
 2. **Sign-in.** Google tokens are verified. Refresh tokens are stored only as a hash and rotated. The development login exists only in Development with `Auth:EnableDevLogin`.
-3. **Payments.** Signatures are checked over the exact body (`RazorpaySignatures`) before the content is trusted. The amount comes from the server. A payment is applied once. Razorpay keys are encrypted (`ISecretProtector`), never returned and never logged.
+3. **Payments.** Signatures are checked over the exact body (`RazorpaySignatures`) before the content is trusted. The amount comes from the server. A payment is applied once. Razorpay keys come from configuration (`IRazorpaySettings`), never from the database, and are never returned or logged.
 4. **WhatsApp webhook.** The signature is checked first (`WhatsAppSignatures`), and an empty secret refuses every call.
 5. **Answer key.** Correct options and solutions reach a student only when the test's results policy allows it.
 6. **Input.** Rich text passes `IRichTextSanitizer` before it is stored. Look closely at `RichText.tsx` and `richText.ts`, which insert HTML into the page. Uploads keep their size limits. Spreadsheet cells that start a formula are made safe.

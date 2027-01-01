@@ -22,4 +22,10 @@ public sealed class ExamPlansController : ApiControllerBase
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken) =>
         Respond(await _plans.ListPublicAsync(cancellationToken));
+
+    /// <summary>The price of a plan on sale with a coupon. Open to visitors like the prices, and limited so codes cannot be guessed.</summary>
+    [HttpGet("{id:guid}/quote")]
+    [EnableRateLimiting(RateLimitPolicies.Coupon)]
+    public async Task<IActionResult> Quote(Guid id, [FromQuery] string? coupon, CancellationToken cancellationToken) =>
+        Respond(await _plans.QuoteAsync(id, coupon, cancellationToken));
 }

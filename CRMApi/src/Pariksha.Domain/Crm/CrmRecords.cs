@@ -287,6 +287,7 @@ public sealed class PaymentHistoryRecord
     public string? SeriesSlug { get; init; }
     public Guid? ReceiptId { get; init; }
     public string? ReceiptNumber { get; init; }
+    public Guid? ExamPlanId { get; init; }
 }
 
 /// <summary>A receipt, tax invoice or credit note with everything printed on it. From fn_receipts_get.</summary>
@@ -355,16 +356,4 @@ public sealed class GstSummaryRecord
     public decimal Sgst { get; init; }
     public decimal Igst { get; init; }
     public decimal Total { get; init; }
-}
-
-/// <summary>The institute's Razorpay keys as stored: the secrets are encrypted. From fn_payment_settings_get.</summary>
-public sealed class PaymentSettingsRecord
-{
-    public string RazorpayKeyId { get; init; } = string.Empty;
-    public byte[] RazorpayKeySecretEnc { get; init; } = [];
-    public byte[] RazorpayWebhookSecretEnc { get; init; } = [];
-    public int KeyVersion { get; init; }
-    public bool IsLive { get; init; }
-    public bool Enabled { get; init; }
-    public DateTimeOffset UpdatedAt { get; init; }
 }

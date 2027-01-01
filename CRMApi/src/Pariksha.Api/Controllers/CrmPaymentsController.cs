@@ -56,10 +56,4 @@ public sealed class CrmPaymentsController : ApiControllerBase
     [Authorize(Roles = Roles.AdminList)]
     public async Task<IActionResult> GetSettings(CancellationToken cancellationToken) =>
         Respond(await _settings.GetAsync(cancellationToken));
-
-    /// <summary>Saves the institute's own Razorpay keys. Razorpay is asked to accept them first.</summary>
-    [HttpPut("payment-settings")]
-    [Authorize(Roles = Roles.AdminList)]
-    public async Task<IActionResult> UpdateSettings([FromBody] UpdatePaymentSettingsRequest request, CancellationToken cancellationToken) =>
-        Respond(await _settings.UpdateAsync(request, cancellationToken));
 }

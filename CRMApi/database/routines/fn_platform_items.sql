@@ -44,8 +44,9 @@ begin
         from leads l
         where p_kind = 'leads'
         union all
-        select c.id, c.code, coalesce(s.name, ''), case when c.active then 'active' else 'off' end, c.created_at, c.deleted_at
+        select c.id, c.code, coalesce(s.name, ep.name, ''), case when c.active then 'active' else 'off' end, c.created_at, c.deleted_at
         from series_coupons c left join test_series s on s.id = c.series_id
+             left join exam_plans ep on ep.id = c.exam_plan_id
         where p_kind = 'coupons'
     )
     select e.id, e.title, e.detail, e.tag, e.created_at, e.deleted_at, count(*) over ()

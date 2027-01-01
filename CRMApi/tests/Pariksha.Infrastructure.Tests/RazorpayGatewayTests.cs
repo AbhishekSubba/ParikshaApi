@@ -242,30 +242,4 @@ public sealed class RazorpayGatewayTests
 
         Assert.Contains("dashboard", result.Error.Message);
     }
-
-    // ---- Checking keys ----
-
-    [Fact]
-    public async Task Good_keys_pass_the_check_with_a_cheap_read()
-    {
-        var stub = StubRazorpay.Answering(HttpStatusCode.OK, """{"entity":"collection","count":0,"items":[]}""");
-
-        var result = await Gateway(stub).CheckCredentialsAsync(Keys, CancellationToken.None);
-
-        Assert.True(result.IsSuccess);
-        var (request, _) = Assert.Single(stub.Calls);
-        Assert.Equal(HttpMethod.Get, request.Method);
-        Assert.Equal("https://api.razorpay.com/v1/orders?count=1", request.RequestUri!.ToString());
-    }
-
-    [Fact]
-    public async Task Wrong_keys_fail_the_check_with_the_invalid_keys_error()
-    {
-        var stub = StubRazorpay.Answering(HttpStatusCode.Unauthorized, """{"error":{"description":"Authentication failed"}}""");
-
-        var result = await Gateway(stub).CheckCredentialsAsync(Keys, CancellationToken.None);
-
-        Assert.Equal("RAZORPAY_KEYS_INVALID", result.Error.Code);
-        Assert.Contains("keySecret", result.Error.Details!.Keys);
-    }
 }

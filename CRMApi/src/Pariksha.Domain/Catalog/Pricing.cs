@@ -7,7 +7,7 @@ public enum CouponProblem
 {
     None,
     NotFound,
-    WrongSeries,
+    WrongItem,
     Inactive,
     NotStarted,
     Expired,
@@ -23,7 +23,8 @@ public sealed record CouponTerms(
     int? MaxUses,
     bool Active,
     DateTimeOffset StartsAt,
-    DateTimeOffset? EndsAt);
+    DateTimeOffset? EndsAt,
+    Guid? ExamPlanId = null);
 
 /// <summary>The price a student pays. All three are in rupees, GST included, with at most two decimals.</summary>
 public sealed record PriceQuote(decimal Price, decimal Discount, decimal Payable);
@@ -33,16 +34,23 @@ public static partial class Pricing
     /// <summary>The cheapest a series can be after a coupon. A coupon never makes a series free.</summary>
     public const decimal MinimumPayable = 1m;
 
-    public static CouponProblem Check(CouponTerms? coupon, Guid seriesId, DateTimeOffset now)
+    public static CouponProblem Check(CouponTerms? coupon, Guid seriesId, DateTimeOffset now) =>
+        Check(coupon, coupon is { ExamPlanId: null } && (coupon.SeriesId is null || coupon.SeriesId == seriesId), now);
+
+    /// <summary>A yearly plan takes only its own coupons: one for any series does not count.</summary>
+    public static CouponProblem CheckForPlan(CouponTerms? coupon, Guid planId, DateTimeOffset now) =>
+        Check(coupon, coupon?.ExamPlanId == planId, now);
+
+    private static CouponProblem Check(CouponTerms? coupon, bool fits, DateTimeOffset now)
     {
         if (coupon is null)
         {
             return CouponProblem.NotFound;
         }
 
-        if (coupon.SeriesId is { } only && only != seriesId)
+        if (!fits)
         {
-            return CouponProblem.WrongSeries;
+            return CouponProblem.WrongItem;
         }
 
         if (!coupon.Active)

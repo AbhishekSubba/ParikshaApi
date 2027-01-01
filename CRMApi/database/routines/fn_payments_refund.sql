@@ -1,5 +1,6 @@
 -- Gives a whole payment back. Marks it refunded and issues a credit note that takes back the receipt. Also:
 --   a series payment: the series the payment gave is taken away (the subscription it created is revoked) and the coupon use is counted back;
+--   an exam plan payment: the plan it gave is taken away, and the coupon use is counted back;
 --   a fee payment: what it paid on each instalment is taken off again.
 -- Safe to call twice (Razorpay may tell us too): the second call finds it refunded and says so. Returns one row:
 --   ok | not_found | not_paid (it was never paid) | already_refunded
@@ -55,10 +56,8 @@ begin
         update series_subscriptions s
         set status = 'revoked'
         where s.payment_id = p_payment_id and s.status = 'active';
-
-        if v_pay.coupon_id is not null then
-            update series_coupons c set used_count = greatest(c.used_count - 1, 0) where c.id = v_pay.coupon_id;
-        end if;
+    elsif v_pay.kind = 'plan' then
+        perform fn_student_plans_revoke(p_actor_id, sp.id) from student_plans sp where sp.payment_id = p_payment_id;
     else
         for v_alloc in
             select a.instalment_id, a.amount from payment_allocations a where a.payment_id = p_payment_id
@@ -68,6 +67,10 @@ begin
                 paid_on = case when i.paid_amount - v_alloc.amount < i.amount then null else i.paid_on end
             where i.id = v_alloc.instalment_id;
         end loop;
+    end if;
+
+    if v_pay.coupon_id is not null then
+        update series_coupons c set used_count = greatest(c.used_count - 1, 0) where c.id = v_pay.coupon_id;
     end if;
 
     select * into v_t from platform_profile;
