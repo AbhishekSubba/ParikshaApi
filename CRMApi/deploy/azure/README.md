@@ -329,3 +329,16 @@ az postgres flexible-server start --resource-group $RG --name $PG   # Azure star
 | Browser console: CORS error | `Cors__AllowedOrigins__0` is not exactly the address in the browser bar. Settings change restarts the app. |
 | Key Vault reference shows a red cross | Wait a few minutes after step 7, check the secret name, and that the app's identity has **Key Vault Secrets User**. |
 | `az postgres ... create` says the location is not available | Try another `LOC` (step 1). |
+
+## Search engines: settings of the UI web app
+
+The UI container is a Node server (no longer nginx) that renders the public pages for search engines. Set these app settings on the UI web app:
+
+| Setting | Value |
+|---|---|
+| `SITE_URL` | The public address, for example `https://www.your-domain.in`. Without it there are no canonical links and no sitemap. |
+| `API_BASE_URL` | The API address, ending in `/api/v1`. Left out, the address the app was built with is used. |
+| `GOOGLE_SITE_VERIFICATION` | The code from Search Console's "HTML tag" check. Not needed if you verify the domain by DNS. |
+| `WEBSITES_PORT` | `8080` |
+
+The server asks the API for the public series at most once a minute, all from one address. After the first deployment open `/robots.txt`, `/sitemap.xml` and a wrong address (it must answer 404).
