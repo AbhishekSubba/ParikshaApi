@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Pariksha.Domain.Catalog;
 
 namespace Pariksha.Application.Dtos;
@@ -30,6 +31,19 @@ public sealed record ExamPlanDto
     public decimal? Saving { get; init; }
 }
 
+/// <summary>The price a student would pay for a plan, with a coupon if one was given.</summary>
+public sealed record ExamPlanQuoteDto
+{
+    public Guid PlanId { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public decimal Price { get; init; }
+    public decimal Discount { get; init; }
+    public decimal Payable { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CouponCode { get; init; }
+}
+
 public sealed record AdminExamPlanDto
 {
     public Guid Id { get; init; }
@@ -40,6 +54,7 @@ public sealed record AdminExamPlanDto
     public bool OnSale { get; init; }
     public int TimesGiven { get; init; }
     public IReadOnlyList<ExamPlanItem> Items { get; init; } = [];
+    public IReadOnlyList<CouponDto> Coupons { get; init; } = [];
 }
 
 public sealed record AdminExamPlanListDto

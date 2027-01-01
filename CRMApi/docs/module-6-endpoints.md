@@ -23,6 +23,7 @@ The policy names are `view-students`, `view-leads`, `edit-leads`, `collect-fees`
 - **Fee status.** `paid-in-full`, `overdue` (an instalment is past its due date), `due-soon` (due in the next 7 days) or `on-track`.
 - **Money received at the desk** goes to the oldest open instalment first and a receipt is issued. A part payment leaves the instalment open. Writing down more than the balance is refused.
 - **Online payments.** The student asks for a checkout (`POST /me/checkout`), the app opens Razorpay's window with the values returned, and when the student pays, the app calls `POST /me/checkout/verify` with the three values Razorpay's window hands back. The server checks the signature with the institute's secret before giving anything. If the student closes the browser after paying, Razorpay's **webhook** gives the same result a little later. Both paths are safe to repeat: a payment is applied once.
+- **Yearly plans bought online.** `GET /exam-plans/{id}/quote?coupon=` gives the price (`planId`, `name`, `price`, `discount`, `payable`, `couponCode?`). The student gets the plan on payment; buying it again starts when the current one ends. A refund takes the plan away. An Admin adds a coupon with `POST /admin/exam-plans/{id}/coupons`; it works on that plan only.
 - **Series bought online.** The student gets the series on payment, at the price (and coupon) the server worked out when the checkout was opened. The client never sends a price.
 - **Course fee paid online.** The amount goes to the instalments in order, like a desk payment. `amount` is optional (the next instalment's open amount is used), has at most two decimals, and cannot be more than what is still due.
 - **GST.** The institute's GSTIN, address, state and SAC code are on its profile (Module 1). A GST-registered institute issues a **tax invoice**; the tax is taken out of the total (prices include GST) and split into CGST + SGST when the student's state is the institute's state, otherwise IGST. An institute without a GSTIN issues a plain **receipt**. A refund issues a **credit note** with its own number. Numbers run in a sequence per institute, per financial year (April to March) and per document type, for example `R/2627/000042` (receipt), `INV/2627/000042` (tax invoice) and `CN/2627/000003` (credit note); `2627` is April 2026 to March 2027, and the count starts again at 1 each year.
@@ -255,7 +256,7 @@ An instalment's `status` is `paid`, `overdue`, `due-soon` or `upcoming`. A payme
 
 | Method and route | Body | Answer |
 |---|---|---|
-| `POST /me/checkout` | `{ kind: "series", seriesSlug, couponCode? }` or `{ kind: "fee", amount? }` | `200` Checkout |
+| `POST /me/checkout` | `{ kind: "series", seriesSlug, couponCode? }`, `{ kind: "plan", planId, couponCode? }` or `{ kind: "fee", amount? }` | `200` Checkout |
 | `POST /me/checkout/verify` | `{ paymentId, razorpayOrderId, razorpayPaymentId, razorpaySignature }` | `200` PaymentResult |
 | `POST /me/checkout/failed` | `{ paymentId, reason? }` | `204` |
 | `GET /me/payments` | | `200` Payment[] (newest first) |

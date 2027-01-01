@@ -117,6 +117,13 @@ public sealed class SeriesRepository : ISeriesRepository
             new { tenantId, seriesIds = seriesIds.ToArray() },
             cancellationToken);
 
+    public Task<IReadOnlyList<CouponRecord>> ListPlanCouponsAsync(Guid tenantId, IReadOnlyCollection<Guid> examPlanIds, CancellationToken cancellationToken) =>
+        _db.QueryAsync<CouponRecord>(
+            DbScope.ForTenant(tenantId),
+            "fn_coupons_list",
+            new { tenantId, seriesIds = Array.Empty<Guid>(), examPlanIds = examPlanIds.ToArray() },
+            cancellationToken);
+
     public Task<CouponRecord?> FindCouponAsync(Guid tenantId, string code, CancellationToken cancellationToken) =>
         _db.QueryFirstOrDefaultAsync<CouponRecord>(
             DbScope.ForTenant(tenantId),
@@ -142,6 +149,7 @@ public sealed class SeriesRepository : ISeriesRepository
                     value = coupon.Value,
                     endsAt = coupon.EndsAt,
                     maxUses = coupon.MaxUses,
+                    examPlanId = coupon.ExamPlanId,
                 },
                 cancellationToken);
 

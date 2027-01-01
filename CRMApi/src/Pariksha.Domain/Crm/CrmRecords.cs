@@ -287,6 +287,7 @@ public sealed class PaymentHistoryRecord
     public string? SeriesSlug { get; init; }
     public Guid? ReceiptId { get; init; }
     public string? ReceiptNumber { get; init; }
+    public Guid? ExamPlanId { get; init; }
 }
 
 /// <summary>A receipt, tax invoice or credit note with everything printed on it. From fn_receipts_get.</summary>

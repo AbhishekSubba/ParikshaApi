@@ -12,11 +12,12 @@ public sealed record NewOnlinePayment(
     decimal ListPrice,
     decimal Discount,
     decimal Amount,
-    string OrderId);
+    string OrderId,
+    Guid? ExamPlanId = null);
 
 public interface IPaymentRepository
 {
-    /// <summary>ok, series_not_found, plan_not_found or exceeds_balance.</summary>
+    /// <summary>ok, series_not_found, exam_plan_not_found, plan_not_found or exceeds_balance.</summary>
     Task<string> CreateAsync(Guid tenantId, NewOnlinePayment payment, CancellationToken cancellationToken);
 
     /// <summary>Found by its id, its Razorpay order or its Razorpay payment. Null when none matches.</summary>

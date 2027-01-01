@@ -21,7 +21,7 @@ public sealed class MePaymentsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Opens a Razorpay order for a test series or for the course fee. The answer has what Razorpay's checkout window needs; the
+    /// Opens a Razorpay order for a test series, a yearly exam plan or the course fee. The answer has what Razorpay's checkout window needs; the
     /// student's browser opens it with those values. The money goes to the institute's own Razorpay account.
     /// </summary>
     [HttpPost("checkout")]

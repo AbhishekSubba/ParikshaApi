@@ -28,6 +28,7 @@ public sealed class PaymentRepository : IPaymentRepository
                 discount = payment.Discount,
                 amount = payment.Amount,
                 orderId = payment.OrderId,
+                examPlanId = payment.ExamPlanId,
             },
             cancellationToken);
 

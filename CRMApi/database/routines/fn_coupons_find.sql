@@ -12,14 +12,15 @@ returns table (
     max_uses integer,
     active boolean,
     starts_at timestamptz,
-    ends_at timestamptz)
+    ends_at timestamptz,
+    exam_plan_id uuid)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select c.id, c.series_id, c.code, c.kind, c.value, c.used_count, c.max_uses, c.active, c.starts_at, c.ends_at
+    select c.id, c.series_id, c.code, c.kind, c.value, c.used_count, c.max_uses, c.active, c.starts_at, c.ends_at, c.exam_plan_id
     from series_coupons c
     where c.deleted_at is null
       and c.code = upper(btrim(p_code));

@@ -256,11 +256,15 @@ public sealed class CheckoutRequestValidator : AbstractValidator<CheckoutRequest
     public CheckoutRequestValidator()
     {
         RuleFor(request => request.Kind)
-            .Must(kind => kind is PaymentKinds.Series or PaymentKinds.Fee).WithMessage("Choose what you are paying for.");
+            .Must(kind => kind is PaymentKinds.Series or PaymentKinds.Fee or PaymentKinds.Plan).WithMessage("Choose what you are paying for.");
 
         RuleFor(request => request.SeriesSlug)
             .Must(slug => CrmCheck.Length(slug) > 0).When(request => request.Kind == PaymentKinds.Series)
             .WithMessage("Choose the test series.");
+
+        RuleFor(request => request.PlanId)
+            .Must(id => id is { } value && value != Guid.Empty).When(request => request.Kind == PaymentKinds.Plan)
+            .WithMessage("Choose the yearly plan.");
 
         RuleFor(request => request.CouponCode)
             .Must(code => CrmCheck.Length(code) <= 20).WithMessage("This code is not valid.");

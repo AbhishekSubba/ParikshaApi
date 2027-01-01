@@ -80,6 +80,10 @@ public sealed class CouponRecord
 {
     public Guid Id { get; init; }
     public Guid? SeriesId { get; init; }
+
+    /// <summary>Set when the coupon is for a yearly exam plan.</summary>
+    public Guid? ExamPlanId { get; init; }
+
     public string Code { get; init; } = string.Empty;
     public string Kind { get; init; } = string.Empty;
     public decimal Value { get; init; }

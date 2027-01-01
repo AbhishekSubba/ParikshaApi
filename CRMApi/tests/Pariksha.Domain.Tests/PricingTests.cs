@@ -19,6 +19,19 @@ public class PricingTests
         new(seriesId, kind, value, used, max, active, starts ?? Now.AddDays(-1), ends);
 
     [Fact]
+    public void A_coupon_for_a_yearly_plan_works_on_that_plan_only()
+    {
+        var plan = Guid.NewGuid();
+        var coupon = Coupon() with { SeriesId = null, ExamPlanId = plan };
+
+        Assert.Equal(CouponProblem.None, Pricing.CheckForPlan(coupon, plan, Now));
+        Assert.Equal(CouponProblem.WrongItem, Pricing.CheckForPlan(coupon, Guid.NewGuid(), Now));
+        Assert.Equal(CouponProblem.WrongItem, Pricing.Check(coupon, Series, Now));
+        Assert.Equal(CouponProblem.WrongItem, Pricing.CheckForPlan(Coupon() with { SeriesId = null }, plan, Now));
+        Assert.Equal(CouponProblem.NotFound, Pricing.CheckForPlan(null, plan, Now));
+    }
+
+    [Fact]
     public void Without_a_coupon_the_student_pays_the_price()
     {
         Assert.Equal(new PriceQuote(2999, 0, 2999), Pricing.Quote(2999, null));
@@ -81,7 +94,7 @@ public class PricingTests
     public void Each_way_a_coupon_fails_has_its_own_problem()
     {
         Assert.Equal(CouponProblem.NotFound, Pricing.Check(null, Series, Now));
-        Assert.Equal(CouponProblem.WrongSeries, Pricing.Check(Coupon(seriesId: Guid.NewGuid()), Series, Now));
+        Assert.Equal(CouponProblem.WrongItem, Pricing.Check(Coupon(seriesId: Guid.NewGuid()), Series, Now));
         Assert.Equal(CouponProblem.Inactive, Pricing.Check(Coupon(active: false), Series, Now));
         Assert.Equal(CouponProblem.NotStarted, Pricing.Check(Coupon(starts: Now.AddHours(1)), Series, Now));
         Assert.Equal(CouponProblem.Expired, Pricing.Check(Coupon(ends: Now.AddSeconds(-1)), Series, Now));

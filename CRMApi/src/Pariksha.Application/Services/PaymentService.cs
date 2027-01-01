@@ -19,6 +19,7 @@ public sealed class PaymentService : IPaymentService
     private readonly IFeeRepository _fees;
     private readonly ISeriesRepository _seriesRepository;
     private readonly ISeriesService _seriesService;
+    private readonly IExamPlanService _examPlans;
     private readonly ITenantRepository _tenants;
     private readonly IAccountRepository _accounts;
     private readonly IRazorpayGateway _gateway;
@@ -33,6 +34,7 @@ public sealed class PaymentService : IPaymentService
         IFeeRepository fees,
         ISeriesRepository seriesRepository,
         ISeriesService seriesService,
+        IExamPlanService examPlans,
         ITenantRepository tenants,
         IAccountRepository accounts,
         IRazorpayGateway gateway,
@@ -46,6 +48,7 @@ public sealed class PaymentService : IPaymentService
         _fees = fees;
         _seriesRepository = seriesRepository;
         _seriesService = seriesService;
+        _examPlans = examPlans;
         _tenants = tenants;
         _accounts = accounts;
         _gateway = gateway;
@@ -85,9 +88,12 @@ public sealed class PaymentService : IPaymentService
 
         var credentials = new RazorpayCredentials(settings.RazorpayKeyId, _secrets.Unprotect(settings.RazorpayKeySecretEnc, settings.KeyVersion));
 
-        var what = request.Kind == PaymentKinds.Series
-            ? await PriceSeriesAsync(tenantId, request, cancellationToken)
-            : await PriceFeeAsync(tenantId, studentId, request, cancellationToken);
+        var what = request.Kind switch
+        {
+            PaymentKinds.Series => await PriceSeriesAsync(tenantId, request, cancellationToken),
+            PaymentKinds.Plan => await PricePlanAsync(tenantId, request, cancellationToken),
+            _ => await PriceFeeAsync(tenantId, studentId, request, cancellationToken),
+        };
         if (what.IsFailure)
         {
             return what.Error;
@@ -97,7 +103,7 @@ public sealed class PaymentService : IPaymentService
         if (item.Amount < 1m)
         {
             return Errors.ValidationField(
-                request.Kind == PaymentKinds.Series ? "couponCode" : "amount",
+                request.Kind == PaymentKinds.Fee ? "amount" : "couponCode",
                 "Razorpay needs at least ₹1 to take. Ask the institute to add this for you.");
         }
 
@@ -118,7 +124,7 @@ public sealed class PaymentService : IPaymentService
 
         var created = await _payments.CreateAsync(
             tenantId,
-            new NewOnlinePayment(paymentId, studentId, request.Kind, item.SeriesId, item.CouponId, item.ListPrice, item.Discount, item.Amount, order.Value.Id),
+            new NewOnlinePayment(paymentId, studentId, request.Kind, item.SeriesId, item.CouponId, item.ListPrice, item.Discount, item.Amount, order.Value.Id, item.ExamPlanId),
             cancellationToken);
 
         switch (created)
@@ -127,6 +133,8 @@ public sealed class PaymentService : IPaymentService
                 break;
             case "series_not_found":
                 return Errors.SeriesNotFound;
+            case "exam_plan_not_found":
+                return Errors.ExamPlanNotFound;
             case "plan_not_found":
                 return Errors.FeePlanNotFound;
             case "exceeds_balance":
@@ -346,7 +354,7 @@ public sealed class PaymentService : IPaymentService
 
     // ------------------------------------------------------------------ Pricing
 
-    private sealed record Priced(Guid? SeriesId, Guid? CouponId, decimal ListPrice, decimal Discount, decimal Amount, string Description);
+    private sealed record Priced(Guid? SeriesId, Guid? CouponId, decimal ListPrice, decimal Discount, decimal Amount, string Description, Guid? ExamPlanId = null);
 
     private async Task<Result<Priced>> PriceSeriesAsync(Guid tenantId, CheckoutRequest request, CancellationToken cancellationToken)
     {
@@ -377,6 +385,19 @@ public sealed class PaymentService : IPaymentService
 
         var value = quote.Value;
         return new Priced(series.Id, couponId, value.Price, value.Discount, value.Payable, series.Name);
+    }
+
+    private async Task<Result<Priced>> PricePlanAsync(Guid tenantId, CheckoutRequest request, CancellationToken cancellationToken)
+    {
+        var quote = await _examPlans.QuoteAsync(request.PlanId!.Value, request.CouponCode, cancellationToken);
+        if (quote.IsFailure)
+        {
+            return quote.Error;
+        }
+
+        var value = quote.Value;
+        var couponId = value.CouponCode is null ? null : (await _seriesRepository.FindCouponAsync(tenantId, value.CouponCode, cancellationToken))?.Id;
+        return new Priced(null, couponId, value.Price, value.Discount, value.Payable, value.Name, value.PlanId);
     }
 
     private async Task<Result<Priced>> PriceFeeAsync(Guid tenantId, Guid studentId, CheckoutRequest request, CancellationToken cancellationToken)

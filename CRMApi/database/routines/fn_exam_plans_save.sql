@@ -1,6 +1,6 @@
 -- Makes a plan (p_is_new) or changes one, and logs it. p_items is a JSON list of {examCode | seriesId, freeTests}. Returns:
 --   ok | not_found | duplicate_name | unknown_item (no such exam, or not a test series that is sold)
---   | locked (a student already got this plan, so what it holds stays; make a new plan instead)
+--   | locked (a student already got this plan, or is paying for it now, so what it holds stays; make a new plan instead)
 select app_drop_routine('fn_exam_plans_save');
 
 create function fn_exam_plans_save(
@@ -47,7 +47,9 @@ begin
         return 'unknown_item';
     end if;
 
-    if not p_is_new and exists (select 1 from student_plans sp where sp.plan_id = p_id) then
+    if not p_is_new and (exists (select 1 from student_plans sp where sp.plan_id = p_id)
+                         or exists (select 1 from payments pay
+                                    where pay.exam_plan_id = p_id and pay.status = 'created' and pay.created_at > now() - interval '30 minutes')) then
         select string_agg(coalesce(i.exam_id::text, i.series_id::text), ',' order by coalesce(i.exam_id::text, i.series_id::text))
         into v_held_before
         from exam_plan_items i where i.plan_id = p_id;

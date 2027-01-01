@@ -283,6 +283,7 @@ public static class CrmMappers
         PaidAt = payment.OccurredOn,
         Note = payment.Status == PaymentStatuses.Abandoned ? "The payment was not completed." : payment.Note,
         SeriesSlug = payment.SeriesSlug,
+        ExamPlanId = payment.ExamPlanId,
         ReceiptId = payment.ReceiptId,
         ReceiptNumber = payment.ReceiptNumber,
     };

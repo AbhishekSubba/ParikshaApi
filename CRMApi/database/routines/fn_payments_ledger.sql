@@ -1,5 +1,5 @@
 -- Every payment that came in (paid or refunded) between two days, with its receipt, for the accounts team and the CSV.
---   p_kind    series | fee, or null
+--   p_kind    series | fee | plan, or null
 --   p_status  paid | refunded, or null
 --   p_search  part of the student's name or of a receipt number
 --   p_limit   null returns every row

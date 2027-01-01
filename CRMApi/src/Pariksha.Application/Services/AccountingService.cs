@@ -218,7 +218,7 @@ public sealed class AccountingService : IAccountingService
 
     private static LedgerFilter ToFilter(LedgerQuery? query, (DateOnly From, DateOnly To) window, int offset, int? limit)
     {
-        var kind = query?.Kind is PaymentKinds.Series or PaymentKinds.Fee ? query.Kind : null;
+        var kind = query?.Kind is PaymentKinds.Series or PaymentKinds.Fee or PaymentKinds.Plan ? query.Kind : null;
         var status = query?.Status is PaymentStatuses.Paid or PaymentStatuses.Refunded ? query.Status : null;
         var search = string.IsNullOrWhiteSpace(query?.Search) ? null : query!.Search!.Trim();
         return new LedgerFilter(window.From, window.To, kind, status, search, offset, limit);

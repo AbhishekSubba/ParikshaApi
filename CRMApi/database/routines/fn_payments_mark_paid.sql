@@ -1,5 +1,6 @@
 -- Razorpay says the money arrived. Marks the payment paid and does what it was for, all in one transaction:
 --   a series payment gives the student the series for its validity (extending a series they already have) and counts the coupon;
+--   an exam plan payment gives the student the plan (from the day the one they have ends) and counts the coupon;
 --   a fee payment is spread over the open instalments, oldest first.
 -- Then the receipt is issued. Safe to call again, from the student's browser and from the webhook: the second call changes
 -- nothing and returns the same receipt. A payment that was marked failed or abandoned is paid after all when the money did arrive.
@@ -54,13 +55,15 @@ begin
 
         perform fn_subscriptions_grant(null, v_pay.student_id, v_pay.series_id, 'purchase', p_payment_id,
                                        v_pay.coupon_id, v_pay.amount, p_paid_at, p_paid_at + make_interval(months => v_months));
-
-        if v_pay.coupon_id is not null then
-            update series_coupons c set used_count = c.used_count + 1 where c.id = v_pay.coupon_id;
-        end if;
+    elsif v_pay.kind = 'plan' then
+        perform fn_student_plans_give(null, v_pay.student_id, v_pay.exam_plan_id, v_pay.amount, p_paid_at, p_payment_id);
     else
         perform 1 from fee_plans fp where fp.id = v_pay.plan_id for update;
         perform fn_fees_allocate(v_pay.plan_id, p_payment_id, v_pay.amount, v_paid_on);
+    end if;
+
+    if v_pay.coupon_id is not null then
+        update series_coupons c set used_count = c.used_count + 1 where c.id = v_pay.coupon_id;
     end if;
 
     select * into v_receipt from fn_receipts_issue(p_payment_id);

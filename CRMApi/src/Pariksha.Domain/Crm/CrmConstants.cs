@@ -133,6 +133,9 @@ public static class PaymentKinds
 {
     public const string Series = "series";
     public const string Fee = "fee";
+
+    /// <summary>A yearly exam plan.</summary>
+    public const string Plan = "plan";
 }
 
 /// <summary>The kinds of document the institute gives for money received.</summary>

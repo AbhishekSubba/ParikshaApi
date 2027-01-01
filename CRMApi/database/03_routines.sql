@@ -2000,7 +2000,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_coupons_create.sql
 -- ---------------------------------------------------------------------------
--- Adds a coupon. A code already in use raises unique_violation (constraint ux_series_coupons_code).
+-- Adds a coupon for a series or for a yearly exam plan. A code already in use raises unique_violation (constraint ux_series_coupons_code).
 do $$ begin perform app_drop_routine('fn_coupons_create'); end $$;
 
 create function fn_coupons_create(
@@ -2011,13 +2011,14 @@ create function fn_coupons_create(
     p_kind text,
     p_value numeric,
     p_ends_at timestamptz,
-    p_max_uses integer)
+    p_max_uses integer,
+    p_exam_plan_id uuid default null)
 returns void
 language plpgsql
 as $$
 begin
-    insert into series_coupons (id, series_id, code, kind, value, ends_at, max_uses, created_by)
-    values (p_id, p_series_id, upper(btrim(p_code)), p_kind, p_value, p_ends_at, p_max_uses, p_user_id);
+    insert into series_coupons (id, series_id, code, kind, value, ends_at, max_uses, created_by, exam_plan_id)
+    values (p_id, p_series_id, upper(btrim(p_code)), p_kind, p_value, p_ends_at, p_max_uses, p_user_id, p_exam_plan_id);
 end;
 $$;
 
@@ -2038,14 +2039,15 @@ returns table (
     max_uses integer,
     active boolean,
     starts_at timestamptz,
-    ends_at timestamptz)
+    ends_at timestamptz,
+    exam_plan_id uuid)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select c.id, c.series_id, c.code, c.kind, c.value, c.used_count, c.max_uses, c.active, c.starts_at, c.ends_at
+    select c.id, c.series_id, c.code, c.kind, c.value, c.used_count, c.max_uses, c.active, c.starts_at, c.ends_at, c.exam_plan_id
     from series_coupons c
     where c.deleted_at is null
       and c.code = upper(btrim(p_code));
@@ -2055,10 +2057,10 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_coupons_list.sql
 -- ---------------------------------------------------------------------------
--- The coupons of some series.
+-- The coupons of some series and of some yearly exam plans.
 do $$ begin perform app_drop_routine('fn_coupons_list'); end $$;
 
-create function fn_coupons_list(p_series_ids uuid[])
+create function fn_coupons_list(p_series_ids uuid[], p_exam_plan_ids uuid[] default null)
 returns table (
     id uuid,
     series_id uuid,
@@ -2069,17 +2071,18 @@ returns table (
     max_uses integer,
     active boolean,
     starts_at timestamptz,
-    ends_at timestamptz)
+    ends_at timestamptz,
+    exam_plan_id uuid)
 language plpgsql
 stable
 as $$
 #variable_conflict use_column
 begin
     return query
-    select c.id, c.series_id, c.code, c.kind, c.value, c.used_count, c.max_uses, c.active, c.starts_at, c.ends_at
+    select c.id, c.series_id, c.code, c.kind, c.value, c.used_count, c.max_uses, c.active, c.starts_at, c.ends_at, c.exam_plan_id
     from series_coupons c
     where c.deleted_at is null
-      and c.series_id = any (coalesce(p_series_ids, array[]::uuid[]))
+      and (c.series_id = any (coalesce(p_series_ids, array[]::uuid[])) or c.exam_plan_id = any (coalesce(p_exam_plan_ids, array[]::uuid[])))
     order by c.created_at, c.id;
 end;
 $$;
@@ -2259,7 +2262,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Makes a plan (p_is_new) or changes one, and logs it. p_items is a JSON list of {examCode | seriesId, freeTests}. Returns:
 --   ok | not_found | duplicate_name | unknown_item (no such exam, or not a test series that is sold)
---   | locked (a student already got this plan, so what it holds stays; make a new plan instead)
+--   | locked (a student already got this plan, or is paying for it now, so what it holds stays; make a new plan instead)
 do $$ begin perform app_drop_routine('fn_exam_plans_save'); end $$;
 
 create function fn_exam_plans_save(
@@ -2306,7 +2309,9 @@ begin
         return 'unknown_item';
     end if;
 
-    if not p_is_new and exists (select 1 from student_plans sp where sp.plan_id = p_id) then
+    if not p_is_new and (exists (select 1 from student_plans sp where sp.plan_id = p_id)
+                         or exists (select 1 from payments pay
+                                    where pay.exam_plan_id = p_id and pay.status = 'created' and pay.created_at > now() - interval '30 minutes')) then
         select string_agg(coalesce(i.exam_id::text, i.series_id::text), ',' order by coalesce(i.exam_id::text, i.series_id::text))
         into v_held_before
         from exam_plan_items i where i.plan_id = p_id;
@@ -4222,10 +4227,11 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_payments_create.sql
 -- ---------------------------------------------------------------------------
--- Writes down an online payment that is waiting for the student: a test series, or money towards the fee plan.
+-- Writes down an online payment that is waiting for the student: a test series, a yearly exam plan, or money
+-- towards the fee plan.
 -- The Razorpay order already exists; p_order_id is its id. Returns:
---   ok | series_not_found | plan_not_found | exceeds_balance (a fee payment above what is still owed)
--- A series payment keeps the price, the discount and the coupon so the receipt and the refund are exact.
+--   ok | series_not_found | exam_plan_not_found (not there, or not on sale) | plan_not_found | exceeds_balance (a fee payment above what is still owed)
+-- A series or exam plan payment keeps the price, the discount and the coupon so the receipt and the refund are exact.
 do $$ begin perform app_drop_routine('fn_payments_create'); end $$;
 
 create function fn_payments_create(
@@ -4237,7 +4243,8 @@ create function fn_payments_create(
     p_list_price numeric,
     p_discount numeric,
     p_amount numeric,
-    p_order_id text)
+    p_order_id text,
+    p_exam_plan_id uuid default null)
 returns text
 language plpgsql
 as $$
@@ -4255,6 +4262,16 @@ begin
 
         insert into payments (id, student_id, kind, status, mode, amount, series_id, coupon_id, list_price, discount, razorpay_order_id)
         values (p_id, p_student_id, 'series', 'created', 'online', p_amount, p_series_id, p_coupon_id, p_list_price, p_discount, p_order_id);
+        return 'ok';
+    end if;
+
+    if p_kind = 'plan' then
+        if not exists (select 1 from exam_plans ep where ep.id = p_exam_plan_id and ep.is_on_sale) then
+            return 'exam_plan_not_found';
+        end if;
+
+        insert into payments (id, student_id, kind, status, mode, amount, exam_plan_id, coupon_id, list_price, discount, razorpay_order_id)
+        values (p_id, p_student_id, 'plan', 'created', 'online', p_amount, p_exam_plan_id, p_coupon_id, p_list_price, p_discount, p_order_id);
         return 'ok';
     end if;
 
@@ -4316,7 +4333,7 @@ $$;
 -- routines/fn_payments_ledger.sql
 -- ---------------------------------------------------------------------------
 -- Every payment that came in (paid or refunded) between two days, with its receipt, for the accounts team and the CSV.
---   p_kind    series | fee, or null
+--   p_kind    series | fee | plan, or null
 --   p_status  paid | refunded, or null
 --   p_search  part of the student's name or of a receipt number
 --   p_limit   null returns every row
@@ -4406,6 +4423,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Razorpay says the money arrived. Marks the payment paid and does what it was for, all in one transaction:
 --   a series payment gives the student the series for its validity (extending a series they already have) and counts the coupon;
+--   an exam plan payment gives the student the plan (from the day the one they have ends) and counts the coupon;
 --   a fee payment is spread over the open instalments, oldest first.
 -- Then the receipt is issued. Safe to call again, from the student's browser and from the webhook: the second call changes
 -- nothing and returns the same receipt. A payment that was marked failed or abandoned is paid after all when the money did arrive.
@@ -4460,13 +4478,15 @@ begin
 
         perform fn_subscriptions_grant(null, v_pay.student_id, v_pay.series_id, 'purchase', p_payment_id,
                                        v_pay.coupon_id, v_pay.amount, p_paid_at, p_paid_at + make_interval(months => v_months));
-
-        if v_pay.coupon_id is not null then
-            update series_coupons c set used_count = c.used_count + 1 where c.id = v_pay.coupon_id;
-        end if;
+    elsif v_pay.kind = 'plan' then
+        perform fn_student_plans_give(null, v_pay.student_id, v_pay.exam_plan_id, v_pay.amount, p_paid_at, p_payment_id);
     else
         perform 1 from fee_plans fp where fp.id = v_pay.plan_id for update;
         perform fn_fees_allocate(v_pay.plan_id, p_payment_id, v_pay.amount, v_paid_on);
+    end if;
+
+    if v_pay.coupon_id is not null then
+        update series_coupons c set used_count = c.used_count + 1 where c.id = v_pay.coupon_id;
     end if;
 
     select * into v_receipt from fn_receipts_issue(p_payment_id);
@@ -4478,7 +4498,7 @@ $$;
 -- routines/fn_payments_mine.sql
 -- ---------------------------------------------------------------------------
 -- A student's payments, newest first, for the payment history.
---   title    the series name, or "Course fee"
+--   title    the series or exam plan name, or "Course fee"
 --   occurred the day it was paid, or the day it was tried
 do $$ begin perform app_drop_routine('fn_payments_mine'); end $$;
 
@@ -4493,7 +4513,8 @@ returns table (
     note text,
     series_slug text,
     receipt_id uuid,
-    receipt_number text)
+    receipt_number text,
+    exam_plan_id uuid)
 language plpgsql
 stable
 as $$
@@ -4501,7 +4522,7 @@ as $$
 begin
     return query
     select p.id,
-           case p.kind when 'series' then s.name else 'Course fee' end,
+           case p.kind when 'series' then s.name when 'plan' then ep.name else 'Course fee' end,
            p.amount,
            p.status,
            coalesce(p.method, case p.mode when 'online' then 'Online' when 'upi' then 'UPI' when 'card' then 'Card'
@@ -4509,9 +4530,10 @@ begin
            coalesce(p.paid_on, (p.created_at at time zone 'Asia/Kolkata')::date),
            coalesce(p.failure_reason, p.refund_reason, p.note),
            case p.kind when 'series' then s.slug end,
-           r.id, r.number
+           r.id, r.number, p.exam_plan_id
     from payments p
     left join test_series s on s.id = p.series_id
+    left join exam_plans ep on ep.id = p.exam_plan_id
     left join receipts r on r.payment_id = p.id and r.doc_type <> 'credit-note'
     where p.student_id = p_student_id
     order by p.created_at desc, p.id
@@ -4524,6 +4546,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Gives a whole payment back. Marks it refunded and issues a credit note that takes back the receipt. Also:
 --   a series payment: the series the payment gave is taken away (the subscription it created is revoked) and the coupon use is counted back;
+--   an exam plan payment: the plan it gave is taken away, and the coupon use is counted back;
 --   a fee payment: what it paid on each instalment is taken off again.
 -- Safe to call twice (Razorpay may tell us too): the second call finds it refunded and says so. Returns one row:
 --   ok | not_found | not_paid (it was never paid) | already_refunded
@@ -4579,10 +4602,8 @@ begin
         update series_subscriptions s
         set status = 'revoked'
         where s.payment_id = p_payment_id and s.status = 'active';
-
-        if v_pay.coupon_id is not null then
-            update series_coupons c set used_count = greatest(c.used_count - 1, 0) where c.id = v_pay.coupon_id;
-        end if;
+    elsif v_pay.kind = 'plan' then
+        perform fn_student_plans_revoke(p_actor_id, sp.id) from student_plans sp where sp.payment_id = p_payment_id;
     else
         for v_alloc in
             select a.instalment_id, a.amount from payment_allocations a where a.payment_id = p_payment_id
@@ -4592,6 +4613,10 @@ begin
                 paid_on = case when i.paid_amount - v_alloc.amount < i.amount then null else i.paid_on end
             where i.id = v_alloc.instalment_id;
         end loop;
+    end if;
+
+    if v_pay.coupon_id is not null then
+        update series_coupons c set used_count = greatest(c.used_count - 1, 0) where c.id = v_pay.coupon_id;
     end if;
 
     select * into v_t from platform_profile;
@@ -4788,8 +4813,9 @@ begin
         from leads l
         where p_kind = 'leads'
         union all
-        select c.id, c.code, coalesce(s.name, ''), case when c.active then 'active' else 'off' end, c.created_at, c.deleted_at
+        select c.id, c.code, coalesce(s.name, ep.name, ''), case when c.active then 'active' else 'off' end, c.created_at, c.deleted_at
         from series_coupons c left join test_series s on s.id = c.series_id
+             left join exam_plans ep on ep.id = c.exam_plan_id
         where p_kind = 'coupons'
     )
     select e.id, e.title, e.detail, e.tag, e.created_at, e.deleted_at, count(*) over ()
@@ -6261,6 +6287,7 @@ begin
 
     select case v_pay.kind
                when 'series' then 'Test series: ' || (select s.name from test_series s where s.id = v_pay.series_id)
+               when 'plan' then 'Yearly plan: ' || (select ep.name from exam_plans ep where ep.id = v_pay.exam_plan_id)
                else 'Course fee instalment' end
     into v_desc;
 
@@ -7915,7 +7942,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- routines/fn_student_plans_give.sql
 -- ---------------------------------------------------------------------------
--- Gives a student a plan by hand, with what they paid for it, and logs it. It runs for the plan's months from now, or, when the student
+-- Gives a student a plan, with what they paid for it, and logs it: by hand, or for the online payment p_payment_id. It runs for the plan's months from now, or, when the student
 -- already has this plan, from the day that one ends. Each time is its own row. Returns no row for an unknown plan or a person who is not
 -- a student.
 do $$ begin perform app_drop_routine('fn_student_plans_give'); end $$;
@@ -7925,7 +7952,8 @@ create function fn_student_plans_give(
     p_student_id uuid,
     p_plan_id uuid,
     p_price_paid numeric,
-    p_now timestamptz)
+    p_now timestamptz,
+    p_payment_id uuid default null)
 returns table (id uuid, valid_from timestamptz, valid_until timestamptz, extended boolean)
 language plpgsql
 as $$
@@ -7941,8 +7969,10 @@ begin
     perform pg_advisory_xact_lock(hashtextextended('exam_plans', 24));
 
     select p.name, p.validity_months into v_plan from exam_plans p where p.id = p_plan_id;
+    -- Money that arrived is always honoured, so the person is checked only when the plan is given by hand.
     if not found
-       or not exists (select 1 from users u where u.id = p_student_id and u.role = 'Student' and u.deleted_at is null) then
+       or (p_payment_id is null
+           and not exists (select 1 from users u where u.id = p_student_id and u.role = 'Student' and u.deleted_at is null)) then
         return;
     end if;
 
@@ -7953,8 +7983,8 @@ begin
     v_from := coalesce(v_end, p_now);
     v_until := v_from + make_interval(months => v_plan.validity_months);
 
-    insert into student_plans (student_id, plan_id, source, price_paid, valid_from, valid_until, given_by)
-    values (p_student_id, p_plan_id, 'manual', p_price_paid, v_from, v_until, p_actor_id)
+    insert into student_plans (student_id, plan_id, source, payment_id, price_paid, valid_from, valid_until, given_by)
+    values (p_student_id, p_plan_id, case when p_payment_id is null then 'manual' else 'purchase' end, p_payment_id, p_price_paid, v_from, v_until, p_actor_id)
     returning student_plans.id into v_id;
 
     insert into exam_plan_changes (action, plan_id, student_id, subject, new_value, changed_by)
