@@ -338,3 +338,35 @@ begin
   perform set_config('app.platform','off',true);
 end $$;
 \echo 'MODULE 3 OK'
+
+-- The cards of the pricing page: what is stored, what a visitor's list leaves out, and what the application may not do.
+do $$
+declare
+  u uuid := (select id from users order by created_at limit 1);
+  r record;
+begin
+  assert (select array_agg(id) from fn_pricing_plans_list(true)) = array['plan-single','plan-all-access','plan-crash'], 'three cards in order';
+  assert (select bool_and(hidden_parts = '{}' and hidden_features = '{}') from fn_pricing_plans_list(false)), 'all shown in full at first';
+
+  assert fn_pricing_plans_update(u,'plan-crash','Crash','','Short',999.50,'once',array['A','B'],array['B'],true,'Go',false,array['tag','price']);
+  select * into r from fn_pricing_plans_list(false) where id = 'plan-crash';
+  assert r.name = 'Crash' and r.price = 999.50 and r.features = array['A','B'] and r.hidden_features = array['B'], 'the text is saved';
+  assert r.highlighted and not r.is_visible and r.hidden_parts = array['tag','price'], 'what is hidden is saved';
+  assert r.action = 'buy', 'the button still leads to the same place';
+  assert (select count(*) from fn_pricing_plans_list(true)) = 2, 'a card that is off is not in the public list';
+  assert (select count(*) from fn_pricing_plans_list(false)) = 3, 'the admin still sees it';
+  assert not fn_pricing_plans_update(u,'plan-none','X','','',1,'','{}','{}',false,'',true,'{}'), 'unknown card';
+
+  begin
+    perform fn_pricing_plans_update(u,'plan-crash','Crash','','',1,'','{}','{}',false,'',true,array['name']);
+    assert false, 'an unknown part must be refused';
+  exception when check_violation then null; end;
+  begin
+    perform fn_pricing_plans_update(u,'plan-crash','Crash','','',1,'',array['A'],array['Z'],false,'',true,'{}');
+    assert false, 'only a line of the card can be hidden';
+  exception when check_violation then null; end;
+  begin
+    delete from pricing_plans;
+    assert false, 'the application cannot delete a card';
+  exception when insufficient_privilege then null; end;
+end $$;

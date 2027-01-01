@@ -26,18 +26,18 @@ Prefer to run it in three steps? Run `01_roles_and_schema.sql` (edit its two pas
 | File | What it does | How often |
 |---|---|---|
 | `01_roles_and_schema.sql` | the logins `pariksha_migrator` (owns everything) and `pariksha_app` (what the API uses), the schema and its grants, the `hangfire` schema | once, as a superuser |
-| `02_tables.sql` | all 20 groups of tables, indexes, triggers, row-level-security policies and grants. Stops with a clear message if the tables already exist. | once, on an empty database |
-| `03_routines.sql` | all 237 stored functions (`fn_*`) and procedures (`sp_*`). Each one is dropped and created again, no table or row is touched. | whenever a routine changes. Safe to run again. |
+| `02_tables.sql` | all groups of tables, indexes, triggers, row-level-security policies and grants. Stops with a clear message if the tables already exist. | once, on an empty database |
+| `03_routines.sql` | all 238 stored functions (`fn_*`) and procedures (`sp_*`). Each one is dropped and created again, no table or row is touched. | whenever a routine changes. Safe to run again. |
 | `install_all.sql` | `01` + `02` + `03` in one file | once |
 | `99_reset_dev.sql` | **development only.** Deletes everything so you can start again. It refuses to run until you edit one word in it. | when you want a clean database |
-| `tables/*.sql` | the source of `02_tables.sql`: `0001_foundation.sql` ... `0021_question_pictures.sql` | |
+| `tables/*.sql` | the source of `02_tables.sql`: `0001_foundation.sql` ... `0022_pricing_plans.sql` | |
 | `routines/*.sql` | the source of `03_routines.sql`: one file per function or procedure | |
 | `build.sh` / `build.ps1` | builds `02_tables.sql`, `03_routines.sql` and `install_all.sql` from `tables/` and `routines/` | after you edit a source file |
 
 ## Changing the database later
 
 - **A routine** (a function or procedure): edit its file in `routines/`, run `build.ps1` (or `bash database/build.sh`), then run `03_routines.sql` on the database. The running API notices on its next call that a routine changed and reads the list again; restart it if a call fails with "function does not exist".
-- **A table**: add a **new** file to `tables/` with the next number (`0022_...sql`) that holds only the change (`alter table ...`). Build, then run **only that new file** on your existing database. Never edit a table file that was already run: the database would then differ from the file. A new empty database gets everything from `02_tables.sql`.
+- **A table**: add a **new** file to `tables/` with the next number (`0023_...sql`) that holds only the change (`alter table ...`). Build, then run **only that new file** on your existing database. Never edit a table file that was already run: the database would then differ from the file. A new empty database gets everything from `02_tables.sql`.
 - A routine whose arguments change: change the C# call in the repository to match. `DbExecutor` matches C# names to SQL names (`actorId` is `p_actor_id`, `from` is `p_from`; a `tenantId` the routine does not take is left out) and reports any difference with the routine's name and its arguments.
 
 ## Updating a database made before the single-platform change
@@ -50,12 +50,13 @@ psql -h localhost -U pariksha_migrator -d pariksha -1 -v ON_ERROR_STOP=1 -f data
 psql -h localhost -U pariksha_migrator -d pariksha -1 -v ON_ERROR_STOP=1 -f database\tables\0019_past_paper_keys.sql
 psql -h localhost -U pariksha_migrator -d pariksha -v ON_ERROR_STOP=1 -f database\tables\0020_remove_institutes.sql
 psql -h localhost -U pariksha_migrator -d pariksha -1 -v ON_ERROR_STOP=1 -f database\tables\0021_question_pictures.sql
+psql -h localhost -U pariksha_migrator -d pariksha -1 -v ON_ERROR_STOP=1 -f database\tables\0022_pricing_plans.sql
 psql -h localhost -U pariksha_migrator -d pariksha -v ON_ERROR_STOP=1 -f database\03_routines.sql
 ```
 
 `0020` removes the institute model. Stop the API and take a backup first, and check that the backup restores: the old API does not work after it, and the backup is the only way back. Run `0020` and `03_routines.sql` together, then start the new API. `0020` is one transaction of its own (so it needs no `-1`). It stops and changes nothing when `tenants` holds more than one row, or when the one row is suspended or deleted.
 
-Run the table files once only. A database that already has `0017` and `0018` needs `0019`, `0020`, `0021` and the last file; one that also has `0019` needs `0020`, `0021` and the last file. `0021` changes no routine, so a database that already has `0020` and its routines needs only `0021`. `0017` stops when the database holds more than one institute. It also renames `demo-institute` to `pariksha`: if you registered a Razorpay or WhatsApp webhook, change the last part of its address.
+Run the table files once only. A database that already has `0017` and `0018` needs `0019`, `0020`, `0021`, `0022` and the last file; one that also has `0019` needs `0020`, `0021`, `0022` and the last file. A database that already has `0021` needs only `0022` and the last file, before the new API starts. `0017` stops when the database holds more than one institute. It also renames `demo-institute` to `pariksha`: if you registered a Razorpay or WhatsApp webhook, change the last part of its address.
 
 ## Rules the scripts follow
 

@@ -128,23 +128,6 @@ public sealed record TestSeriesDetailDto : TestSeriesDto
     public IReadOnlyList<SeriesTestPreviewDto> Tests { get; init; } = [];
 }
 
-/// <summary>A plan on the pricing page. The same shape as the React app's PricingPlan.</summary>
-public sealed record PricingPlanDto
-{
-    public string Id { get; init; } = string.Empty;
-    public string Name { get; init; } = string.Empty;
-    public string Tag { get; init; } = string.Empty;
-    public string Summary { get; init; } = string.Empty;
-    public decimal Price { get; init; }
-    public string PriceNote { get; init; } = string.Empty;
-    public IReadOnlyList<string> Features { get; init; } = [];
-    public bool Highlighted { get; init; }
-    public string Cta { get; init; } = string.Empty;
-
-    /// <summary>browse or buy.</summary>
-    public string Action { get; init; } = string.Empty;
-}
-
 public sealed record CreateSeriesRequest
 {
     public string Name { get; init; } = string.Empty;

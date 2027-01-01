@@ -1,6 +1,5 @@
 using NSubstitute;
 using Pariksha.Application.Abstractions;
-using Pariksha.Application.Catalog;
 using Pariksha.Application.Common;
 using Pariksha.Application.Dtos;
 using Pariksha.Application.Services;
@@ -789,27 +788,5 @@ public sealed class SeriesServiceTests
         var result = await _service.QuoteAsync("nothing-here", "SAVE10", CancellationToken.None);
 
         Assert.Equal("SERIES_NOT_FOUND", result.Error.Code);
-    }
-}
-
-public sealed class PricingPlansTests
-{
-    [Fact]
-    public void There_are_three_plans_and_one_is_highlighted()
-    {
-        Assert.Equal(new[] { "plan-single", "plan-all-access", "plan-crash" }, PricingPlans.All.Select(plan => plan.Id).ToArray());
-        Assert.Equal(new[] { "plan-all-access" }, PricingPlans.All.Where(plan => plan.Highlighted).Select(plan => plan.Id).ToArray());
-    }
-
-    [Fact]
-    public void Every_plan_has_a_price_features_and_a_known_action()
-    {
-        foreach (var plan in PricingPlans.All)
-        {
-            Assert.True(plan.Price > 0, plan.Id);
-            Assert.NotEmpty(plan.Features);
-            Assert.Contains(plan.Action, new[] { "browse", "buy" });
-            Assert.False(string.IsNullOrWhiteSpace(plan.Cta), plan.Id);
-        }
     }
 }

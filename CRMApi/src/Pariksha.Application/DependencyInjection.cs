@@ -39,6 +39,7 @@ public static class DependencyInjection
 
         // Module 3: tests, series, pricing and access.
         services.AddScoped<ISeriesService, SeriesService>();
+        services.AddScoped<IPricingPlanService, PricingPlanService>();
         services.AddScoped<ITestService, TestService>();
         services.AddScoped<ITestAccessService, TestAccessService>();
 

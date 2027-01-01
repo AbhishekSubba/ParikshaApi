@@ -189,6 +189,9 @@ public static class Errors
     public static Error SeriesNotFound { get; } =
         new("SERIES_NOT_FOUND", "We could not find this series. It may have been removed.", ErrorType.NotFound);
 
+    public static Error PricingPlanNotFound { get; } =
+        new("PRICING_PLAN_NOT_FOUND", "We could not find this card of the pricing page.", ErrorType.NotFound);
+
     public static Error CouponInvalid(string message) =>
         new("COUPON_INVALID", message, ErrorType.Validation, new Dictionary<string, string[]> { ["coupon"] = [message] });
 

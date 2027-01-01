@@ -2951,6 +2951,61 @@ alter table questions add constraint ck_questions_figure check (
     or ((figure_url ~ '^https://' or figure_url ~ '^/papers/[a-z0-9][a-z0-9-]{0,59}/[0-9a-f]{32}\.webp$')
         and length(btrim(coalesce(figure_alt, ''))) > 0));
 
+-- ---------------------------------------------------------------------------
+-- tables/0022_pricing_plans.sql
+-- ---------------------------------------------------------------------------
+-- 0022 The cards of the public pricing page, so an Admin can decide what each one shows. They were fixed text in the C# code before.
+--
+-- On an existing database run ONLY this file (as pariksha_migrator), then 03_routines.sql, before the new API starts. It adds one table
+-- with the three cards as they were, all of them shown in full. It does not depend on 0021.
+
+set app.platform = 'on';
+
+-- The cards are fixed: the application can change them, but not add or delete one. So there is no deleted_at.
+create table pricing_plans (
+    id              text            primary key,
+    position        smallint        not null,
+    name            text            not null,
+    tag             text            not null default '',
+    summary         text            not null default '',
+    -- Rupees, GST included.
+    price           numeric(12,2)   not null,
+    price_note      text            not null default '',
+    -- Every line of the card in order. The ones also in hidden_features are kept but not shown.
+    features        text[]          not null default '{}',
+    hidden_features text[]          not null default '{}',
+    highlighted     boolean         not null default false,
+    cta             text            not null default '',
+    -- Where the button leads: to the list of series, or to sign-in.
+    action          text            not null,
+    is_visible      boolean         not null default true,
+    -- The parts of the card that are not shown. The note goes with the price.
+    hidden_parts    text[]          not null default '{}',
+    created_at      timestamptz     not null default now(),
+    updated_at      timestamptz     not null default now(),
+    updated_by      uuid            null references users (id),
+    constraint ux_pricing_plans_position unique (position),
+    constraint ck_pricing_plans_name check (length(btrim(name)) > 0),
+    constraint ck_pricing_plans_price check (price > 0),
+    constraint ck_pricing_plans_action check (action in ('browse', 'buy')),
+    constraint ck_pricing_plans_hidden_features check (hidden_features <@ features),
+    constraint ck_pricing_plans_hidden_parts check (hidden_parts <@ array['tag', 'summary', 'price', 'button'])
+);
+
+create trigger trg_pricing_plans_updated_at
+    before update on pricing_plans
+    for each row execute function trg_set_updated_at();
+
+grant select, update on pricing_plans to pariksha_app;
+
+insert into pricing_plans (id, position, name, tag, summary, price, price_note, highlighted, cta, action, features) values
+    ('plan-single', 1, 'Single series', 'One exam', 'Everything for one exam, for one year.', 2999, 'per series', false, 'Choose a series', 'browse',
+     array['All full tests and chapter tests', 'Rank, percentile and topic analysis', 'Solutions for every question', 'Bookmarks and practice sets', 'Valid for 12 months']),
+    ('plan-all-access', 2, 'All-access', 'Best value', 'Every test series on Pariksha4U for a full year.', 7999, 'for 12 months', true, 'Get all-access', 'buy',
+     array['Every series, current and new', 'Everything in Single series', 'Live all-India ranking on every test', 'Priority doubt support on WhatsApp', 'Valid for 12 months']),
+    ('plan-crash', 3, 'Crash course', '60 days', 'High-yield tests for the last two months.', 1499, 'for 60 days', false, 'Start crash course', 'buy',
+     array['12 full-length mock tests', 'Previous year question sets', 'Rank, percentile and topic analysis', 'Solutions for every question', 'Ends 60 days after you start']);
+
 reset app.platform;
 reset role;
 
@@ -7664,6 +7719,87 @@ begin
         timezone = p_timezone,
         default_language = p_default_language
     returning t.*;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_pricing_plans_list.sql
+-- ---------------------------------------------------------------------------
+-- The cards of the pricing page in their order, with what is hidden on each. p_visible_only leaves out the cards an Admin switched off.
+-- The service takes the hidden parts out before a visitor sees a card.
+do $$ begin perform app_drop_routine('fn_pricing_plans_list'); end $$;
+
+create function fn_pricing_plans_list(p_visible_only boolean)
+returns table (
+    id text,
+    name text,
+    tag text,
+    summary text,
+    price numeric,
+    price_note text,
+    features text[],
+    hidden_features text[],
+    highlighted boolean,
+    cta text,
+    action text,
+    is_visible boolean,
+    hidden_parts text[])
+language plpgsql
+stable
+as $$
+#variable_conflict use_column
+begin
+    return query
+    select p.id, p.name, p.tag, p.summary, p.price, p.price_note, p.features, p.hidden_features,
+           p.highlighted, p.cta, p.action, p.is_visible, p.hidden_parts
+    from pricing_plans p
+    where p.is_visible or not p_visible_only
+    order by p.position;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- routines/fn_pricing_plans_update.sql
+-- ---------------------------------------------------------------------------
+-- Changes what one card of the pricing page says and which parts of it are shown. Where its button leads stays as it is.
+-- Returns false for an unknown card.
+do $$ begin perform app_drop_routine('fn_pricing_plans_update'); end $$;
+
+create function fn_pricing_plans_update(
+    p_user_id uuid,
+    p_id text,
+    p_name text,
+    p_tag text,
+    p_summary text,
+    p_price numeric,
+    p_price_note text,
+    p_features text[],
+    p_hidden_features text[],
+    p_highlighted boolean,
+    p_cta text,
+    p_is_visible boolean,
+    p_hidden_parts text[])
+returns boolean
+language plpgsql
+as $$
+#variable_conflict use_column
+begin
+    update pricing_plans p
+    set name = p_name,
+        tag = p_tag,
+        summary = p_summary,
+        price = p_price,
+        price_note = p_price_note,
+        features = p_features,
+        hidden_features = p_hidden_features,
+        highlighted = p_highlighted,
+        cta = p_cta,
+        is_visible = p_is_visible,
+        hidden_parts = p_hidden_parts,
+        updated_by = p_user_id
+    where p.id = p_id;
+
+    return found;
 end;
 $$;
 

@@ -21,6 +21,7 @@ Errors have one shape:
 | Area | Routes | Who |
 |---|---|---|
 | Series, prices, coupons, manual access | `/admin/series...` | Admin |
+| Cards of the pricing page | `/admin/pricing-plans...` | Admin |
 | Tests and the series drop-down | `/admin/tests...`, `/admin/series/options` | the `publish-tests` permission: Admin and Teacher |
 | Public series pages and plans | `/series...`, `/pricing-plans` | anyone. |
 | Can I start this test? | `/tests/{id}/access` | Student |
@@ -67,6 +68,15 @@ Example, add a coupon:
 POST /api/v1/admin/series/0198.../coupons
 { "code": "save500", "kind": "amount", "value": 500, "endsOn": "2026-12-31", "maxUses": 100 }
 ```
+
+## Cards of the pricing page (admin)
+
+| Method and route | Body | Answer |
+|---|---|---|
+| `GET /admin/pricing-plans` | | `200` every card in full, also what is hidden |
+| `PUT /admin/pricing-plans/{id}` | `{ name, tag, summary, price, priceNote, features: [{ text, shown }], highlighted, cta, visible, hiddenParts }` | `200` the card, or `404 PRICING_PLAN_NOT_FOUND` |
+
+`hiddenParts` holds any of `tag`, `summary`, `price` and `button`. A hidden part may be empty; a part that shows may not. At most 12 lines, no two the same. The three cards cannot be added to or deleted, and where a button leads (`action`) cannot be changed. The prices here are only text on the page: what a series costs is its own price.
 
 ## Tests (admin)
 
@@ -127,7 +137,7 @@ A `TestDetail` is the draft above plus: `id`, `status` (`draft`, `scheduled`, `l
 | `GET /series` | `200` the published series, as `TestSeries` (no coupons) |
 | `GET /series/{slug}` | `200` one series with `description` and `tests` (`id, name, kind, isFree, opensAt, questionCount, durationMinutes`), or `404 SERIES_NOT_FOUND` |
 | `GET /series/{slug}/quote?coupon=SAVE10` | `200` `{ seriesId, price, discount, payable, couponCode? }`, or `422 COUPON_INVALID` |
-| `GET /pricing-plans` | `200` three plans |
+| `GET /pricing-plans` | `200` the cards of the pricing page that are on. What an admin hid (`tag`, `summary`, `price` with `priceNote`, `cta`, single lines of `features`) is left out |
 
 Coupon messages: `This coupon code is not valid.`, `This coupon is not valid for this series.`, `This coupon is no longer active.`, `This coupon is not active yet.`, `This coupon has expired.`, `This coupon has been used the maximum number of times.`
 
