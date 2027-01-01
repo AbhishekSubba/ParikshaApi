@@ -19,6 +19,31 @@ public sealed class PricingPlanRepository : IPricingPlanRepository
             new { tenantId, visibleOnly },
             cancellationToken);
 
+    public Task<bool> CreateAsync(Guid tenantId, Guid userId, PricingPlanRecord plan, CancellationToken cancellationToken) =>
+        _db.ScalarAsync<bool>(
+            DbScope.ForTenant(tenantId),
+            "fn_pricing_plans_create",
+            new
+            {
+                tenantId,
+                userId,
+                id = plan.Id,
+                name = plan.Name,
+                tag = plan.Tag,
+                summary = plan.Summary,
+                price = plan.Price,
+                priceNote = plan.PriceNote,
+                features = plan.Features,
+                hiddenFeatures = plan.HiddenFeatures,
+                highlighted = plan.Highlighted,
+                cta = plan.Cta,
+                action = plan.Action,
+                isVisible = plan.IsVisible,
+                hiddenParts = plan.HiddenParts,
+                maxCards = PlanLimits.MaxCards,
+            },
+            cancellationToken);
+
     public Task<bool> UpdateAsync(Guid tenantId, Guid userId, PricingPlanRecord plan, CancellationToken cancellationToken) =>
         _db.ScalarAsync<bool>(
             DbScope.ForTenant(tenantId),

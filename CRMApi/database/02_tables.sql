@@ -2957,5 +2957,17 @@ insert into pricing_plans (id, position, name, tag, summary, price, price_note, 
     ('plan-crash', 3, 'Crash course', '60 days', 'High-yield tests for the last two months.', 1499, 'for 60 days', false, 'Start crash course', 'buy',
      array['12 full-length mock tests', 'Previous year question sets', 'Rank, percentile and topic analysis', 'Solutions for every question', 'Ends 60 days after you start']);
 
+-- ---------------------------------------------------------------------------
+-- tables/0023_pricing_plans_add.sql
+-- ---------------------------------------------------------------------------
+-- 0023 An Admin can add a card to the pricing page. Until now the application could only change the three that 0022 made.
+--
+-- On an existing database run ONLY this file (as pariksha_migrator) after 0022, then 03_routines.sql, before the new API starts.
+-- It changes no row. A card still cannot be deleted: it is switched off.
+
+set app.platform = 'on';
+
+grant insert on pricing_plans to pariksha_app;
+
 reset app.platform;
 reset role;

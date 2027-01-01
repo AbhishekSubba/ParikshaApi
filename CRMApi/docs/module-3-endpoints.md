@@ -74,9 +74,10 @@ POST /api/v1/admin/series/0198.../coupons
 | Method and route | Body | Answer |
 |---|---|---|
 | `GET /admin/pricing-plans` | | `200` every card in full, also what is hidden |
+| `POST /admin/pricing-plans` | the body of the `PUT`, and `action` (`browse` or `buy`) | `201` the card, last on the page, or `409 PRICING_PLANS_FULL` when there are 12 |
 | `PUT /admin/pricing-plans/{id}` | `{ name, tag, summary, price, priceNote, features: [{ text, shown }], highlighted, cta, visible, hiddenParts }` | `200` the card, or `404 PRICING_PLAN_NOT_FOUND` |
 
-`hiddenParts` holds any of `tag`, `summary`, `price` and `button`. A hidden part may be empty; a part that shows may not. At most 12 lines, no two the same. The three cards cannot be added to or deleted, and where a button leads (`action`) cannot be changed. The prices here are only text on the page: what a series costs is its own price.
+`hiddenParts` holds any of `tag`, `summary`, `price` and `button`. A hidden part may be empty; a part that shows may not. At most 12 lines, no two the same. A card cannot be deleted: switch it off with `visible`. Where its button leads (`action`) is chosen when it is made and cannot be changed. The prices here are only text on the page: what a series costs is its own price.
 
 ## Tests (admin)
 

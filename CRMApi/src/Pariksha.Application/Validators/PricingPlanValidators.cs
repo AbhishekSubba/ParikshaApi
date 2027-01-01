@@ -41,3 +41,13 @@ public sealed class UpdatePricingPlanRequestValidator : AbstractValidator<Update
             .Must(parts => parts.All(PlanParts.IsValid)).WithMessage("Only the label, the summary, the price and the button can be hidden.");
     }
 }
+
+public sealed class CreatePricingPlanRequestValidator : AbstractValidator<CreatePricingPlanRequest>
+{
+    public CreatePricingPlanRequestValidator()
+    {
+        Include(new UpdatePricingPlanRequestValidator());
+        RuleFor(request => request.Action)
+            .Must(PlanActions.IsValid).WithMessage("Choose where the button leads.");
+    }
+}
