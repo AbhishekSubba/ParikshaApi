@@ -37,6 +37,12 @@ public sealed class ExamPattern
 
     public required IReadOnlyList<string> Languages { get; init; }
 
+    /// <summary>
+    /// How a single-answer question is marked in the exam's second stage (SSC Tier 2), which has no pattern of its own. A section
+    /// may be marked this way; a new test still starts with <see cref="Marking"/>. The React app's tier2Marking.
+    /// </summary>
+    public MarkingPattern? Tier2Marking { get; init; }
+
     /// <summary>The marking for a type: the pattern's own, or the family's default for a type the paper does not use.</summary>
     public MarkingPattern MarkingFor(string type)
     {
@@ -191,6 +197,7 @@ public static class ExamPatterns
                 Section(ExamFamilies.Ssc, "English Comprehension", 25),
             ],
             Marking = new Dictionary<string, MarkingPattern> { [QuestionTypes.Single] = new(2, 0.5m) },
+            Tier2Marking = new(3, 1),
             Languages = BothLanguages,
         };
 
@@ -230,6 +237,7 @@ public static class ExamPatterns
                 Section(ExamFamilies.Ssc, "English Language", 25),
             ],
             Marking = new Dictionary<string, MarkingPattern> { [QuestionTypes.Single] = new(2, 0.5m) },
+            Tier2Marking = new(3, 1),
             Languages = BothLanguages,
         };
 

@@ -387,4 +387,17 @@ public class TestWindowTests
     {
         Assert.Equal(locked, TestStatuses.IsLocked(status));
     }
+
+    [Theory]
+    [InlineData("ssc-cgl", true)]
+    [InlineData("ssc-chsl", true)]
+    [InlineData("rrb-ntpc", false)]
+    public void Tier_2_marks_are_known_only_for_the_exams_with_a_tier_2(string code, bool known)
+    {
+        var pattern = ExamPatterns.Find(code)!;
+
+        Assert.Equal(known, SectionMarking.IsKnown(pattern, new SectionRule(QuestionTypes.Single, new MarkingPattern(3, 1))));
+        Assert.Equal(known, SectionMarking.IsKnown(pattern, new SectionRule(QuestionTypes.Passage, new MarkingPattern(3, 1))));
+        Assert.False(SectionMarking.IsKnown(pattern, new SectionRule(QuestionTypes.Multiple, new MarkingPattern(3, 1))));
+    }
 }

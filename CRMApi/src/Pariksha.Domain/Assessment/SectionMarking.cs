@@ -68,10 +68,12 @@ public static class SectionMarking
             : filled.Sum() + (open * openMarks);
     }
 
-    /// <summary>Whether these marks are the exam pattern's own, or those of a paper of an earlier year.</summary>
+    /// <summary>Whether these marks are the exam pattern's own, those of its second stage, or those of a paper of an earlier year.</summary>
     public static bool IsKnown(ExamPattern pattern, SectionRule rule)
     {
         var type = rule.QuestionType == QuestionTypes.Passage ? QuestionTypes.Single : rule.QuestionType;
-        return pattern.MarkingFor(type) == rule.Marking || PaperTemplates.HasMarking(pattern.Code, type, rule.Marking);
+        return pattern.MarkingFor(type) == rule.Marking
+            || (type == QuestionTypes.Single && pattern.Tier2Marking == rule.Marking)
+            || PaperTemplates.HasMarking(pattern.Code, type, rule.Marking);
     }
 }
